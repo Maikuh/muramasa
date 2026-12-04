@@ -17,11 +17,11 @@ For USB editing, use desktop Chrome or Edge on localhost or HTTPS. Connect the p
 
 ## USB editor
 
-- **Amp channels** recalls Panel and all eight named memories on the Katana-100 MkII. Recall uses the amp’s default MIDI Program Change assignments and replaces the temporary patch. Set the MIDI receive channel in **Recall settings** if the amp uses a channel other than 1.
-- **Signal chain** shows the current block order and bypass state. Use **Edit routing** to pick from seven firmware-supported patterns and change the positions of EQ 1, Pedal FX and the effects loop. You can drag core blocks between positions supported by the amp. The pattern selector provides the same editing path on keyboard and touch.
+- **Amp channels** in the sidebar recalls Panel and all eight named memories on the Katana-100 MkII. Recall uses the amp’s default MIDI Program Change assignments and replaces the temporary patch. Set the MIDI receive channel in **Recall settings** if the amp uses a channel other than 1.
+- **Signal chain** shows the current block order and bypass state. Use **Edit routing** to pick from seven firmware-supported patterns and change the positions of EQ 1, Pedal FX and the effects loop. A grip marks each block that can move in the current pattern. Drag a marked block onto a highlighted position. The pattern selector provides the same editing path on keyboard and touch.
 - **Noise suppressor** exposes bypass, threshold and release. The amplifier exposes the ten stock amp voices and its tone controls. Booster and Reverb have type, bypass and common controls. Mod and FX offer algorithm selection and bypass, with parameter knobs for supported algorithms such as Chorus, Phaser, Compressor and Tremolo.
-- **Delay 1 and Delay 2** expose type, bypass, feedback, effect level and direct mix. Delay time editing and note-division tempo apply to Digital. At 120 BPM, a quarter note yields 500 ms and a dotted eighth yields 375 ms.
-- **Read patch** refreshes the live state after a panel or footswitch change. **Apply to amp** writes the staged fields to the temporary patch and verifies them by reading back the result. Recall and Read patch discard staged browser edits.
+- **Delay 1 and Delay 2** expose type, bypass, feedback, effect level and direct mix. Tempo controls appear inside the selected Delay 1 or Delay 2 block. Delay time editing and note-division tempo apply to Digital. At 120 BPM, a quarter note yields 500 ms and a dotted eighth yields 375 ms.
+- **Read patch** refreshes the live state after a panel or footswitch change. Selecting an amp or effect model writes it immediately to the temporary patch and reloads the block’s parameters. **Apply edits** sends staged knob and routing changes. The editor verifies writes by reading them back. Recall and Read patch discard staged browser edits.
 
 USB mode requires Katana identity family `33 03` and protocol byte `08`. The first hardware target is the Katana-100 MkII. Writes are limited to the editor handshake and temporary patch parameters. Stored channel writes are outside this release. Tempo calculations apply on demand.
 

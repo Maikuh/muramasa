@@ -165,11 +165,24 @@ export function signalChain(routing: ArrayLike<number>): ChainNode[] {
   return nodes
 }
 
-export function moveChainBlock(routing: ArrayLike<number>, from: BlockId, to: BlockId) {
+export function modelOffset(block: LiveBlock) {
+  if (block === 'routing' || block === 'ns') return undefined
+  return block === 'amp' ? 0 : 1
+}
+
+export function moveChainBlock(routing: ArrayLike<number>, from: ChainNode, to: ChainNode) {
   const current = patterns[routing[0]]
-  if (!current || !current.includes(from) || !current.includes(to) || from === to) return undefined
+  if (!current || from === to) return undefined
+  const source = current.findIndex((id) => id === from)
+  const destination = current.findIndex((id) => id === to)
+  if (source < 0 || destination < 0) return undefined
   const requested = current.filter((id) => id !== from)
-  requested.splice(current.indexOf(to), 0, from)
+  requested.splice(destination, 0, current[source])
   const pattern = patterns.findIndex((order) => order.every((id, index) => requested[index] === id))
   return pattern < 0 ? undefined : pattern
+}
+
+export function canMoveChainBlock(routing: ArrayLike<number>, node: ChainNode): node is BlockId {
+  const pattern = patterns[routing[0]]
+  return !!pattern && pattern.some((target) => moveChainBlock(routing, node, target) !== undefined)
 }

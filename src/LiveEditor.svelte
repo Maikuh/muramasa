@@ -1,45 +1,39 @@
 <script lang="ts">
   import KnobControl from './KnobControl.svelte'
   import TempoPanel from './TempoPanel.svelte'
-  import { channels } from './lib/katana.ts'
   import type { Snapshot } from './lib/katana.ts'
-  import { moveChainBlock, parameterValue, parameters, signalChain } from './lib/mkii.ts'
+  import { canMoveChainBlock, modelOffset, moveChainBlock, parameterValue, parameters, signalChain } from './lib/mkii.ts'
   import type { ChainNode, LiveBlock, Parameter } from './lib/mkii.ts'
   import { blocks } from './lib/tones.ts'
-  import type { BlockId, DelayId } from './lib/tones.ts'
+  import type { BlockId } from './lib/tones.ts'
+  import type { TempoSettings } from './lib/tempo.ts'
 
   interface Props {
     snapshot: Snapshot
-    names: string[]
     busy: boolean
+    pendingModel?: { block: LiveBlock; value: number }
     draft: Partial<Record<LiveBlock, Record<number, number>>>
-    onstage: (block: LiveBlock, offset: number, value: number, isType?: boolean) => void
+    tempo: TempoSettings
+    onstage: (block: LiveBlock, offset: number, value: number) => void
+    onmodel: (block: LiveBlock, value: number) => void
     onapply: (block: LiveBlock) => void
-    onrecall: (slot: number, midiChannel: number) => void
   }
 
-  let { snapshot, names, busy, draft, onstage, onapply, onrecall }: Props = $props()
+  let { snapshot, busy, pendingModel, draft, tempo = $bindable(), onstage, onmodel, onapply }: Props = $props()
   let selected = $state<LiveBlock>('amp')
   let routingNode = $state<ChainNode>()
   let dragged = $state<BlockId>()
-  let midiChannel = $state(1)
-  const bankSlots = [[1, 2, 3, 4], [5, 6, 7, 8]]
   const routing = $derived(Array.from(snapshot.patch.routing, (value, index) => draft.routing?.[index] ?? value))
   const chain = $derived(signalChain(routing))
   const fields = $derived(parameters(selected, snapshot.patch[selected]))
   const selects = $derived(fields.filter((field) => field.options))
   const knobs = $derived(fields.filter((field) => !field.options))
-  const typeOffset = $derived(selected === 'amp' ? 0 : 1)
-  const hasType = $derived(selected !== 'ns' && selected !== 'routing')
-  const pendingType = $derived(hasType && draft[selected]?.[typeOffset] !== undefined
-    && draft[selected]![typeOffset] !== snapshot.patch[selected][typeOffset])
-  const pending = $derived(fields.some((field) => valueFor(field) !== parameterValue(snapshot.patch[selected], field)))
+  const typeOffset = $derived(modelOffset(selected))
+  const pending = $derived(fields.some((field) => field.offset !== typeOffset
+    && valueFor(field) !== parameterValue(snapshot.patch[selected], field)))
   const routingPending = $derived(routing.some((value, index) => snapshot.patch.routing[index] !== value))
-  const digital = $derived({ delay1: snapshot.patch.delay1[1] === 0, delay2: snapshot.patch.delay2[1] === 0 })
-  const tempoAvailable = $derived({
-    delay1: !busy && digital.delay1 && (draft.delay1?.[1] ?? 0) === 0,
-    delay2: !busy && digital.delay2 && (draft.delay2?.[1] ?? 0) === 0,
-  })
+  const delay = $derived(selected === 'delay1' || selected === 'delay2' ? selected : undefined)
+  const digital = $derived(delay !== undefined && snapshot.patch[delay][1] === 0)
 
   const routingNodes: Record<'eq' | 'pedal' | 'loop', { label: string; short: string; symbol: string }> = {
     eq: { label: 'EQ 1 position', short: 'EQ 1', symbol: '≡' },
@@ -48,11 +42,8 @@
   }
 
   function valueFor(field: Parameter) {
+    if (pendingModel?.block === selected && field.offset === typeOffset) return pendingModel.value
     return draft[selected]?.[field.offset] ?? parameterValue(snapshot.patch[selected], field)
-  }
-
-  function isCore(node: ChainNode): node is BlockId {
-    return node === 'boost' || node === 'amp' || node === 'mod' || node === 'fx' || node === 'delay1'
   }
 
   function isRouting(node: ChainNode): node is keyof typeof routingNodes {
@@ -82,7 +73,7 @@
   }
 
   function startDrag(event: DragEvent, node: ChainNode) {
-    if (!isCore(node) || busy || !event.dataTransfer) {
+    if (!canMoveChainBlock(routing, node) || busy || !event.dataTransfer) {
       event.preventDefault()
       return
     }
@@ -92,7 +83,7 @@
   }
 
   function targetPattern(node: ChainNode) {
-    return dragged && isCore(node) ? moveChainBlock(routing, dragged, node) : undefined
+    return dragged && !busy ? moveChainBlock(routing, dragged, node) : undefined
   }
 
   function drop(event: DragEvent, node: ChainNode) {
@@ -110,63 +101,28 @@
     selected = 'routing'
     routingNode = undefined
   }
-
-  function stageTempo(target: DelayId, time: number) {
-    choose(target)
-    onstage(target, 2, time)
-  }
 </script>
-
-<section class="channel-section" aria-labelledby="channel-title">
-  <div class="section-heading">
-    <h2 id="channel-title">Amp channels</h2>
-    <details class="recall-settings">
-      <summary>Recall settings</summary>
-      <label>MIDI receive channel
-        <select bind:value={midiChannel} disabled={busy}>
-          {#each Array.from({ length: 16 }, (_, index) => index + 1) as channel (channel)}
-            <option value={channel}>{channel}</option>
-          {/each}
-        </select>
-      </label>
-      <p>Use the amp’s MIDI receive channel and default program assignments.</p>
-    </details>
-  </div>
-  <div class="channel-selector">
-    <button class="channel-button" aria-current={snapshot.slot === 0 ? 'true' : undefined}
-      disabled={busy} onclick={() => onrecall(0, midiChannel)}>
-      <strong>Panel</strong><span>Front panel</span>
-    </button>
-    {#each bankSlots as slots, index (index)}
-      <div class="channel-bank" role="group" aria-label={index === 0 ? 'Bank A' : 'Bank B'}>
-        {#each slots as slot, channel (slot)}
-          <button class="channel-button" aria-label={`${channels[slot]}: ${names[slot] || 'Memory'}`}
-            aria-current={snapshot.slot === slot ? 'true' : undefined}
-            disabled={busy} onclick={() => onrecall(slot, midiChannel)}>
-            <strong>{index === 0 ? 'A' : 'B'}{channel + 1}</strong><span title={names[slot]}>{names[slot] || 'Memory'}</span>
-          </button>
-        {/each}
-      </div>
-    {/each}
-  </div>
-  <p class="recall-note">Recalling a channel replaces the temporary patch.</p>
-</section>
 
 <section class="chain-section" aria-labelledby="live-chain-title">
   <div class="section-heading">
     <h2 id="live-chain-title">Signal chain</h2>
-    <button class="button" class:current={selected === 'routing'} onclick={chooseRouting}>{routingPending ? 'Routing · staged' : 'Edit routing'}</button>
+    <div class="chain-actions">
+      <span class="drag-help" id="drag-help"><span aria-hidden="true">⠿</span> Drag marked blocks</span>
+      <button class="button" class:current={selected === 'routing'} aria-pressed={selected === 'routing'}
+        onclick={chooseRouting}>Edit routing{#if routingPending}<span class="staged-dot" aria-label="Edits staged"></span>{/if}</button>
+    </div>
   </div>
   {#if chain.length}
     <ol class="chain live-chain" role="list">
       {#each chain as node (node)}
         {@const item = describe(node)}
         {@const focused = selected === node || routingNode === node}
+        {@const movable = canMoveChainBlock(routing, node)}
         <li>
           <button class:current={focused} class:bypassed={item.enabled === false}
-            class:drop-target={targetPattern(node) !== undefined}
+            class:drop-target={targetPattern(node) !== undefined} class:dragging={dragged === node}
             aria-label={`${item.short === item.label ? item.label : `${item.short}: ${item.label}`}, ${item.state}`}
-            aria-pressed={focused} disabled={busy} draggable={isCore(node) && !busy}
+            aria-pressed={focused} aria-describedby={movable ? 'drag-help' : undefined} draggable={movable && !busy}
             onclick={() => choose(node)}
             ondragstart={(event) => startDrag(event, node)}
             ondragover={(event) => { if (targetPattern(node) !== undefined) event.preventDefault() }}
@@ -174,7 +130,10 @@
             ondragend={() => { dragged = undefined }}>
             <span class="chain-top">
               <span class="chain-symbol" aria-hidden="true">{item.symbol}</span>
-              {#if item.enabled !== undefined}<span class="chain-led" class:enabled={item.enabled} aria-hidden="true"></span>{/if}
+              <span class="chain-indicators" aria-hidden="true">
+                {#if item.enabled !== undefined}<span class="chain-led" class:enabled={item.enabled}></span>{/if}
+                {#if movable}<span class="drag-grip">⠿</span>{/if}
+              </span>
             </span>
             <span class="chain-label">{item.short}</span>
             <span class="chain-value">{item.state}</span>
@@ -187,57 +146,57 @@
   {/if}
 </section>
 
-<div class="editor-grid">
-  <section class="inspector" aria-labelledby="usb-title">
-    <div class="inspector-head">
-      <div>
-        <p class="eyebrow">Temporary patch</p>
-        <h2 id="usb-title">
-          {selected === 'ns' ? 'Noise suppressor' : selected === 'routing' ? 'Routing' : blocks[selected].label}
-        </h2>
+<section class="inspector" aria-labelledby="usb-title">
+  <div class="inspector-head">
+    <div>
+      <p class="eyebrow">Temporary patch</p>
+      <h2 id="usb-title">
+        {selected === 'ns' ? 'Noise suppressor' : selected === 'routing' ? 'Routing' : blocks[selected].label}
+      </h2>
+    </div>
+    <button class="button primary" onclick={() => onapply(selected)} disabled={busy || !pending}>Apply edits</button>
+  </div>
+  <div class="inspector-body">
+    {#if selects.length}
+      <div class="parameter-selects">
+        {#each selects as field (field.offset)}
+          {@const value = valueFor(field)}
+          {@const isType = field.offset === typeOffset}
+          <label class="type-select">
+            <span>{field.label}</span>
+            <select {value} disabled={busy && (!isType || pendingModel?.block !== selected)}
+              onchange={(event) => {
+                const next = Number(event.currentTarget.value)
+                if (isType) onmodel(selected, next)
+                else onstage(selected, field.offset, next)
+              }}>
+              {#if !field.options!.some((option) => option.value === value)}
+                <option value={value} disabled>Type {value}</option>
+              {/if}
+              {#each field.options! as option (option.value)}
+                <option value={option.value}>{option.label}</option>
+              {/each}
+            </select>
+          </label>
+        {/each}
       </div>
-      <button class="button primary" onclick={() => onapply(selected)} disabled={busy || !pending}>Apply to amp</button>
-    </div>
-    <div class="inspector-body">
-      {#if selects.length}
-        <div class="parameter-selects">
-          {#each selects as field (field.offset)}
-            {@const value = valueFor(field)}
-            {@const isType = hasType && field.offset === typeOffset}
-            <label class="type-select">
-              <span>{field.label}</span>
-              <select {value} disabled={busy || (pendingType && !isType)}
-                onchange={(event) => onstage(selected, field.offset, Number(event.currentTarget.value), isType)}>
-                {#if !field.options!.some((option) => option.value === value)}
-                  <option value={value} disabled>Type {value}</option>
-                {/if}
-                {#each field.options! as option (option.value)}
-                  <option value={option.value}>{option.label}</option>
-                {/each}
-              </select>
-            </label>
-          {/each}
-        </div>
-      {/if}
-      {#if knobs.length}
-        <div class="control-grid">
-          {#each knobs as field (field.offset)}
-            <KnobControl label={field.label} min={field.min} max={field.max} unit={field.unit}
-              value={Math.max(field.min, Math.min(field.max, valueFor(field)))} disabled={busy || pendingType}
-              onupdate={(value) => onstage(selected, field.offset, value)} />
-          {/each}
-        </div>
-      {/if}
-      {#if pendingType}
-        <p class="hint">Apply the type to load its controls.</p>
-      {:else if selected === 'routing'}
-        <p class="hint">Choose a pattern or drag a core block to another position the amp supports.</p>
-      {:else if selected === 'delay1' || selected === 'delay2'}
-        {#if !digital[selected]}<p class="hint">Time and tempo controls are available for Digital delay.</p>{/if}
-      {:else if (selected === 'mod' || selected === 'fx') && knobs.length === 0}
-        <p class="hint">This algorithm currently exposes type and bypass.</p>
-      {/if}
-    </div>
-  </section>
-  <TempoPanel live={true} available={tempoAvailable} onchange={stageTempo} />
-</div>
+    {/if}
+    {#if knobs.length}
+      <div class="control-grid">
+        {#each knobs as field (field.offset)}
+          <KnobControl label={field.label} min={field.min} max={field.max} unit={field.unit}
+            value={Math.max(field.min, Math.min(field.max, valueFor(field)))} disabled={busy}
+            onupdate={(value) => onstage(selected, field.offset, value)} />
+        {/each}
+      </div>
+    {/if}
+    {#if (selected === 'mod' || selected === 'fx') && knobs.length === 0}
+      <p class="hint">This algorithm currently exposes type and bypass.</p>
+    {/if}
+  </div>
+  {#if delay}
+    {@const target = delay}
+    <TempoPanel delay={target} live={true} bind:bpm={tempo.bpm} bind:division={tempo.divisions[target]}
+      disabled={busy} available={digital} onuse={(time) => onstage(target, 2, time)} />
+  {/if}
+</section>

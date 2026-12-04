@@ -4,7 +4,7 @@ import { KatanaSession, channels } from '../src/lib/katana.ts'
 import { pack7, parseData, requestData, setData } from '../src/lib/sysex.ts'
 import type { Address } from '../src/lib/sysex.ts'
 import { delayFor, tapTempo } from '../src/lib/tempo.ts'
-import { moveChainBlock, signalChain } from '../src/lib/mkii.ts'
+import { canMoveChainBlock, moveChainBlock, signalChain } from '../src/lib/mkii.ts'
 import { factoryTones, loadLibrary, saveLibrary } from '../src/lib/tones.ts'
 
 const delay1 = [0x60, 0, 5, 2] as const
@@ -207,6 +207,9 @@ test('only firmware-supported arrangements result from drag reordering', () => {
   assert.equal(moveChainBlock([0, 0, 0, 0], 'boost', 'delay1'), undefined)
   assert.equal(moveChainBlock([0, 0, 0, 0], 'delay2', 'amp'), undefined)
   assert.deepEqual(signalChain([127, 0, 0, 0]), [])
+  const routing = [0, 0, 0, 0]
+  assert.deepEqual(signalChain(routing).filter((node) => canMoveChainBlock(routing, node)), ['amp', 'mod'])
+  assert.equal(canMoveChainBlock([127, 0, 0, 0], 'amp'), false)
 })
 
 test('USB rejects stale channels, changed algorithms, and writes without readback', async () => {

@@ -1,3 +1,8 @@
+export interface TempoSettings {
+  bpm: number | undefined
+  divisions: { delay1: number; delay2: number }
+}
+
 export const MIN_BPM = 30
 export const MAX_BPM = 300
 export const MIN_DELAY = 1

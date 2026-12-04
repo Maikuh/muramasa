@@ -1,6 +1,6 @@
 import { identityRequest, katanaIdentity, parseData, requestData, setData, unpack7 } from './sysex.ts'
 import type { Address } from './sysex.ts'
-import { algorithmParameters, liveBlocks, parameterBytes, parameters, parameterValue, patchAddress, regions } from './mkii.ts'
+import { algorithmParameters, liveBlocks, modelOffset, parameterBytes, parameters, parameterValue, patchAddress, regions } from './mkii.ts'
 import type { LiveBlock, Patch } from './mkii.ts'
 
 const editorMode = [0x7f, 0, 0, 1] as const
@@ -201,9 +201,8 @@ export class KatanaSession {
       return { field, value, bytes: parameterBytes(field, value) }
     }).filter(({ field, value }) => parameterValue(previous, field) !== value)
 
-    const typeOffset = block === 'amp' ? 0 : 1
-    const hasAlgorithm = block !== 'ns' && block !== 'routing'
-    if (hasAlgorithm && edits.length > 1 && edits.some(({ field }) => field.offset === typeOffset)) {
+    const typeOffset = modelOffset(block)
+    if (typeOffset !== undefined && edits.length > 1 && edits.some(({ field }) => field.offset === typeOffset)) {
       throw new Error('Apply the effect type before changing its parameters.')
     }
 
@@ -212,7 +211,7 @@ export class KatanaSession {
       for (const { field, value, bytes } of edits) {
         await this.requireChannel(expected.slot)
         const current = await this.readBlock(block)
-        if ((hasAlgorithm && current[typeOffset] !== previous[typeOffset])
+        if ((typeOffset !== undefined && current[typeOffset] !== previous[typeOffset])
           || parameterValue(current, field) !== parameterValue(previous, field)) {
           throw new Error('The patch changed on the amp. Read the patch again.')
         }

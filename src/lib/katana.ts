@@ -8,6 +8,12 @@ const protocolVersion = [0x7f, 0, 0, 0] as const
 const channelAddress = [0, 1, 0, 0] as const
 const nameAddress = [0x60, 0, 0, 0] as const
 
+class KatanaReplyTimeout extends Error {
+  constructor() {
+    super('The Katana did not reply. Check USB and close other amp editors.')
+  }
+}
+
 export const channels = ['Panel', 'Bank A · CH 1', 'Bank A · CH 2', 'Bank A · CH 3', 'Bank A · CH 4',
   'Bank B · CH 1', 'Bank B · CH 2', 'Bank B · CH 3', 'Bank B · CH 4']
 
@@ -98,7 +104,7 @@ export class KatanaSession {
     }
   }
 
-  private exchange<T>(message: number[], match: (response: Uint8Array) => T | undefined) {
+  private exchange<T>(message: number[], match: (response: Uint8Array) => T | undefined, timeoutMs = 1200) {
     if (this.closed || this.pending) throw new Error('The MIDI connection is unavailable.')
     return new Promise<T>((resolve, reject) => {
       const fail = (error: Error) => {
@@ -106,7 +112,7 @@ export class KatanaSession {
         this.pending = undefined
         reject(error)
       }
-      const timer = setTimeout(() => fail(new Error('The Katana did not reply. Check USB and close other amp editors.')), 1200)
+      const timer = setTimeout(() => fail(new KatanaReplyTimeout()), timeoutMs)
       this.pending = {
         reject: fail,
         receive: (data) => {
@@ -125,13 +131,13 @@ export class KatanaSession {
     })
   }
 
-  private read(address: Address, size: number) {
+  private read(address: Address, size: number, timeoutMs?: number) {
     const device = this.device!
-    return this.exchange(requestData(device, address, size), (message) => parseData(message, device, address, size))
+    return this.exchange(requestData(device, address, size), (message) => parseData(message, device, address, size), timeoutMs)
   }
 
-  private async readChannel() {
-    const slot = unpack7(await this.read(channelAddress, 2))
+  private async readChannel(timeoutMs?: number) {
+    const slot = unpack7(await this.read(channelAddress, 2, timeoutMs))
     if (slot >= channels.length) throw new Error('The amp reported an unknown channel.')
     return slot
   }
@@ -181,13 +187,22 @@ export class KatanaSession {
 
     const program = slot === 0 ? 4 : slot <= 4 ? slot - 1 : slot
     this.output.send([0xc0 | (midiChannel - 1), program])
-    for (let attempt = 0; attempt < 8; attempt++) {
+    const retryUntil = performance.now() + 1800
+    let confirmed = false
+    for (let attempt = 0; attempt < 8 && performance.now() < retryUntil; attempt++) {
       await new Promise<void>((resolve) => setTimeout(resolve, 50))
-      if (await this.readChannel() !== slot) continue
-      const current = await this.snapshot()
-      if (current.slot === slot) return current
-      break
+      try {
+        if (await this.readChannel(150) !== slot) continue
+        confirmed = true
+        const current = await this.snapshot()
+        if (current.slot === slot) return current
+        break
+      } catch (error) {
+        // The MkII streams the recalled patch over USB and can drop read requests during that transfer.
+        if (!(error instanceof KatanaReplyTimeout)) throw error
+      }
     }
+    if (confirmed) throw new Error('The Katana switched channels, but the patch could not be read. Select Read patch to refresh.')
     throw new Error('The Katana did not confirm the channel change. Check the MIDI receive channel and read the patch.')
   }
 

@@ -52,7 +52,10 @@ function mockAmp() {
     async close() { return this }
   }
 
-  const amp = { channel: 5, version: 8, holdWrites: false, rejectRecall: false, sent: [] as number[][] }
+  const amp = {
+    channel: 5, version: 8, holdWrites: false, rejectRecall: false,
+    droppedRecallReads: [] as string[], sent: [] as number[][],
+  }
   const liveMemory = new Uint8Array(810)
   liveMemory.set([0, 11, 50, 50, 50, 0, 50, 60, 0], 0x10)
   liveMemory.set([8, 38, 10, 56, 48, 62, 42, 64], 0x21)
@@ -76,10 +79,18 @@ function mockAmp() {
   })
 
   const encodedName = (name: string) => Array.from(name.padEnd(16).slice(0, 16), (letter) => letter.charCodeAt(0))
+  let dropReads = new Set<string>()
   const send = (bytes: number[]) => {
     amp.sent.push(bytes)
     if ((bytes[0] & 0xf0) === 0xc0) {
-      if (!amp.rejectRecall) amp.channel = [1, 2, 3, 4, 0, 5, 6, 7, 8][bytes[1]]
+      if (!amp.rejectRecall) {
+        amp.channel = [1, 2, 3, 4, 0, 5, 6, 7, 8][bytes[1]]
+        dropReads = new Set(amp.droppedRecallReads)
+        if (dropReads.size) {
+          reply(setData(0, [0, 1, 0, 0], [0, amp.channel]))
+          reply(setData(0, [0x60, 0, 0, 0], Array.from(liveMemory.subarray(0, 241))))
+        }
+      }
       return
     }
     if (bytes[1] === 0x7e) {
@@ -91,6 +102,7 @@ function mockAmp() {
     const payload = bytes.slice(12, -2)
     const linear = low * 128 + offset
     if (bytes[7] === 0x11) {
+      if (dropReads.delete(address.join(','))) return
       const size = payload[3]
       let data: number[] | undefined
       if (high === 0x7f) data = [amp.version]
@@ -173,6 +185,21 @@ test('USB recalls Panel and all eight named memories using the Katana program ma
     assert.equal(writes().length, 0)
     amp.rejectRecall = true
     await assert.rejects(session.recall(2), /did not confirm the channel change/)
+  } finally {
+    session.close()
+  }
+})
+
+test('bank recall retries dropped readbacks without resending Program Change', async () => {
+  const { amp } = mockAmp()
+  amp.droppedRecallReads = ['0,1,0,0', '96,0,0,0']
+  const session = await KatanaSession.connect(() => {})
+  try {
+    const patch = await session.recall(1)
+    assert.equal(patch.slot, 1)
+    assert.equal(patch.name, 'Current patch 1')
+    assert.equal(patch.patch.amp[1], 38)
+    assert.deepEqual(amp.sent.filter((message) => message[0] === 0xc0), [[0xc0, 0]])
   } finally {
     session.close()
   }

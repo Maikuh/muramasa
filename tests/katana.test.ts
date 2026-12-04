@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { afterEach, test } from 'node:test'
+import { afterEach, test } from 'bun:test'
 import { KatanaSession } from '../src/lib/katana.ts'
 import { pack7, parseData, requestData, setData } from '../src/lib/sysex.ts'
 import type { Address } from '../src/lib/sysex.ts'

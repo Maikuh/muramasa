@@ -4,11 +4,11 @@ A browser-based editor for BOSS Katana amplifiers. The first release targets the
 
 ## Run locally
 
-Use Node.js 24 LTS or a supported newer release.
+Use Bun 1.4.4 or newer.
 
 ```sh
-npm ci
-npm run dev
+bun install --frozen-lockfile
+bun run dev
 ```
 
 Open the printed localhost URL. Demo mode starts immediately and includes four editable tones. Open a signal-chain block to edit its controls. **Save a copy** adds a preset to the Library in the current browser. Reopen a saved preset to update it with **Save changes**. The demo settings represent a simplified patch, with audio playback supplied by the physical amp in USB mode.
@@ -28,9 +28,9 @@ USB mode requires a Katana family identity reply and protocol byte `08`. It open
 Svelte 5, TypeScript, Vite, and native form controls with CSS. The build is a static site. Web MIDI talks directly to the OS MIDI port, and the browser stores the local preset library. The MIDI transport and Roland frame codec are independent of the UI. [Svelte TypeScript guide](https://svelte.dev/docs/svelte/typescript) · [Vite static deployment guide](https://vite.dev/guide/static-deploy)
 
 ```sh
-npm run check
-npm test
-npm run build
+bun run check
+bun test
+bun run build
 ```
 
 The tests cover known SysEx packet bytes, response validation, connection and edit flows with a simulated amp, channel changes, failed readback, disconnect, and tempo conversion. The production site builds to `dist/`.

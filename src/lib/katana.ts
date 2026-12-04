@@ -1,57 +1,25 @@
-import { identityRequest, katanaIdentity, pack7, parseData, requestData, setData, unpack7 } from './sysex.ts'
+import { identityRequest, katanaIdentity, parseData, requestData, setData, unpack7 } from './sysex.ts'
 import type { Address } from './sysex.ts'
-import { MAX_DELAY, MIN_DELAY } from './tempo.ts'
-import type { DelayId } from './tones.ts'
+import { algorithmParameters, liveBlocks, parameterBytes, parameters, parameterValue, patchAddress, regions } from './mkii.ts'
+import type { LiveBlock, Patch } from './mkii.ts'
 
 const editorMode = [0x7f, 0, 0, 1] as const
 const protocolVersion = [0x7f, 0, 0, 0] as const
 const channelAddress = [0, 1, 0, 0] as const
 const nameAddress = [0x60, 0, 0, 0] as const
-const ampBase = 0x21
-const ampAddress = [0x60, 0, 0, ampBase] as const
 
-export const mkiiAmpControls = {
-  type: { label: 'Amp type', offset: 0, max: 32 },
-  gain: { label: 'Gain', offset: 1, max: 120 },
-  bass: { label: 'Bass', offset: 3, max: 100 },
-  middle: { label: 'Middle', offset: 4, max: 100 },
-  treble: { label: 'Treble', offset: 5, max: 100 },
-  presence: { label: 'Presence', offset: 6, max: 100 },
-  volume: { label: 'Volume', offset: 7, max: 100 },
-} as const
-export type AmpControl = keyof typeof mkiiAmpControls
-type Amp = Record<AmpControl, number>
-
-export const mkiiVoices = [
-  { name: 'Acoustic', code: 1 }, { name: 'Clean', code: 8 }, { name: 'Crunch', code: 11 },
-  { name: 'Lead', code: 24 }, { name: 'Brown', code: 23 },
-  { name: 'Acoustic variation', code: 28 }, { name: 'Clean variation', code: 29 },
-  { name: 'Crunch variation', code: 30 }, { name: 'Lead variation', code: 31 },
-  { name: 'Brown variation', code: 32 },
-]
-
-const delayAddresses = {
-  delay1: { block: [0x60, 0, 5, 0], time: [0x60, 0, 5, 2] },
-  delay2: { block: [0x60, 0, 5, 0x20], time: [0x60, 0, 5, 0x22] },
-} as const
-const channels = ['Panel', 'Bank A · CH 1', 'Bank A · CH 2', 'Bank A · CH 3', 'Bank A · CH 4',
+export const channels = ['Panel', 'Bank A · CH 1', 'Bank A · CH 2', 'Bank A · CH 3', 'Bank A · CH 4',
   'Bank B · CH 1', 'Bank B · CH 2', 'Bank B · CH 3', 'Bank B · CH 4']
-const delayTypes = ['Digital', 'Pan', 'Stereo', 'Dual Series', 'Dual Parallel', 'Dual L/R',
-  'Reverse', 'Analog', 'Tape Echo', 'Modulate', 'SDE-3000']
-
-interface Delay {
-  type: number
-  label: string
-  enabled: boolean
-  time: number
-}
 
 export interface Snapshot {
   slot: number
   channel: string
   name: string
-  amp: Amp
-  delays: Record<DelayId, Delay>
+  patch: Patch
+}
+
+function patchName(bytes: Uint8Array) {
+  return String.fromCharCode(...bytes).replace(/[\x00-\x1f\x7f]/g, '').trim()
 }
 
 export class KatanaSession {
@@ -172,76 +140,102 @@ export class KatanaSession {
     if (await this.readChannel() !== slot) throw new Error('The amp changed channels. Read the patch again.')
   }
 
-  private async readAmp(): Promise<Amp> {
-    const bytes = await this.read(ampAddress, 8)
-    return {
-      type: bytes[mkiiAmpControls.type.offset], gain: bytes[mkiiAmpControls.gain.offset],
-      bass: bytes[mkiiAmpControls.bass.offset], middle: bytes[mkiiAmpControls.middle.offset],
-      treble: bytes[mkiiAmpControls.treble.offset], presence: bytes[mkiiAmpControls.presence.offset],
-      volume: bytes[mkiiAmpControls.volume.offset],
-    }
+  private async readBlock(block: LiveBlock) {
+    const { base, length } = regions[block]
+    const header = await this.read(patchAddress(base), length)
+    const details = algorithmParameters(block, header)
+    if (!details.length) return header
+
+    const start = Math.min(...details.map(({ offset }) => offset))
+    const end = Math.max(...details.map(({ offset, width = 1 }) => offset + width))
+    const bytes = new Uint8Array(end)
+    bytes.set(header)
+    bytes.set(await this.read(patchAddress(base + start), end - start), start)
+    return bytes
   }
 
-  private async readDelay(id: DelayId): Promise<Delay> {
-    const bytes = await this.read(delayAddresses[id].block, 4)
-    return {
-      type: bytes[1], label: delayTypes[bytes[1]] ?? 'Unknown algorithm',
-      enabled: bytes[0] === 1, time: unpack7(bytes.subarray(2)),
+  async channelNames() {
+    const names = ['Panel']
+    for (let slot = 1; slot < channels.length; slot++) {
+      names.push(patchName(await this.read([0x10, slot, 0, 0], 16)) || channels[slot])
     }
+    return names
   }
 
   async snapshot(): Promise<Snapshot> {
     const slot = await this.readChannel()
-    const name = String.fromCharCode(...await this.read(nameAddress, 16)).replace(/[\x00-\x1f\x7f]/g, '').trim()
-    const amp = await this.readAmp()
-    const delay1 = await this.readDelay('delay1')
-    const delay2 = await this.readDelay('delay2')
+    const name = patchName(await this.read(nameAddress, 16))
+    const patch = {} as Patch
+    for (const block of liveBlocks) patch[block] = await this.readBlock(block)
     await this.requireChannel(slot)
-    return { slot, name: name || channels[slot], channel: channels[slot], amp, delays: { delay1, delay2 } }
+    return { slot, name: name || channels[slot], channel: channels[slot], patch }
   }
 
-  async applyAmp(control: AmpControl, value: number, expected: Snapshot) {
-    const parameter = mkiiAmpControls[control]
-    if (!Number.isInteger(value) || value < 0 || value > parameter.max
-      || (control === 'type' && !mkiiVoices.some((voice) => voice.code === value))) {
-      throw new RangeError('Unsupported amp setting.')
+  async recall(slot: number, midiChannel = 1) {
+    if (!Number.isInteger(slot) || slot < 0 || slot >= channels.length
+      || !Number.isInteger(midiChannel) || midiChannel < 1 || midiChannel > 16) {
+      throw new RangeError('Unknown Katana slot or MIDI channel.')
     }
+    if (this.closed || this.pending) throw new Error('The MIDI connection is unavailable.')
+    if (await this.readChannel() === slot) return this.snapshot()
 
-    await this.requireChannel(expected.slot)
-    const amp = await this.readAmp()
-    if (amp.type !== expected.amp.type || amp[control] !== expected.amp[control]) {
-      throw new Error('The amp settings changed. Read the patch again.')
+    const program = slot === 0 ? 4 : slot <= 4 ? slot - 1 : slot
+    this.output.send([0xc0 | (midiChannel - 1), program])
+    for (let attempt = 0; attempt < 8; attempt++) {
+      await new Promise<void>((resolve) => setTimeout(resolve, 50))
+      if (await this.readChannel() !== slot) continue
+      const current = await this.snapshot()
+      if (current.slot === slot) return current
+      break
     }
-    await this.requireChannel(expected.slot)
-
-    this.output.send(setData(this.device!, [0x60, 0, 0, ampBase + parameter.offset], [value]))
-    const verified = await this.snapshot()
-    if (verified.slot !== expected.slot || verified.amp[control] !== value) {
-      throw new Error('The write could not be verified. Read the patch again to see the current amp settings.')
-    }
-    return verified
+    throw new Error('The Katana did not confirm the channel change. Check the MIDI receive channel and read the patch.')
   }
 
-  async applyDelay(id: DelayId, time: number, expected: Snapshot) {
-    if (!Number.isInteger(time) || time < MIN_DELAY || time > MAX_DELAY) {
-      throw new RangeError('Delay time must be between 1 and 2000 ms.')
-    }
-    await this.requireChannel(expected.slot)
-    const delay = await this.readDelay(id)
-    if (delay.type !== 0) throw new Error('Select the Digital delay algorithm on the amp before applying a time.')
-    if (delay.time !== expected.delays[id].time) {
-      throw new Error('The patch changed on the amp. Read the patch again.')
+  async apply(block: LiveBlock, draft: Record<number, number>, expected: Snapshot) {
+    const base = regions[block].base
+    const previous = expected.patch[block]
+    const fields = parameters(block, previous)
+    const edits = Object.entries(draft).map(([key, value]) => {
+      const field = fields.find(({ offset }) => offset === Number(key))
+      if (!field) throw new Error('The selected effect does not support that control.')
+      return { field, value, bytes: parameterBytes(field, value) }
+    }).filter(({ field, value }) => parameterValue(previous, field) !== value)
+
+    const typeOffset = block === 'amp' ? 0 : 1
+    const hasAlgorithm = block !== 'ns' && block !== 'routing'
+    if (hasAlgorithm && edits.length > 1 && edits.some(({ field }) => field.offset === typeOffset)) {
+      throw new Error('Apply the effect type before changing its parameters.')
     }
 
-    await this.requireChannel(expected.slot)
-
-    const address = delayAddresses[id].time
-    this.output.send(setData(this.device!, address, pack7(time, 2)))
-    const verified = await this.snapshot()
-    if (verified.slot !== expected.slot || verified.delays[id].type !== 0 || verified.delays[id].time !== time) {
-      throw new Error('The write could not be verified. Read the patch again to see the current amp settings.')
+    let sent = 0
+    try {
+      for (const { field, value, bytes } of edits) {
+        await this.requireChannel(expected.slot)
+        const current = await this.readBlock(block)
+        if ((hasAlgorithm && current[typeOffset] !== previous[typeOffset])
+          || parameterValue(current, field) !== parameterValue(previous, field)) {
+          throw new Error('The patch changed on the amp. Read the patch again.')
+        }
+        await this.requireChannel(expected.slot)
+        const address = patchAddress(base + field.offset)
+        this.output.send(setData(this.device!, address, bytes))
+        sent++
+        const reply = await this.read(address, bytes.length)
+        if (unpack7(reply) - (field.bias ?? 0) !== value) {
+          throw new Error('The amp returned a different value.')
+        }
+      }
+      const verified = await this.snapshot()
+      if (verified.slot !== expected.slot
+        || edits.some(({ field, value }) => parameterValue(verified.patch[block], field) !== value)) {
+        throw new Error('The amp settings changed during verification.')
+      }
+      return verified
+    } catch (error) {
+      if (sent === 0) throw error
+      const message = error instanceof Error ? error.message : 'The amp did not confirm the edit.'
+      throw new Error(`${message} Read the current patch to see which changes took effect.`, { cause: error })
     }
-    return verified
   }
 
   close() {

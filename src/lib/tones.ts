@@ -63,6 +63,8 @@ export interface BlockSettings {
 export interface Tone {
   id: string
   name: string
+  chainPattern?: number
+  noise?: { enabled: boolean; threshold: number; release: number }
   blocks: Record<BlockId, BlockSettings>
 }
 
@@ -108,19 +110,26 @@ export const factoryTones: Tone[] = [
   },
 ]
 
+export const defaultNoise = { enabled: false, threshold: 5, release: 50 }
+
 const libraryKey = 'tone-relay.library.v1'
 
 function isTone(value: unknown): value is Tone {
   if (!value || typeof value !== 'object') return false
   const tone = value as Tone
-  return typeof tone.id === 'string' && typeof tone.name === 'string' && blockIds.every((id) => {
-    const block = tone.blocks?.[id]
-    return block && typeof block.enabled === 'boolean' && blocks[id].types.includes(block.type)
-      && blocks[id].controls.every(({ key, min, max }) => {
-        const setting = block.values?.[key]
-        return Number.isInteger(setting) && setting >= min && setting <= max
-      })
-  })
+  const controlValue = (value: number) => Number.isInteger(value) && value >= 0 && value <= 100
+  return typeof tone.id === 'string' && typeof tone.name === 'string'
+    && (tone.chainPattern === undefined || (Number.isInteger(tone.chainPattern) && tone.chainPattern >= 0 && tone.chainPattern <= 6))
+    && (tone.noise === undefined || (tone.noise && typeof tone.noise.enabled === 'boolean'
+      && controlValue(tone.noise.threshold) && controlValue(tone.noise.release)))
+    && blockIds.every((id) => {
+      const block = tone.blocks?.[id]
+      return block && typeof block.enabled === 'boolean' && blocks[id].types.includes(block.type)
+        && blocks[id].controls.every(({ key, min, max }) => {
+          const setting = block.values?.[key]
+          return Number.isInteger(setting) && setting >= min && setting <= max
+        })
+    })
 }
 
 export function loadLibrary(): Tone[] {

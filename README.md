@@ -11,17 +11,19 @@ bun install --frozen-lockfile
 bun run dev
 ```
 
-Open the printed localhost URL. Demo mode starts immediately and includes four editable tones. Open a signal-chain block to edit its controls. **Save a copy** adds a preset to the Library in the current browser. Reopen a saved preset to update it with **Save changes**. The demo settings represent a simplified patch, with audio playback supplied by the physical amp in USB mode.
+Open the printed localhost URL. Demo mode includes four editable tones, the seven chain layouts, and noise suppressor settings. Open a chain block to edit its controls. Drag a knob up or down with a mouse, drag it horizontally on a touchscreen, or adjust it with the arrow keys. Enter an exact value below the knob. Hold Shift while dragging with a mouse for finer control. **Save a copy** adds a preset to the Library in this browser. Reopen a saved preset to update it with **Save changes**. USB mode lets you hear the edited tone through the amplifier.
 
 For USB editing, use desktop Chrome or Edge on localhost or HTTPS. Connect the powered Katana over USB, close Tone Studio and any other amp editor, then select **Connect USB** and allow MIDI System Exclusive access. Install the BOSS driver if required for your OS. [Web MIDI standard](https://www.w3.org/TR/webmidi/) · [BOSS Katana-100 MkII downloads](https://www.boss.info/us/products/katana-100_mk2/downloads/)
 
 ## USB editor
 
-- **Amplifier** reads and edits the ten stock amp voices, gain, volume, bass, middle, treble and presence. The current amp voice may also be reported as a custom voice code.
-- **Delay 1 and Delay 2** report bypass state, algorithm and time. Time editing supports Digital. **Delay tempo** calculates a time from BPM, including tapped BPM, with an independent note division for each delay. At 120 BPM, a quarter note yields 500 ms and a dotted eighth yields 375 ms.
-- **Read patch** refreshes the channel and parameters after a change on the amp. **Apply** writes an individual parameter to the temporary patch and verifies it by reading back the result. Tone Relay checks whether the active slot or relevant parameter changed before it writes. If a write cannot be verified, read the patch to recover the actual settings.
+- **Amp channels** recalls Panel and all eight named memories on the Katana-100 MkII. Recall uses the amp’s default MIDI Program Change assignments and replaces the temporary patch. Set the MIDI receive channel in **Recall settings** if the amp uses a channel other than 1.
+- **Signal chain** shows the current block order and bypass state. Use **Edit routing** to pick from seven firmware-supported patterns and change the positions of EQ 1, Pedal FX and the effects loop. You can drag core blocks between positions supported by the amp. The pattern selector provides the same editing path on keyboard and touch.
+- **Noise suppressor** exposes bypass, threshold and release. The amplifier exposes the ten stock amp voices and its tone controls. Booster and Reverb have type, bypass and common controls. Mod and FX offer algorithm selection and bypass, with parameter knobs for supported algorithms such as Chorus, Phaser, Compressor and Tremolo.
+- **Delay 1 and Delay 2** expose type, bypass, feedback, effect level and direct mix. Delay time editing and note-division tempo apply to Digital. At 120 BPM, a quarter note yields 500 ms and a dotted eighth yields 375 ms.
+- **Read patch** refreshes the live state after a panel or footswitch change. **Apply to amp** writes the staged fields to the temporary patch and verifies them by reading back the result. Recall and Read patch discard staged browser edits.
 
-USB mode requires a Katana family identity reply and protocol byte `08`. It opens editor mode, queries the active patch, and sends parameter writes only to the temporary patch address range. Stored channels and backups are outside this release. Tempo calculations apply on demand. Preset recall on the amp can load its stored delay times.
+USB mode requires Katana identity family `33 03` and protocol byte `08`. The first hardware target is the Katana-100 MkII. Writes are limited to the editor handshake and temporary patch parameters. Stored channel writes are outside this release. Tempo calculations apply on demand.
 
 ## Stack
 
@@ -33,14 +35,14 @@ bun test
 bun run build
 ```
 
-The tests cover known SysEx packet bytes, response validation, connection and edit flows with a simulated amp, channel changes, failed readback, disconnect, and tempo conversion. The production site builds to `dist/`.
+The tests cover known SysEx packets, all nine recall targets, routing and noise suppressor edits, algorithm-specific controls, stale channels, failed readback, disconnect, and tempo conversion. The production site builds to `dist/`.
 
 ## Tone Studio parity
 
 | Area | First release | Work remaining |
 | --- | --- | --- |
-| Editor | Core amp controls, two Digital delay times, browseable demo signal chain | Full per-model effect and assignment maps, EQ, noise suppressor, solo, loop, chain routing, bidirectional panel sync |
-| Amp memories | Read current channel and temporary patch | Channel recall and write, per-model bank layout, protected backup and restore |
+| Editor | Rotary controls, seven chain patterns, EQ 1/Pedal FX/loop placement, noise suppressor, core amp and effects controls | Remaining algorithm parameters, dedicated EQ and Pedal FX settings, loop levels and mode, solo, assignments, automatic panel sync |
+| Amp memories | Read and recall Panel and all eight Katana-100 MkII channels | Channel writes, per-model bank layout, protected backup and restore |
 | Librarian | Local demo presets, save and search | Tone Studio `.tsl` import/export, Live Sets, round-trip fixtures, amp-to-library capture, Tone Exchange workflow |
 | System | USB connection, protocol check, disconnect | USB audio settings, MIDI, line out, global EQ, footswitch and expression controls |
 | Beyond Tone Studio | Tap BPM and independent delay divisions | BPM across preset recalls, A/B comparison and undo, setlists and stage view |
@@ -49,6 +51,6 @@ The initial target is MkII v2.00. Gen 3 has a different identity, model header a
 
 ## Protocol references
 
-- Haze's chain-first editing workflow informed the layout. Its [MkII parameter map](https://github.com/wiktor-jozwiak/haze/blob/8e1bd9d423d7c199ef99d903cd7e3d64de2412d3/crates/katana-core/src/map_gen.rs), [amp voice mapping](https://github.com/wiktor-jozwiak/haze/blob/8e1bd9d423d7c199ef99d903cd7e3d64de2412d3/crates/katana-core/src/map.rs), and [MIDI session](https://github.com/wiktor-jozwiak/haze/blob/8e1bd9d423d7c199ef99d903cd7e3d64de2412d3/crates/katana-midi/src/lib.rs) informed interoperability. Its [model definitions](https://github.com/wiktor-jozwiak/haze/blob/8e1bd9d423d7c199ef99d903cd7e3d64de2412d3/crates/katana-core/src/model.rs) also document a distinct Gen 3 profile.
+- Haze's chain-first editing workflow informed the layout. Its [MkII parameter map](https://github.com/wiktor-jozwiak/haze/blob/8e1bd9d423d7c199ef99d903cd7e3d64de2412d3/crates/katana-core/src/map_gen.rs), [amp voice mapping](https://github.com/wiktor-jozwiak/haze/blob/8e1bd9d423d7c199ef99d903cd7e3d64de2412d3/crates/katana-core/src/map.rs), and [MkII routing map](https://github.com/wiktor-jozwiak/haze/blob/8e1bd9d423d7c199ef99d903cd7e3d64de2412d3/crates/katana-core/src/chain.rs) informed interoperability. Its [model definitions](https://github.com/wiktor-jozwiak/haze/blob/8e1bd9d423d7c199ef99d903cd7e3d64de2412d3/crates/katana-core/src/model.rs) also document a distinct Gen 3 profile.
 - The [FxFloorBoard MkII archive](https://sourceforge.net/projects/fxfloorboard/files/KatanaFxFloorBoard/Katana%20FxFloorboard%20for%20MK2%20Desktop/) is a reference for broader effects, assignments and file compatibility. The first release uses independently written TypeScript with the implemented fields checked against Haze and [VController's Katana implementation](https://github.com/sixeight7/VController_v3/blob/master/Firmware/VController_v3/MD_KTN.ino).
-- The parent workspace's [Katana MkII research](../research/katana-mkii-v200.md) records physical delay writes and readbacks on the Katana-100 MkII. Those bytes back the packet fixtures here. Tone Relay's browser-to-amp path still needs a physical bench run.
+- The parent workspace's [Katana MkII research](../research/katana-mkii-v200.md) records physical delay writes and readbacks on the Katana-100 MkII. Those bytes back the packet fixtures here. The connected MkII confirmed all nine stored name addresses, noise suppression at `60 00 05 66` and the routing fields at `60 00 06 20`. A native USB test verified Program Change recall from Panel to A:CH1 and restored Panel. Browser effect and routing writes were exercised with a simulated MIDI device.

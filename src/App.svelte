@@ -1,17 +1,20 @@
 <script lang="ts">
   import { onDestroy } from 'svelte'
-  import RangeControl from './RangeControl.svelte'
+  import KnobControl from './KnobControl.svelte'
+  import LiveEditor from './LiveEditor.svelte'
   import TempoPanel from './TempoPanel.svelte'
-  import { KatanaSession, mkiiAmpControls, mkiiVoices } from './lib/katana.ts'
-  import type { AmpControl, Snapshot } from './lib/katana.ts'
-  import { MAX_DELAY, MIN_DELAY } from './lib/tempo.ts'
-  import { blocks, blockIds, delayTime, factoryTones, loadLibrary, saveLibrary } from './lib/tones.ts'
-  import type { BlockId, DelayId, Tone } from './lib/tones.ts'
+  import { KatanaSession } from './lib/katana.ts'
+  import type { Snapshot } from './lib/katana.ts'
+  import { regions, signalChain } from './lib/mkii.ts'
+  import type { LiveBlock } from './lib/mkii.ts'
+  import { blocks, blockIds, defaultNoise, factoryTones, loadLibrary, saveLibrary } from './lib/tones.ts'
+  import type { BlockId, Tone } from './lib/tones.ts'
 
   let library = $state(loadLibrary())
   let drafts = $state<Record<string, Tone>>({})
   let selected = $state(factoryTones[0].id)
   let block = $state<BlockId>('amp')
+  let showNoise = $state(false)
   let page = $state<'editor' | 'library'>('editor')
   let search = $state('')
   let saveDialog: HTMLDialogElement
@@ -21,21 +24,19 @@
   let usbStatus = $state('')
   let usbBusy = $state(false)
   let snapshot = $state<Snapshot>()
-  let liveTarget = $state<'amp' | DelayId>('amp')
-  let liveAmp = $state<Partial<Record<AmpControl, number>>>({})
-  const ampControlIds = ['gain', 'volume', 'bass', 'middle', 'treble', 'presence'] as const
-  let liveTimes = $state<Partial<Record<DelayId, number>>>({})
+  let liveDraft = $state<Partial<Record<LiveBlock, Record<number, number>>>>({})
+  let channelNames = $state<string[]>([])
   let showLive = $state(false)
   let session = $state<KatanaSession>()
-  let delayIds: DelayId[] = ['delay1', 'delay2']
   const ownTone = $derived(library.find((item) => item.id === selected))
   const original = $derived(ownTone ?? factoryTones.find((item) => item.id === selected) ?? factoryTones[0])
   const tone = $derived(drafts[selected] ?? original)
   const current = $derived(tone.blocks[block])
+  const noise = $derived(tone.noise ?? defaultNoise)
+  const demoChain = $derived(signalChain([tone.chainPattern ?? 0, 0, 0, 0]).filter(
+    (node): node is BlockId => blockIds.some((id) => id === node),
+  ))
   const changed = $derived(JSON.stringify(tone) !== JSON.stringify(original))
-  const currentLive = $derived(liveTarget === 'amp' ? undefined : snapshot?.delays[liveTarget])
-  const staged = $derived(liveTarget === 'amp' ? undefined : liveTimes[liveTarget] ?? currentLive?.time)
-  const ampType = $derived(liveAmp.type ?? snapshot?.amp.type)
   const filtered = $derived([...factoryTones, ...library].filter(
     (item) => item.name.toLowerCase().includes(search.trim().toLowerCase()),
   ))
@@ -43,8 +44,14 @@
   function openTone(item: Tone) {
     selected = item.id
     block = 'amp'
+    showNoise = false
     page = 'editor'
     showLive = false
+    status = ''
+  }
+
+  function updateNoise(patch: Partial<typeof defaultNoise>) {
+    drafts[selected] = { ...tone, noise: { ...noise, ...patch } }
     status = ''
   }
 
@@ -109,8 +116,8 @@
     session?.close()
     session = undefined
     snapshot = undefined
-    liveTimes = {}
-    liveAmp = {}
+    liveDraft = {}
+    channelNames = []
   }
 
   async function connect() {
@@ -126,9 +133,8 @@
       })
       session = connected
       snapshot = await connected.snapshot()
-      liveTimes = {}
-      liveAmp = {}
-      liveTarget = 'amp'
+      channelNames = await connected.channelNames()
+      liveDraft = {}
       showLive = true
       page = 'editor'
     } catch (error) {
@@ -139,62 +145,51 @@
     }
   }
 
-  async function readPatch() {
-    if (!session) return
+  async function runUsb(action: (device: KatanaSession) => Promise<void>) {
+    if (!session || usbBusy) return
     usbBusy = true
     usbStatus = ''
     try {
-      snapshot = await session.snapshot()
-      liveTimes = {}
-      liveAmp = {}
+      await action(session)
+    } catch (error) {
+      snapshot = undefined
+      usbStatus = errorText(error)
+    } finally {
+      usbBusy = false
+    }
+  }
+
+  function readPatch() {
+    return runUsb(async (device) => {
+      snapshot = await device.snapshot()
+      liveDraft = {}
       usbStatus = 'Read the current patch from the amp.'
-    } catch (error) {
-      snapshot = undefined
-      liveTimes = {}
-      liveAmp = {}
-      usbStatus = errorText(error)
-    } finally {
-      usbBusy = false
-    }
+    })
   }
 
-  async function applyAmp(control: AmpControl) {
-    const value = liveAmp[control]
-    if (!session || !snapshot || value === undefined || usbBusy) return
-    usbBusy = true
-    usbStatus = ''
-    try {
-      snapshot = await session.applyAmp(control, value, snapshot)
-      if (control === 'type') liveAmp = {}
-      else delete liveAmp[control]
-      usbStatus = `${mkiiAmpControls[control].label} verified on the amp.`
-    } catch (error) {
-      snapshot = undefined
-      liveTimes = {}
-      liveAmp = {}
-      usbStatus = errorText(error)
-    } finally {
-      usbBusy = false
-    }
+  function recall(slot: number, midiChannel: number) {
+    if (slot === snapshot?.slot) return
+    return runUsb(async (device) => {
+      snapshot = await device.recall(slot, midiChannel)
+      liveDraft = {}
+      usbStatus = `Recalled ${snapshot.channel}.`
+    })
   }
 
-  async function applyDelay() {
-    if (!session || !snapshot || liveTarget === 'amp' || staged === undefined || usbBusy) return
-    const target = liveTarget
-    usbBusy = true
+  function stage(block: LiveBlock, offset: number, value: number, isType = false) {
+    liveDraft[block] = { ...(isType ? {} : liveDraft[block]), [offset]: value }
     usbStatus = ''
-    try {
-      snapshot = await session.applyDelay(target, staged, snapshot)
-      delete liveTimes[target]
-      usbStatus = `${blocks[target].label} read back at ${snapshot.delays[target].time} ms.`
-    } catch (error) {
-      snapshot = undefined
-      liveTimes = {}
-      liveAmp = {}
-      usbStatus = errorText(error)
-    } finally {
-      usbBusy = false
-    }
+  }
+
+  function applyLive(block: LiveBlock) {
+    const expected = snapshot
+    const edits = liveDraft[block]
+    if (!expected || !edits) return
+    return runUsb(async (device) => {
+      snapshot = await device.apply(block, edits, expected)
+      delete liveDraft[block]
+      usbStatus = 'Changes verified on the amp.'
+    })
   }
 
   function disconnect() {
@@ -316,69 +311,8 @@
           <button class="button" onclick={readPatch} disabled={usbBusy || !session}>Read patch</button>
         </div>
         {#if snapshot}
-          <div class="editor-grid">
-            <section class="inspector" aria-labelledby="usb-title">
-              <div class="inspector-head">
-                <div><p class="eyebrow">Live controls</p><h2 id="usb-title">{blocks[liveTarget].label}</h2></div>
-                {#if currentLive}<span class="block-state">{currentLive.enabled ? 'On' : 'Bypassed'}</span>{/if}
-              </div>
-              <div class="inspector-body">
-                <div class="live-delay-buttons" aria-label="Live block" role="group">
-                  <button class="button" class:current={liveTarget === 'amp'} aria-pressed={liveTarget === 'amp'}
-                    disabled={usbBusy} onclick={() => { liveTarget = 'amp' }}>Amplifier</button>
-                  {#each delayIds as id (id)}
-                    <button class="button" class:current={liveTarget === id} aria-pressed={liveTarget === id}
-                      disabled={usbBusy} onclick={() => { liveTarget = id }}>
-                      {blocks[id].label} <span>{snapshot.delays[id].time} ms</span>
-                    </button>
-                  {/each}
-                </div>
-                {#if liveTarget === 'amp'}
-                  <div class="amp-voice">
-                    <label class="type-select">
-                      <span>Amp type</span>
-                      <select value={ampType} disabled={usbBusy}
-                        onchange={(event) => { liveAmp.type = Number(event.currentTarget.value) }}>
-                        {#if !mkiiVoices.some((voice) => voice.code === snapshot?.amp.type)}
-                          <option value={snapshot.amp.type}>Custom voice ({snapshot.amp.type})</option>
-                        {/if}
-                        {#each mkiiVoices as voice (voice.code)}<option value={voice.code}>{voice.name}</option>{/each}
-                      </select>
-                    </label>
-                    <button class="button" disabled={usbBusy || ampType === snapshot.amp.type}
-                      onclick={() => applyAmp('type')}>Apply amp type</button>
-                  </div>
-                  <div class="control-grid">
-                    {#each ampControlIds as control (control)}
-                      {@const setting = mkiiAmpControls[control]}
-                      {@const value = liveAmp[control] ?? snapshot.amp[control]}
-                      <div>
-                        <RangeControl label={setting.label} min={0} max={setting.max} {value}
-                          disabled={usbBusy} onupdate={(next) => { liveAmp[control] = next }} />
-                        <button class="button" disabled={usbBusy || value === snapshot.amp[control]}
-                          onclick={() => applyAmp(control)}>Apply {setting.label.toLowerCase()}</button>
-                      </div>
-                    {/each}
-                  </div>
-                {:else if currentLive}
-                  <p class="live-algorithm">{currentLive.label}</p>
-                  {#if currentLive.type === 0 && staged !== undefined}
-                    <RangeControl {...delayTime} value={Math.max(MIN_DELAY, Math.min(MAX_DELAY, staged))} disabled={usbBusy}
-                      onupdate={(value) => { if (liveTarget !== 'amp') liveTimes[liveTarget] = value }} />
-                    <button class="button primary apply-button" onclick={applyDelay}
-                      disabled={usbBusy || staged === currentLive.time || staged < MIN_DELAY || staged > MAX_DELAY}>
-                      Apply to amp
-                    </button>
-                  {:else}
-                    <p class="page-meta">Select Digital on the amp and read the patch to edit this delay.</p>
-                  {/if}
-                {/if}
-              </div>
-            </section>
-            <TempoPanel live={true}
-              available={{ delay1: !usbBusy && snapshot.delays.delay1.type === 0, delay2: !usbBusy && snapshot.delays.delay2.type === 0 }}
-              onchange={(target, time) => { liveTarget = target; liveTimes[target] = time }} />
-          </div>
+          <LiveEditor {snapshot} names={channelNames} busy={usbBusy} draft={liveDraft}
+            onrecall={recall} onstage={stage} onapply={applyLive} />
         {/if}
       {:else}
         <div class="page-heading">
@@ -400,13 +334,29 @@
         <section class="chain-section" aria-labelledby="chain-title">
           <div class="section-heading">
             <h2 id="chain-title">Signal chain</h2>
-            <span>Input to output</span>
+            <label class="demo-pattern">Chain pattern
+              <select value={tone.chainPattern ?? 0} onchange={(event) => {
+                drafts[selected] = { ...tone, chainPattern: Number(event.currentTarget.value) }
+                status = ''
+              }}>
+                {#each regions.routing.fields[0].options ?? [] as choice (choice.value)}
+                  <option value={choice.value}>{choice.label}</option>
+                {/each}
+              </select>
+            </label>
           </div>
-          <ol class="chain" role="list">
-            {#each blockIds as id (id)}
+          <ol class="chain demo-chain" role="list">
+            <li><button class:current={showNoise} class:bypassed={!noise.enabled} aria-pressed={showNoise}
+              onclick={() => { showNoise = true }}>
+              <span class="chain-top"><span class="chain-symbol" aria-hidden="true">⊣</span>
+                <span class="chain-led" class:enabled={noise.enabled} aria-hidden="true"></span></span>
+              <span class="chain-label">NS</span>
+              <span class="chain-value">{noise.enabled ? 'Noise gate' : 'Bypassed'}</span>
+            </button></li>
+            {#each demoChain as id (id)}
               <li>
-                <button class:current={block === id} class:bypassed={!tone.blocks[id].enabled}
-                  aria-pressed={block === id} onclick={() => { block = id }}>
+                <button class:current={!showNoise && block === id} class:bypassed={!tone.blocks[id].enabled}
+                  aria-pressed={!showNoise && block === id} onclick={() => { block = id; showNoise = false }}>
                   <span class="chain-top">
                     <span class="chain-symbol" aria-hidden="true">{blocks[id].symbol}</span>
                     <span class="chain-led" class:enabled={tone.blocks[id].enabled} aria-hidden="true"></span>
@@ -424,29 +374,39 @@
             <div class="inspector-head">
               <div>
                 <p class="eyebrow">Block settings</p>
-                <h2 id="block-heading">{blocks[block].label}</h2>
+                <h2 id="block-heading">{showNoise ? 'Noise suppressor' : blocks[block].label}</h2>
               </div>
-              {#if block !== 'amp'}
+              {#if showNoise}
+                <button class="button" aria-pressed={noise.enabled}
+                  onclick={() => updateNoise({ enabled: !noise.enabled })}>{noise.enabled ? 'On' : 'Bypassed'}</button>
+              {:else if block !== 'amp'}
                 <button class="button" aria-pressed={current.enabled} aria-label={current.enabled ? 'On (bypass block)' : 'Bypassed (enable block)'}
                   onclick={() => updateBlock(block, { enabled: !current.enabled })}>{current.enabled ? 'On' : 'Bypassed'}</button>
               {/if}
             </div>
             <div class="inspector-body">
-              <label class="type-select">
-                <span>{block === 'amp' ? 'Amp type' : 'Effect type'}</span>
-                <select value={current.type} onchange={(event) => updateBlock(block, { type: event.currentTarget.value })}>
-                  {#each blocks[block].types as type (type)}<option value={type}>{type}</option>{/each}
-                </select>
-              </label>
-              <div class="control-grid">
-                {#each blocks[block].controls as control (control.key)}
-                  <RangeControl {...control} value={current.values[control.key]} onupdate={(value) => updateValue(block, control.key, value)} />
-                {/each}
-              </div>
+              {#if showNoise}
+                <div class="control-grid">
+                  <KnobControl label="Threshold" min={0} max={100} value={noise.threshold} onupdate={(threshold) => updateNoise({ threshold })} />
+                  <KnobControl label="Release" min={0} max={100} value={noise.release} onupdate={(release) => updateNoise({ release })} />
+                </div>
+              {:else}
+                <label class="type-select">
+                  <span>{block === 'amp' ? 'Amp type' : 'Effect type'}</span>
+                  <select value={current.type} onchange={(event) => updateBlock(block, { type: event.currentTarget.value })}>
+                    {#each blocks[block].types as type (type)}<option value={type}>{type}</option>{/each}
+                  </select>
+                </label>
+                <div class="control-grid">
+                  {#each blocks[block].controls as control (control.key)}
+                    <KnobControl {...control} value={current.values[control.key]} onupdate={(value) => updateValue(block, control.key, value)} />
+                  {/each}
+                </div>
+              {/if}
             </div>
           </section>
           <TempoPanel live={false} available={{ delay1: true, delay2: true }}
-            onchange={(target, time) => { block = target; updateValue(target, 'time', time) }} />
+            onchange={(target, time) => { block = target; showNoise = false; updateValue(target, 'time', time) }} />
         </div>
       {/if}
     </main>

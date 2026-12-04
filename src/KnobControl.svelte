@@ -1,0 +1,72 @@
+<script lang="ts">
+  interface Props {
+    label: string
+    value: number
+    min: number
+    max: number
+    unit?: string
+    disabled?: boolean
+    onupdate: (value: number) => void
+  }
+
+  let { label, value, min, max, unit, disabled = false, onupdate }: Props = $props()
+  const id = $props.id()
+  let drag: { pointer: number; x: number; y: number; value: number } | undefined
+  const fraction = $derived((value - min) / (max - min))
+
+  function start(event: PointerEvent) {
+    if (event.button !== 0 || !event.isPrimary || disabled) return
+    event.preventDefault()
+    const input = event.currentTarget as HTMLInputElement
+    input.focus({ preventScroll: true })
+    input.setPointerCapture(event.pointerId)
+    drag = { pointer: event.pointerId, x: event.clientX, y: event.clientY, value }
+  }
+
+  function turn(event: PointerEvent) {
+    if (!drag || drag.pointer !== event.pointerId || disabled) return
+    const travel = event.pointerType === 'touch' ? event.clientX - drag.x : drag.y - event.clientY
+    const sensitivity = event.shiftKey ? 1800 : 180
+    const next = Math.round(drag.value + travel * (max - min) / sensitivity)
+    onupdate(Math.max(min, Math.min(max, next)))
+  }
+
+  function stop(event: PointerEvent) {
+    if (drag?.pointer === event.pointerId) drag = undefined
+  }
+
+  function enter(input: HTMLInputElement) {
+    const entered = input.valueAsNumber
+    const next = Number.isFinite(entered) ? Math.max(min, Math.min(max, Math.round(entered))) : value
+    input.value = String(next)
+    if (next !== value) onupdate(next)
+  }
+</script>
+
+<div class="knob-control">
+  <label for={id}>{label}</label>
+  <div class="knob" style:--turn={`${fraction * 270}deg`} style:--needle={`${fraction * 270 - 135}deg`}>
+    <span class="knob-ring" aria-hidden="true"></span>
+    <span class="knob-face" aria-hidden="true"><span></span></span>
+    <input
+      {id}
+      type="range"
+      {min}
+      {max}
+      {value}
+      {disabled}
+      aria-valuetext={unit ? `${value} ${unit}` : undefined}
+      oninput={(event) => onupdate(event.currentTarget.valueAsNumber)}
+      onpointerdown={start}
+      onpointermove={turn}
+      onlostpointercapture={stop}
+    />
+  </div>
+  <span class="knob-value">
+    <input type="number" {min} {max} {value} {disabled} aria-label={`${label} value${unit ? ` in ${unit}` : ''}`}
+      onchange={(event) => enter(event.currentTarget)}
+      onblur={(event) => enter(event.currentTarget)}
+      onkeydown={(event) => { if (event.key === 'Enter') event.currentTarget.blur() }} />
+    {#if unit}<small aria-hidden="true">{unit}</small>{/if}
+  </span>
+</div>

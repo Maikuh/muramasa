@@ -13,7 +13,7 @@ bun run dev
 
 Open the printed localhost URL. Demo mode includes four editable tones, the seven chain layouts, and noise suppressor settings. Open a chain block to edit its controls. Drag a knob up or down with a mouse, drag it horizontally on a touchscreen, or adjust it with the arrow keys. Enter an exact value below the knob. Hold Shift while dragging with a mouse for finer control. **Save a copy** adds a preset to the Library in this browser. Reopen a saved preset to update it with **Save changes**. USB mode lets you hear the edited tone through the amplifier.
 
-For USB editing, use desktop Chrome or Edge on localhost or HTTPS. Connect the powered Katana over USB, close Tone Studio and any other amp editor, then select **Connect USB** and allow MIDI System Exclusive access. Install the BOSS driver if required for your OS. [Web MIDI standard](https://www.w3.org/TR/webmidi/) · [BOSS Katana-100 MkII downloads](https://www.boss.info/us/products/katana-100_mk2/downloads/)
+For USB editing, use desktop Chrome, Edge, or Firefox on localhost or HTTPS. Connect the powered Katana over USB, close other amp editors, then select **Connect USB** and allow MIDI with System Exclusive (SysEx) access. Firefox may prompt for a site permission add-on. Safari and iOS can use the demo editor and browser library. Install the BOSS driver if required for your OS. [Web MIDI support](https://developer.mozilla.org/en-US/docs/Web/API/Navigator/requestMIDIAccess#browser_compatibility) · [Firefox site permission add-ons](https://support.mozilla.org/en-US/kb/site-permission-add-ons) · [BOSS Katana-100 MkII downloads](https://www.boss.info/us/products/katana-100_mk2/downloads/)
 
 ## USB editor
 
@@ -21,13 +21,13 @@ For USB editing, use desktop Chrome or Edge on localhost or HTTPS. Connect the p
 - **Signal chain** shows the current block order and bypass state. Use **Edit routing** to pick from seven firmware-supported patterns and change the positions of EQ 1, Pedal FX and the effects loop. A grip marks each block that can move in the current pattern. Drag a marked block onto a highlighted position. The pattern selector provides the same editing path on keyboard and touch.
 - **Noise suppressor** exposes bypass, threshold and release. The amplifier exposes the ten stock amp voices and its tone controls. Booster and Reverb have type, bypass and common controls. Mod and FX offer algorithm selection and bypass, with parameter knobs for supported algorithms such as Chorus, Phaser, Compressor and Tremolo.
 - **Delay 1 and Delay 2** expose type, bypass, feedback, effect level and direct mix. Tempo controls appear inside the selected Delay 1 or Delay 2 block. Delay time editing and note-division tempo apply to Digital. At 120 BPM, a quarter note yields 500 ms and a dotted eighth yields 375 ms.
-- **Read patch** refreshes the live state after a panel or footswitch change. Selecting an amp or effect model writes it immediately to the temporary patch and reloads the block’s parameters. **Apply edits** sends staged knob and routing changes. The editor verifies writes by reading them back. Recall and Read patch discard staged browser edits.
+- **Read patch** refreshes the live state after a panel or footswitch change. Selecting an amp or effect model writes it immediately and reloads the block’s parameters. Knob drags stage changes locally. **Apply edits** sends those changes and verifies them by reading them back. The MIDI session runs operations in order and spaces parameter writes by at least 25 ms. Recall and Read patch discard staged browser edits.
 
 USB mode requires Katana identity family `33 03` and protocol byte `08`. The first hardware target is the Katana-100 MkII. Writes are limited to the editor handshake and temporary patch parameters. Stored channel writes are outside this release. Tempo calculations apply on demand.
 
 ## Stack
 
-Svelte 5, TypeScript, Vite, and native form controls with CSS. The build is a static site. Web MIDI talks directly to the OS MIDI port, and the browser stores the local preset library. The MIDI transport and Roland frame codec are independent of the UI. [Svelte TypeScript guide](https://svelte.dev/docs/svelte/typescript) · [Vite static deployment guide](https://vite.dev/guide/static-deploy)
+Svelte 5, TypeScript, Vite, and native form controls with CSS. The build is a static site. Web MIDI talks directly to the OS MIDI port, and the browser stores the local preset library. The address map, Roland frame codec, patch parsing, and MIDI queue use plain TypeScript in `src/lib/`. [Svelte TypeScript guide](https://svelte.dev/docs/svelte/typescript) · [Vite static deployment guide](https://vite.dev/guide/static-deploy)
 
 ```sh
 bun run check

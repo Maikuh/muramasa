@@ -1,12 +1,21 @@
 import { identityRequest, katanaIdentity, parseData, requestData, setData, unpack7 } from './sysex.ts'
 import type { Address } from './sysex.ts'
 import { algorithmParameters, liveBlocks, modelOffset, parameterBytes, parameters, parameterValue, patchAddress, regions } from './mkii.ts'
-import type { LiveBlock, Patch } from './mkii.ts'
+import type { LiveBlock, Parameter, Patch } from './mkii.ts'
 
 const editorMode = [0x7f, 0, 0, 1] as const
 const protocolVersion = [0x7f, 0, 0, 0] as const
 const channelAddress = [0, 1, 0, 0] as const
 const nameAddress = [0x60, 0, 0, 0] as const
+const parameterWriteIntervalMs = 25
+const midiPermissionMessage = 'Allow MIDI with SysEx for this site, then try again. In Firefox, approve the site permission add-on if prompted.'
+
+export function usbUnavailableReason() {
+  if (!window.isSecureContext) return 'USB editing requires HTTPS or localhost.'
+  if (typeof navigator.requestMIDIAccess !== 'function') {
+    return 'USB editing needs Web MIDI. Use desktop Chrome, Edge, or Firefox to connect your Katana.'
+  }
+}
 
 class KatanaReplyTimeout extends Error {
   constructor() {
@@ -36,6 +45,8 @@ export class KatanaSession {
   private device?: number
   private editorEnabled = false
   private closed = false
+  private queue = Promise.resolve()
+  private lastParameterWrite = -Infinity
   private pending?: {
     receive: (message: Uint8Array) => void
     reject: (error: Error) => void
@@ -56,12 +67,16 @@ export class KatanaSession {
   }
 
   static async connect(disconnected: () => void) {
-    if (!window.isSecureContext || !navigator.requestMIDIAccess) {
-      throw new Error('USB editing needs a desktop browser with Web MIDI, such as Chrome or Edge, on localhost or HTTPS.')
-    }
+    const unavailable = usbUnavailableReason()
+    if (unavailable) throw new Error(unavailable)
 
-    const access = await navigator.requestMIDIAccess({ sysex: true })
-    if (!access.sysexEnabled) throw new Error('Allow System Exclusive MIDI access to connect.')
+    const access = await navigator.requestMIDIAccess({ sysex: true }).catch((error: unknown) => {
+      if (error instanceof DOMException && ['NotAllowedError', 'SecurityError'].includes(error.name)) {
+        throw new Error(midiPermissionMessage, { cause: error })
+      }
+      throw error
+    })
+    if (!access.sysexEnabled) throw new Error(midiPermissionMessage)
     const isEditorPort = (port: MIDIPort) => port.state === 'connected'
       && /katana/i.test(port.name ?? '') && !/ctrl|daw|control/i.test(port.name ?? '')
     const inputs = [...access.inputs.values()].filter(isEditorPort)
@@ -102,6 +117,15 @@ export class KatanaSession {
       this.close()
       this.disconnected()
     }
+  }
+
+  private enqueue<T>(operation: () => Promise<T>) {
+    const result = this.queue.then(() => {
+      if (this.closed) throw new Error('The Katana disconnected.')
+      return operation()
+    })
+    this.queue = result.then(() => {}, () => {})
+    return result
   }
 
   private exchange<T>(message: number[], match: (response: Uint8Array) => T | undefined, timeoutMs = 1200) {
@@ -160,15 +184,34 @@ export class KatanaSession {
     return bytes
   }
 
-  async channelNames() {
-    const names = ['Panel']
-    for (let slot = 1; slot < channels.length; slot++) {
-      names.push(patchName(await this.read([0x10, slot, 0, 0], 16)) || channels[slot])
+  private async writeParameter(address: Address, field: Parameter, bytes: number[], value: number, slot?: number) {
+    const wait = this.lastParameterWrite + parameterWriteIntervalMs - performance.now()
+    if (wait > 0) await new Promise<void>((resolve) => setTimeout(resolve, Math.ceil(wait)))
+    if (this.closed) throw new Error('The Katana disconnected.')
+    if (slot !== undefined) await this.requireChannel(slot)
+    this.output.send(setData(this.device!, address, bytes))
+    this.lastParameterWrite = performance.now()
+    const reply = await this.read(address, bytes.length)
+    if (unpack7(reply) - (field.bias ?? 0) !== value) {
+      throw new Error('The amp returned a different value.')
     }
-    return names
   }
 
-  async snapshot(): Promise<Snapshot> {
+  channelNames() {
+    return this.enqueue(async () => {
+      const names = ['Panel']
+      for (let slot = 1; slot < channels.length; slot++) {
+        names.push(patchName(await this.read([0x10, slot, 0, 0], 16)) || channels[slot])
+      }
+      return names
+    })
+  }
+
+  snapshot() {
+    return this.enqueue(() => this.readSnapshot())
+  }
+
+  private async readSnapshot(): Promise<Snapshot> {
     const slot = await this.readChannel()
     const name = patchName(await this.read(nameAddress, 16))
     const patch = {} as Patch
@@ -177,13 +220,16 @@ export class KatanaSession {
     return { slot, name: name || channels[slot], channel: channels[slot], patch }
   }
 
-  async recall(slot: number, midiChannel = 1) {
+  recall(slot: number, midiChannel = 1) {
+    return this.enqueue(() => this.recallChannel(slot, midiChannel))
+  }
+
+  private async recallChannel(slot: number, midiChannel: number) {
     if (!Number.isInteger(slot) || slot < 0 || slot >= channels.length
       || !Number.isInteger(midiChannel) || midiChannel < 1 || midiChannel > 16) {
       throw new RangeError('Unknown Katana slot or MIDI channel.')
     }
-    if (this.closed || this.pending) throw new Error('The MIDI connection is unavailable.')
-    if (await this.readChannel() === slot) return this.snapshot()
+    if (await this.readChannel() === slot) return this.readSnapshot()
 
     const program = slot === 0 ? 4 : slot <= 4 ? slot - 1 : slot
     this.output.send([0xc0 | (midiChannel - 1), program])
@@ -194,7 +240,7 @@ export class KatanaSession {
       try {
         if (await this.readChannel(150) !== slot) continue
         confirmed = true
-        const current = await this.snapshot()
+        const current = await this.readSnapshot()
         if (current.slot === slot) return current
         break
       } catch (error) {
@@ -206,7 +252,11 @@ export class KatanaSession {
     throw new Error('The Katana did not confirm the channel change. Check the MIDI receive channel and read the patch.')
   }
 
-  async apply(block: LiveBlock, draft: Record<number, number>, expected: Snapshot) {
+  apply(block: LiveBlock, draft: Record<number, number>, expected: Snapshot) {
+    return this.enqueue(() => this.writePatch(block, draft, expected))
+  }
+
+  private async writePatch(block: LiveBlock, draft: Record<number, number>, expected: Snapshot) {
     const base = regions[block].base
     const previous = expected.patch[block]
     const fields = parameters(block, previous)
@@ -230,16 +280,11 @@ export class KatanaSession {
           || parameterValue(current, field) !== parameterValue(previous, field)) {
           throw new Error('The patch changed on the amp. Read the patch again.')
         }
-        await this.requireChannel(expected.slot)
         const address = patchAddress(base + field.offset)
-        this.output.send(setData(this.device!, address, bytes))
         sent++
-        const reply = await this.read(address, bytes.length)
-        if (unpack7(reply) - (field.bias ?? 0) !== value) {
-          throw new Error('The amp returned a different value.')
-        }
+        await this.writeParameter(address, field, bytes, value, expected.slot)
       }
-      const verified = await this.snapshot()
+      const verified = await this.readSnapshot()
       if (verified.slot !== expected.slot
         || edits.some(({ field, value }) => parameterValue(verified.patch[block], field) !== value)) {
         throw new Error('The amp settings changed during verification.')

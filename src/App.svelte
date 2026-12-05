@@ -4,7 +4,7 @@
   import KnobControl from './KnobControl.svelte'
   import LiveEditor from './LiveEditor.svelte'
   import TempoPanel from './TempoPanel.svelte'
-  import { KatanaSession } from './lib/katana.ts'
+  import { KatanaSession, usbUnavailableReason } from './lib/katana.ts'
   import type { Snapshot } from './lib/katana.ts'
   import { modelOffset, regions, signalChain } from './lib/mkii.ts'
   import type { LiveBlock } from './lib/mkii.ts'
@@ -20,12 +20,14 @@
   let page = $state<'editor' | 'library'>('editor')
   let search = $state('')
   let saveDialog: HTMLDialogElement
+  let usbDialog: HTMLDialogElement
   let saveName = $state('')
   let saveError = $state('')
   let status = $state('')
   let usbStatus = $state('')
   let usbBusy = $state(false)
   let usbNeedsRead = $state(false)
+  let connectedBefore = false
   let pendingModel = $state.raw<{ block: LiveBlock; value: number }>()
   let tempo = $state<TempoSettings>({ bpm: 120, divisions: { delay1: 1, delay2: 0.75 } })
   let snapshot = $state<Snapshot>()
@@ -33,6 +35,7 @@
   let channelNames = $state<string[]>([])
   let showLive = $state(false)
   let session = $state<KatanaSession>()
+  const usbUnavailable = usbUnavailableReason()
   const ownTone = $derived(library.find((item) => item.id === selected))
   const original = $derived(ownTone ?? factoryTones.find((item) => item.id === selected) ?? factoryTones[0])
   const tone = $derived(drafts[selected] ?? original)
@@ -86,9 +89,11 @@
       saveError = 'Enter a name for this preset.'
       return
     }
-    const copy: Tone = { ...tone, name, id: crypto.randomUUID() }
-    const next = [...library, copy]
     try {
+      const id = crypto.randomUUID?.() ?? Array.from(crypto.getRandomValues(new Uint8Array(16)),
+        (byte) => byte.toString(16).padStart(2, '0')).join('')
+      const copy: Tone = { ...tone, name, id }
+      const next = [...library, copy]
       saveLibrary(next)
       library = next
       selected = copy.id
@@ -112,9 +117,6 @@
   }
 
   function errorText(error: unknown) {
-    if (error instanceof DOMException && error.name === 'NotAllowedError') {
-      return 'MIDI access was denied. Allow System Exclusive MIDI in your browser’s site settings.'
-    }
     return error instanceof Error ? error.message : 'The Katana connection failed.'
   }
 
@@ -126,6 +128,16 @@
     pendingModel = undefined
     liveDraft = {}
     channelNames = []
+  }
+
+  function startConnection() {
+    if (usbUnavailable || !connectedBefore) usbDialog.showModal()
+    else void connect()
+  }
+
+  function confirmUsbSetup() {
+    usbDialog.close()
+    void connect()
   }
 
   async function connect() {
@@ -142,6 +154,7 @@
       session = connected
       snapshot = await connected.snapshot()
       channelNames = await connected.channelNames()
+      connectedBefore = true
       liveDraft = {}
       showLive = true
       page = 'editor'
@@ -254,10 +267,11 @@
     </nav>
 
     <div class="connection">
-      <span class="connection-label"><i class:online={!!session}></i>{session ? 'USB connected' : 'USB disconnected'}</span>
-      <button class="button connection-button" class:primary={!session}
-        onclick={session ? disconnect : connect} disabled={usbBusy}>
-        {session ? 'Disconnect' : usbBusy ? 'Connecting…' : 'Connect USB'}
+      <span class="connection-label"><i class:online={!!session}></i>{session ? 'USB connected'
+        : usbUnavailable ? 'USB unavailable' : 'USB disconnected'}</span>
+      <button class="button connection-button" class:primary={!session && !usbUnavailable}
+        onclick={session ? disconnect : startConnection} disabled={usbBusy}>
+        {session ? 'Disconnect' : usbUnavailable ? 'USB help' : usbBusy ? 'Connecting…' : 'Connect USB'}
       </button>
     </div>
   </header>
@@ -302,8 +316,9 @@
     </aside>
 
     <main id="content" tabindex="-1">
-      <div class="editor-status" class:needs-read={usbNeedsRead && showLive && page === 'editor'} role="status">
-        {showLive && page === 'editor' ? usbStatus : status || usbStatus}
+      <div class="editor-status" class:needs-read={(usbNeedsRead && showLive && page === 'editor')
+        || !!usbUnavailable} role="status">
+        {showLive && page === 'editor' ? usbStatus : status || usbStatus || usbUnavailable}
       </div>
       {#if page === 'library'}
         <div class="page-heading">
@@ -442,6 +457,25 @@
   </div>
   <footer class="footer"><span>Muramasa</span><span>{showLive ? 'Temporary patch over USB' : 'Demo editing · No audio processing'}</span></footer>
 </div>
+
+<dialog class="usb-dialog" bind:this={usbDialog} aria-labelledby="usb-heading">
+  <h2 id="usb-heading">Connect your Katana</h2>
+  {#if usbUnavailable}
+    <p>{usbUnavailable}</p>
+    <p>You can still edit and save demo presets in this browser.</p>
+    <div class="page-actions">
+      <button class="button" type="button" onclick={() => usbDialog.close()}>Close</button>
+    </div>
+  {:else}
+    <p>Connect the powered amp over USB and close BOSS Tone Studio or any other amp editor.</p>
+    <p>Muramasa uses MIDI with System Exclusive (SysEx) to read and edit your amp. Allow access when your browser asks. Firefox may also ask you to approve a site permission add-on.</p>
+    <p>USB editing requires HTTPS or localhost.</p>
+    <div class="page-actions">
+      <button class="button" type="button" onclick={() => usbDialog.close()}>Cancel</button>
+      <button class="button primary" type="button" onclick={confirmUsbSetup}>Connect USB</button>
+    </div>
+  {/if}
+</dialog>
 
 <dialog bind:this={saveDialog} aria-labelledby="save-heading">
   <form onsubmit={saveTone}>

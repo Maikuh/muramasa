@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { afterEach, test } from 'bun:test'
-import { KatanaSession, channels } from '../src/lib/katana.ts'
+import { KatanaSession, channels, usbUnavailableReason } from '../src/lib/katana.ts'
 import { pack7, parseData, requestData, setData } from '../src/lib/sysex.ts'
 import type { Address } from '../src/lib/sysex.ts'
 import { delayFor, tapTempo } from '../src/lib/tempo.ts'
@@ -54,7 +54,7 @@ function mockAmp() {
 
   const amp = {
     channel: 5, version: 8, holdWrites: false, rejectRecall: false,
-    droppedRecallReads: [] as string[], sent: [] as number[][],
+    droppedRecallReads: [] as string[], sent: [] as number[][], sentAt: [] as number[],
   }
   const liveMemory = new Uint8Array(810)
   liveMemory.set([0, 11, 50, 50, 50, 0, 50, 60, 0], 0x10)
@@ -82,6 +82,7 @@ function mockAmp() {
   let dropReads = new Set<string>()
   const send = (bytes: number[]) => {
     amp.sent.push(bytes)
+    amp.sentAt.push(performance.now())
     if ((bytes[0] & 0xf0) === 0xc0) {
       if (!amp.rejectRecall) {
         amp.channel = [1, 2, 3, 4, 0, 5, 6, 7, 8][bytes[1]]
@@ -168,6 +169,52 @@ test('USB patch reads and writes amplifier, both digital delays, and algorithm-s
     session.close()
   }
   assert.deepEqual(amp.sent.at(-1), setData(0, [0x7f, 0, 0, 1], [0]))
+})
+
+test('USB preflight distinguishes insecure pages, missing Web MIDI and denied SysEx', async () => {
+  let requested = false
+  Object.defineProperty(globalThis, 'window', { configurable: true, value: { isSecureContext: false } })
+  Object.defineProperty(globalThis, 'navigator', { configurable: true, value: {
+    async requestMIDIAccess(options: MIDIOptions) {
+      requested = true
+      assert.deepEqual(options, { sysex: true })
+      throw new DOMException('Permission denied', 'NotAllowedError')
+    },
+  } })
+  await assert.rejects(KatanaSession.connect(() => {}), /HTTPS or localhost/)
+  assert.equal(requested, false)
+
+  Object.defineProperty(globalThis, 'window', { configurable: true, value: { isSecureContext: true } })
+  await assert.rejects(KatanaSession.connect(() => {}), /Allow MIDI with SysEx.*Firefox/)
+  assert.equal(requested, true)
+
+  Object.defineProperty(globalThis, 'navigator', { configurable: true, value: {} })
+  assert.match(usbUnavailableReason()!, /needs Web MIDI/)
+  await assert.rejects(KatanaSession.connect(() => {}), /needs Web MIDI/)
+  Object.defineProperty(globalThis, 'navigator', { configurable: true, value: {
+    requestMIDIAccess: async () => ({ sysexEnabled: false }),
+  } })
+  await assert.rejects(KatanaSession.connect(() => {}), /Allow MIDI with SysEx/)
+})
+
+test('the session serializes whole operations and spaces out parameter writes', async () => {
+  const { amp } = mockAmp()
+  const device = await KatanaSession.connect(() => {})
+  try {
+    const [patch, names] = await Promise.all([device.snapshot(), device.channelNames()])
+    assert.equal(names[5], 'Stored patch 5')
+    const firstName = amp.sent.findIndex((packet) => packet[8] === 0x10)
+    assert.ok(firstName > amp.sent.findLastIndex((packet) => packet[8] === 0x60))
+
+    const first = device.apply('boost', { 0: 1 }, patch)
+    const second = device.apply('mod', { 0: 0 }, patch)
+    await Promise.all([first, second])
+    const times = amp.sentAt.filter((_, index) => amp.sent[index][7] === 0x12 && amp.sent[index][8] === 0x60)
+    assert.equal(times.length, 2)
+    assert.ok(times[1] - times[0] >= 23, 'Parameter writes should be at least 25 ms apart, allowing timer precision')
+  } finally {
+    device.close()
+  }
 })
 
 test('USB recalls Panel and all eight named memories using the Katana program map', async () => {

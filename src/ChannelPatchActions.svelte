@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { readImportFile } from './lib/import-file.ts'
   import { download } from './lib/download.ts'
   import { memoryChannelLabel } from './lib/katana-model.ts'
   import type { LiveSet } from './lib/live-sets.ts'
@@ -44,7 +45,7 @@
     importError = ''
     if (!file) return
     try {
-      const set = importTsl(await file.text(), file.name.replace(/\.tsl$/i, ''))
+      const set = importTsl(await readImportFile(file), file.name.replace(/\.tsl$/i, ''))
       if (input.files?.[0] !== file || !importDialog.open) return
       imported = set
       if (set.patches.length === 1) patchId = set.patches[0].id

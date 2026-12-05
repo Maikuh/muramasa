@@ -1,4 +1,4 @@
-import { channels, katanaBackupModel } from './katana-model.ts'
+import { katanaBackupModel } from './katana-model.ts'
 import type { KatanaModel } from './katana-model.ts'
 import { parameterBytes, parameterValue, systemFields, systemRegions } from './mkii.ts'
 import type { SystemSection } from './mkii.ts'
@@ -53,7 +53,6 @@ export function encodeAmpBackup(tones: (PatchImage | null)[], image: BackupSyste
 export function decodeAmpBackup(text: string): BackupRestore {
   const { patches, system, formatRev, model } = readToneStudioBackup(text)
   const sourceModel = katanaBackupModel(model)
-  if (patches.some(({ slot }) => slot >= channels.length)) throw new Error('The backup contains an unknown MkII amp slot.')
   const image = new Map<number, number>()
   for (const { key, base, size } of backupSystemLayout) {
     if (key === 'Info') continue

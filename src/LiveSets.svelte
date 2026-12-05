@@ -1,6 +1,7 @@
 <script lang="ts">
   import { backupSettingSections, backupSettingTitles, decodeAmpBackup, encodeAmpBackup } from './lib/amp-backup.ts'
   import type { AmpBackupImage, BackupRestore } from './lib/amp-backup.ts'
+  import { readImportFile } from './lib/import-file.ts'
   import { download } from './lib/download.ts'
   import { channels, hasSlot } from './lib/katana-model.ts'
   import type { KatanaModel } from './lib/katana-model.ts'
@@ -211,7 +212,7 @@
     input.value = ''
     try {
       const importer = /\.alb$/i.test(file.name) ? importToneStudioBackup : importTsl
-      const set = importer(await file.text(), file.name.replace(/\.(tsl|alb)$/i, ''))
+      const set = importer(await readImportFile(file), file.name.replace(/\.(tsl|alb)$/i, ''))
       if (persist([...sets, set], `Imported ${set.patches.length} patches into ${set.name}.`)) setId = set.id
     } catch (error) {
       status = error instanceof Error ? error.message : 'Could not import the Live Set.'
@@ -251,7 +252,7 @@
     backup = undefined
     backupStatus = `Reading ${file.name}…`
     try {
-      const text = await file.text()
+      const text = await readImportFile(file)
       if (selection !== backupSelection) return
       const data = /\.alb$/i.test(file.name) ? decodeAmpBackup(text) : {
         patches: decodeMemoryBackup(text).map((image, index) => ({ slot: index + 1, image })),

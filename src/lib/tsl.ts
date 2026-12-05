@@ -1,3 +1,4 @@
+import { channels } from './katana-model.ts'
 import { libraryId } from './live-sets.ts'
 import type { LiveSet } from './live-sets.ts'
 import { mkiiDefaultBytes } from './original-katana-layout.ts'
@@ -8,6 +9,7 @@ import type { PatchImage } from './patch-image.ts'
 const device = 'KATANA MkII'
 const revision = '0002'
 const toneStudioPatchLimit = 15
+const importPatchLimit = 256
 
 function object(value: unknown): Record<string, unknown> | undefined {
   return value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : undefined
@@ -27,6 +29,10 @@ function parseFile(text: string) {
 
 export function importTsl(text: string, fallbackName: string, id = libraryId): LiveSet {
   const source = parseFile(text)
+  const group = source?.device === 'GT' ? source.patchList : Array.isArray(source?.data) ? source.data[0] : undefined
+  if (Array.isArray(group) && group.length > importPatchLimit) {
+    throw new Error(`A Live Set can contain up to ${importPatchLimit} imported patches.`)
+  }
   return readMkIILiveSet(source?.device === 'GT' ? convertOriginalTsl(source) : source, fallbackName, id)
 }
 
@@ -37,6 +43,7 @@ export function readToneStudioBackup(text: string) {
     || !['0000', '0001', '0002', '0003'].includes(String(source.formatRev))) {
     throw new Error('Choose a Katana MkII All Data Backup (.alb) from Tone Studio.')
   }
+  if (source.userPatch.length > channels.length) throw new Error('The backup contains unknown MkII amp slots.')
   const formatRev = String(source.formatRev)
   const patches = source.userPatch.flatMap((patch, slot) => patch === null ? [] : [
     { slot, ...readMkIIPatch({ paramSet: patch }, slot, formatRev, true) },

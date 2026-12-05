@@ -11,6 +11,7 @@
   import ChainTile from './ChainTile.svelte'
   import KnobControl from './KnobControl.svelte'
   import LiveEditor from './LiveEditor.svelte'
+  import LibraryRecovery from './LibraryRecovery.svelte'
   import LiveSets from './LiveSets.svelte'
   import PowerButton from './PowerButton.svelte'
   import TempoPanel from './TempoPanel.svelte'
@@ -23,7 +24,7 @@
   import type { BypassBlock, LiveBlock, SystemSection, SystemSettings } from './lib/mkii.ts'
   import type { PatchImage } from './lib/patch-image.ts'
   import type { TempoSettings } from './lib/tempo.ts'
-  import { blocks, blockIds, defaultNoise, factoryTones, loadLibrary, saveLibrary } from './lib/tones.ts'
+  import { blocks, blockIds, defaultNoise, factoryTones, demoLibrary } from './lib/tones.ts'
   import type { BlockId, Tone } from './lib/tones.ts'
 
   const usbSetupKey = 'muramasa.usb-setup-acknowledged.v1'
@@ -31,7 +32,9 @@
   const sourceTag = import.meta.env.VITE_SOURCE_TAG
   const sourceUrl = sourceTag ? `${repositoryUrl}/tree/${encodeURIComponent(sourceTag)}` : repositoryUrl
 
-  let library = $state(loadLibrary())
+  let savedLibrary = $state.raw(demoLibrary.read())
+  const library = $derived(savedLibrary.items)
+  let savingTone = $state(false)
   let drafts = $state<Record<string, Tone>>({})
   let selected = $state(factoryTones[0].id)
   let block = $state<BlockId>('amp')
@@ -107,36 +110,57 @@
     saveDialog.showModal()
   }
 
-  function saveTone(event: SubmitEvent) {
+  async function saveTone(event: SubmitEvent) {
     event.preventDefault()
+    if (savingTone) return
     const name = saveName.trim()
     if (!name) {
       saveError = 'Enter a name for this preset.'
       return
     }
+    savingTone = true
     try {
       const id = libraryId()
       const copy: Tone = { ...tone, name, id }
       const next = [...library, copy]
-      saveLibrary(next)
-      library = next
+      savedLibrary = await demoLibrary.save(savedLibrary, next)
       selected = copy.id
       status = `Saved “${name}” in this browser.`
       saveDialog.close()
-    } catch {
-      saveError = 'The browser could not save this preset.'
+    } catch (error) {
+      savedLibrary = demoLibrary.read()
+      saveError = error instanceof Error ? error.message : 'The browser could not save this preset.'
+    } finally {
+      savingTone = false
     }
   }
 
-  function saveChanges() {
-    const next = library.map((item) => item.id === selected ? tone : item)
+  async function saveChanges() {
+    if (savingTone) return
+    const id = selected
+    const draft = drafts[id]
+    const edited = tone
+    const next = library.map((item) => item.id === id ? edited : item)
+    savingTone = true
     try {
-      saveLibrary(next)
-      library = next
-      delete drafts[selected]
-      status = `Saved “${tone.name}” in this browser.`
-    } catch {
-      status = 'The browser could not save this preset.'
+      savedLibrary = await demoLibrary.save(savedLibrary, next)
+      if (drafts[id] === draft) delete drafts[id]
+      status = `Saved “${edited.name}” in this browser.`
+    } catch (error) {
+      savedLibrary = demoLibrary.read()
+      status = error instanceof Error ? error.message : 'The browser could not save this preset.'
+    } finally {
+      savingTone = false
+    }
+  }
+
+  async function recoverDemoLibrary() {
+    try {
+      savedLibrary = await demoLibrary.save(savedLibrary, library, true)
+      status = 'Kept the readable demo presets.'
+    } catch (error) {
+      savedLibrary = demoLibrary.read()
+      status = errorText(error)
     }
   }
 
@@ -571,6 +595,8 @@
           onbackup={(progress) => runMemoryOperation((device) => device.captureMemories(progress))}
           onampbackup={(progress) => runMemoryOperation((device) => device.captureAmpBackup(progress))}
           onrestore={restoreBackup} />
+        <LibraryRecovery raw={savedLibrary.raw} invalid={savedLibrary.invalid} label="Demo presets"
+          filename="muramasa-demo-presets-original.json" onrecover={recoverDemoLibrary} />
         <ul class="library-list" role="list">
           {#each filtered as item (item.id)}
             <li>
@@ -615,7 +641,7 @@
           </div>
           <div class="page-actions">
             {#if ownTone}
-              <button class="button" disabled={!changed} onclick={saveChanges}>Save changes</button>
+              <button class="button" disabled={!changed || savingTone} onclick={saveChanges}>Save changes</button>
             {:else}
               <button class="button" disabled={!changed} onclick={() => { delete drafts[selected] }}>Reset edits</button>
             {/if}

@@ -1,0 +1,46 @@
+export type StoredLibrary<T> =
+  | { items: T[]; raw: string | null; invalid: number }
+  | { items: T[]; raw: undefined; invalid: 0 }
+
+export function storedLibrary<T extends { id: string }>(key: string, isItem: (value: unknown) => value is T) {
+  function read(): StoredLibrary<T> {
+    let raw: string | null
+    try {
+      raw = localStorage.getItem(key)
+    } catch {
+      return { items: [], raw: undefined, invalid: 0 }
+    }
+    if (raw === null) return { items: [], raw, invalid: 0 }
+    try {
+      const data: unknown = JSON.parse(raw)
+      if (Array.isArray(data)) {
+        const ids = new Set<string>()
+        const items = data.filter((value): value is T => {
+          if (!isItem(value) || ids.has(value.id)) return false
+          ids.add(value.id)
+          return true
+        })
+        return { items, raw, invalid: data.length - items.length }
+      }
+    } catch {
+      // Keep the original bytes available for recovery.
+    }
+    return { items: [], raw, invalid: 1 }
+  }
+
+  async function save(current: StoredLibrary<T>, items: T[], recover = false): Promise<StoredLibrary<T>> {
+    if (current.raw === undefined) throw new Error('Browser storage is unavailable.')
+    if (current.invalid && !recover) throw new Error('Open the Library to recover unreadable saved data before saving.')
+    if (!navigator.locks) throw new Error('Safe library saves require a supported browser on HTTPS or localhost.')
+    const raw = JSON.stringify(items)
+    return navigator.locks.request(key, () => {
+      if (localStorage.getItem(key) !== current.raw) {
+        throw new Error('Another tab changed this library. The list has been refreshed. Review it and try again.')
+      }
+      localStorage.setItem(key, raw)
+      return { items, raw, invalid: 0 }
+    })
+  }
+
+  return { read, save }
+}

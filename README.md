@@ -47,6 +47,8 @@ bun run dev
 
 Open the localhost URL printed in the terminal. To try the editor without hardware, pick a demo tone, open a block, and adjust its controls. Use **Save a copy** to add it to the **Library** in this browser.
 
+If another tab saves first, Muramasa refreshes the library and asks you to review and retry your change. If saved data cannot be read, open **Library** to download the original data or keep only the readable entries. Library saves require HTTPS or localhost.
+
 ## Edit over USB
 
 1. Connect the powered Katana over USB and close BOSS Tone Studio or any other amp editor.

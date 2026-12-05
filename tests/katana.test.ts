@@ -11,7 +11,7 @@ import {
   parameterValue, signalChain, visibleModulationFields,
 } from '../src/lib/mkii.ts'
 import type { BypassBlock } from '../src/lib/mkii.ts'
-import { factoryTones, loadLibrary, saveLibrary } from '../src/lib/tones.ts'
+import { factoryTones, demoLibrary } from '../src/lib/tones.ts'
 import { decodeMemoryBackup, encodeMemoryBackup, isPatchImage, patchImageName, renamePatchImage } from '../src/lib/patch-image.ts'
 import { exportTsl, importToneStudioBackup, importTsl } from '../src/lib/tsl.ts'
 
@@ -1294,7 +1294,7 @@ test('saved demo tones accept old presets and round-trip new routing and noise s
   const values = new Map<string, string>()
   Object.defineProperty(globalThis, 'localStorage', {
     configurable: true,
-    value: { getItem: (key: string) => values.get(key), setItem: (key: string, value: string) => values.set(key, value) },
+    value: { getItem: (key: string) => values.get(key) ?? null, setItem: (key: string, value: string) => values.set(key, value) },
   })
   try {
     const oldTone = factoryTones[0]
@@ -1302,8 +1302,8 @@ test('saved demo tones accept old presets and round-trip new routing and noise s
       ...oldTone, id: 'new-demo', chainPattern: 6,
       noise: { enabled: true, threshold: 45, release: 25 },
     }
-    saveLibrary([oldTone, revised])
-    assert.deepEqual(loadLibrary(), [oldTone, revised])
+    values.set('tone-relay.library.v1', JSON.stringify([oldTone, revised]))
+    assert.deepEqual(demoLibrary.read().items, [oldTone, revised])
   } finally {
     if (originalStorage) Object.defineProperty(globalThis, 'localStorage', originalStorage)
     else Reflect.deleteProperty(globalThis, 'localStorage')

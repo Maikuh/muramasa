@@ -1,3 +1,4 @@
+import { storedLibrary } from './stored-library.ts'
 import { isPatchImage } from './patch-image.ts'
 import type { PatchImage } from './patch-image.ts'
 
@@ -21,17 +22,7 @@ export function isLiveSet(value: unknown): value is LiveSet {
   return typeof set.id === 'string' && typeof set.name === 'string' && !!set.name.trim()
     && Array.isArray(set.patches) && set.patches.every((patch) =>
       patch && typeof patch.id === 'string' && isPatchImage(patch.image))
+    && new Set(set.patches.map(({ id }) => id)).size === set.patches.length
 }
 
-export function loadLiveSets(storage?: Storage): LiveSet[] {
-  try {
-    const parsed: unknown = JSON.parse((storage ?? localStorage).getItem(key) ?? '[]')
-    return Array.isArray(parsed) ? parsed.filter(isLiveSet) : []
-  } catch {
-    return []
-  }
-}
-
-export function saveLiveSets(sets: LiveSet[], storage: Storage = localStorage) {
-  storage.setItem(key, JSON.stringify(sets))
-}
+export const liveSetLibrary = storedLibrary(key, isLiveSet)

@@ -1,11 +1,12 @@
 <script lang="ts">
+  import LibraryRecovery from './LibraryRecovery.svelte'
   import { backupSettingSections, backupSettingTitles, decodeAmpBackup, encodeAmpBackup } from './lib/amp-backup.ts'
   import type { AmpBackupImage, BackupRestore } from './lib/amp-backup.ts'
   import { readImportFile } from './lib/import-file.ts'
   import { download } from './lib/download.ts'
   import { channels, hasSlot } from './lib/katana-model.ts'
   import type { KatanaModel } from './lib/katana-model.ts'
-  import { libraryId, loadLiveSets, saveLiveSets } from './lib/live-sets.ts'
+  import { libraryId, liveSetLibrary } from './lib/live-sets.ts'
   import type { LiveSet } from './lib/live-sets.ts'
   import { systemFields } from './lib/mkii.ts'
   import { decodeMemoryBackup, patchImageName, renamePatchImage } from './lib/patch-image.ts'
@@ -27,7 +28,8 @@
   let { model, busy, names, oncapture, onwrite, onpreview, onbackup, onampbackup, onrestore }: Props = $props()
   const connected = $derived(!!model)
   const memorySlots = $derived(model?.memorySlots ?? [])
-  let sets = $state(loadLiveSets())
+  let savedSets = $state.raw(liveSetLibrary.read())
+  const sets = $derived(savedSets.items)
   let setId = $state('')
   let setName = $state('')
   let origin = $state(0)
@@ -51,24 +53,24 @@
   const selected = $derived(sets.find(({ id }) => id === setId) ?? sets[0])
   const selection = $derived(selected?.patches.filter(({ id }) => checked.includes(id)).map(({ id }) => id) ?? [])
 
-  function persist(next: LiveSet[], message: string) {
+  async function persist(next: LiveSet[], message: string, recover = false) {
     try {
-      saveLiveSets(next)
-      sets = next
+      savedSets = await liveSetLibrary.save(savedSets, next, recover)
       status = message
       return true
-    } catch {
-      status = 'The browser could not save these Live Set changes.'
+    } catch (error) {
+      savedSets = liveSetLibrary.read()
+      status = error instanceof Error ? error.message : 'The browser could not save these Live Set changes.'
       return false
     }
   }
 
-  function createSet(event: SubmitEvent) {
+  async function createSet(event: SubmitEvent) {
     event.preventDefault()
     const name = setName.trim()
     if (!name) return
     const set = { id: libraryId(), name, patches: [] }
-    if (persist([...sets, set], `Created ${name}.`)) {
+    if (await persist([...sets, set], `Created ${name}.`)) {
       setId = set.id
       setName = ''
     }
@@ -83,20 +85,21 @@
       const images = origin === -1 ? await onbackup((slot) => {
         status = `Read ${slot} of ${count} amp memories…`
       }) : [await oncapture(origin || undefined)]
+      if (!sets.some(({ id }) => id === target)) throw new Error('The destination Live Set was removed. Choose a set and capture again.')
       const patches = images.map((image) => ({ id: libraryId(), image }))
       const message = images.length === 1 ? `Captured ${patchImageName(images[0]) || 'the patch'}.` : `Captured all ${count} amp memories.`
-      persist(sets.map((set) => set.id === target
+      await persist(sets.map((set) => set.id === target
         ? { ...set, patches: [...set.patches, ...patches] } : set), message)
     } catch (error) {
       status = error instanceof Error ? error.message : 'Could not capture the patch.'
     }
   }
 
-  function rename(patchId: string, name: string) {
+  async function rename(patchId: string, name: string) {
     if (!selected) return
     const target = selected
     try {
-      persist(sets.map((set) => set.id === target.id ? {
+      await persist(sets.map((set) => set.id === target.id ? {
         ...set, patches: set.patches.map((patch) =>
           patch.id === patchId ? { ...patch, image: renamePatchImage(patch.image, name.trim()) } : patch),
       } : set), 'Renamed the captured patch.')
@@ -105,23 +108,23 @@
     }
   }
 
-  function renameSet(name: string) {
+  async function renameSet(name: string) {
     const target = selected
     if (!target || !name.trim()) return
-    persist(sets.map((set) => set.id === target.id ? { ...set, name: name.trim() } : set), 'Renamed the Live Set.')
+    await persist(sets.map((set) => set.id === target.id ? { ...set, name: name.trim() } : set), 'Renamed the Live Set.')
   }
 
-  function moveSet(direction: number) {
+  async function moveSet(direction: number) {
     const index = sets.findIndex(({ id }) => id === selected?.id)
     const destination = index + direction
     if (index < 0 || destination < 0 || destination >= sets.length) return
     const next = [...sets]
     const [set] = next.splice(index, 1)
     next.splice(destination, 0, set)
-    if (persist(next, 'Reordered the Live Sets.')) setId = set.id
+    if (await persist(next, 'Reordered the Live Sets.')) setId = set.id
   }
 
-  function movePatch(patchId: string, position: number) {
+  async function movePatch(patchId: string, position: number) {
     const target = selected
     if (!target) return
     const patches = [...target.patches]
@@ -129,16 +132,16 @@
     if (index < 0 || position < 0 || position >= patches.length) return
     const [patch] = patches.splice(index, 1)
     patches.splice(position, 0, patch)
-    persist(sets.map((set) => set.id === target.id ? { ...set, patches } : set), 'Reordered the Live Set.')
+    await persist(sets.map((set) => set.id === target.id ? { ...set, patches } : set), 'Reordered the Live Set.')
   }
 
-  function transfer(patchIds: string[], destination: string, copy: boolean) {
+  async function transfer(patchIds: string[], destination: string, copy: boolean) {
     if (!selected || !destination || !sets.some(({ id }) => id === destination)) return
     const source = selected.id
     const patches = selected.patches.filter(({ id }) => patchIds.includes(id))
     if (!patches.length) return
     const transferred = copy ? patches.map((patch) => ({ ...patch, id: libraryId() })) : patches
-    if (persist(sets.map((set) => {
+    if (await persist(sets.map((set) => {
       if (set.id === destination) return { ...set, patches: [...set.patches, ...transferred] }
       return set.id === source && !copy ? {
         ...set, patches: set.patches.filter(({ id }) => !patchIds.includes(id)),
@@ -158,14 +161,14 @@
     removeDialog.showModal()
   }
 
-  function remove(event: SubmitEvent) {
+  async function remove(event: SubmitEvent) {
     event.preventDefault()
     if (!removal) return
     const { setId, patchIds, name } = removal
     const next = patchIds ? sets.map((set) => set.id === setId ? {
       ...set, patches: set.patches.filter(({ id }) => !patchIds.includes(id)),
     } : set) : sets.filter(({ id }) => id !== setId)
-    if (persist(next, `Removed ${name}.`)) {
+    if (await persist(next, `Removed ${name}.`)) {
       clearSelection(patchIds ?? selection)
       removeDialog.close()
     }
@@ -213,7 +216,7 @@
     try {
       const importer = /\.alb$/i.test(file.name) ? importToneStudioBackup : importTsl
       const set = importer(await readImportFile(file), file.name.replace(/\.(tsl|alb)$/i, ''))
-      if (persist([...sets, set], `Imported ${set.patches.length} patches into ${set.name}.`)) setId = set.id
+      if (await persist([...sets, set], `Imported ${set.patches.length} patches into ${set.name}.`)) setId = set.id
     } catch (error) {
       status = error instanceof Error ? error.message : 'Could not import the Live Set.'
     }
@@ -308,6 +311,10 @@
     <h2 id="live-sets-title">Amp Live Sets</h2>
   </div>
   <div class="inspector-body">
+    <LibraryRecovery raw={savedSets.raw} invalid={savedSets.invalid} label="Amp Live Sets"
+      filename="muramasa-live-sets-original.json" onrecover={async () => {
+        await persist(sets, 'Kept the readable Live Sets.', true)
+      }} />
     <form class="live-set-actions" onsubmit={createSet}>
       <label class="type-select">
         <span>New Live Set name</span>

@@ -1,3 +1,4 @@
+import { storedLibrary } from './stored-library.ts'
 import { MAX_DELAY, MIN_DELAY } from './tempo.ts'
 
 export const blockIds = ['boost', 'amp', 'mod', 'fx', 'delay1', 'delay2', 'reverb'] as const
@@ -133,15 +134,4 @@ function isTone(value: unknown): value is Tone {
     })
 }
 
-export function loadLibrary(): Tone[] {
-  try {
-    const stored: unknown = JSON.parse(localStorage.getItem(libraryKey) ?? '[]')
-    return Array.isArray(stored) ? stored.filter(isTone) : []
-  } catch {
-    return []
-  }
-}
-
-export function saveLibrary(tones: Tone[]) {
-  localStorage.setItem(libraryKey, JSON.stringify(tones))
-}
+export const demoLibrary = storedLibrary(libraryKey, isTone)

@@ -1,5 +1,5 @@
 // Patch defaults and field offsets observed in the MkII Tone Studio importer.
-import type { PatchImage } from './patch-image.ts'
+import type { PatchRegion } from './patch-image.ts'
 
 const modulationDefaults =
   '001d01013223230032012332323c0032006400646400003232323200001e0b0a1e14141414141414' +
@@ -9,7 +9,7 @@ const modulationDefaults =
   '640032323200502d010032003264640100023250643264042b2e034b213003415032323232320132' +
   '2d323250640064640000323203103264320032006424326400'
 
-const mkiiTslDefaults: Record<keyof PatchImage, string> = {
+const mkiiTslDefaults: Record<PatchRegion, string> = {
   PatchName: '4b4154414e41204d6b32202020202020',
   Patch_0:
     '000a323c32003228000032323232320001083c0a3232323232000100320001010564000032320505' +
@@ -44,7 +44,7 @@ const mkiiTslDefaults: Record<keyof PatchImage, string> = {
   'Contour(3)': '0032',
 }
 
-export function mkiiDefaultBytes(key: keyof PatchImage) {
+export function mkiiDefaultBytes(key: PatchRegion) {
   const encoded = mkiiTslDefaults[key]
   return Array.from({ length: encoded.length / 2 }, (_, index) =>
     Number.parseInt(encoded.slice(index * 2, index * 2 + 2), 16))

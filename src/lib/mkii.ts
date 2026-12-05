@@ -180,12 +180,15 @@ const delayModelFields: Readonly<Record<number, Parameter[]>> = {
 }
 const soloEqBase = 1148
 export const panelKnobOffset = 66
+export const gafcControlOffset = 1090
 export const footswitchOffset = 1098
 const jackFunctions = options(['Channel 1/2', 'Bank A/B', 'Solo on/off'])
 const expressionFunctions = options(['Volume', 'Foot volume', 'Pedal FX / Foot volume', 'Booster', 'Mod',
   'Delay 1', 'FX', 'Delay 2', 'Reverb', 'Pedal FX'])
 const gafcSwitchFunctions = options(['Bank A/B', 'Pedal FX on/off', 'Send/return on/off', 'EQ 1 on/off',
   'Delay 1 tap', 'Delay 2 tap', 'Booster Solo on/off', 'Amp Solo on/off', 'Global EQ on/off', 'EQ 2 on/off'])
+const gafcExpressionJacks = ['GA-FC EXP 3', 'Expand EXP 1', 'Expand EXP 2', 'Expand EXP 3']
+const gafcSwitchJacks = ['GA-FC FS 3', 'Expand FS 1', 'Expand FS 2', 'Expand FS 3']
 
 // The offsets below are linear within the MkII patch buffer. MIDI uses base 128 on the wire.
 export const regions = {
@@ -246,7 +249,7 @@ export const regions = {
     menu('High cut', soloEqBase + 8, highCut), db('EQ level', soloEqBase + 9, 12, 0.5),
   ] },
   assignments: { base: 830, length: footswitchOffset + 2,
-    spans: [[0, 5], [panelKnobOffset, panelKnobTargets.length], [footswitchOffset, 2],
+    spans: [[0, 5], [panelKnobOffset, panelKnobTargets.length], [gafcControlOffset, 8], [footswitchOffset, 2],
       ...expressionInputs.flatMap((input) => [[input.parameter, panelKnobTargets.length], [input.limits, 78]] as const)], fields: [
       menu('Expression pedal function', 0, expressionFunctions),
       menu('GA-FC EXP 1 function', 1, expressionFunctions),
@@ -255,6 +258,8 @@ export const regions = {
       menu('GA-FC FS 2 function', 4, gafcSwitchFunctions),
       menu('Footswitch tip function', footswitchOffset, jackFunctions),
       menu('Footswitch ring function', footswitchOffset + 1, jackFunctions),
+      ...gafcExpressionJacks.map((label, index) => menu(`${label} function`, gafcControlOffset + index, expressionFunctions)),
+      ...gafcSwitchJacks.map((label, index) => menu(`${label} function`, gafcControlOffset + 4 + index, gafcSwitchFunctions)),
       ...panelKnobTargets.map((target, index) => menu('Knob parameter', panelKnobOffset + index, options(target.parameters))),
       ...expressionInputs.flatMap((input) => panelKnobTargets.map((target, index) =>
         menu('Pedal parameter', input.parameter + index, options(target.parameters)))),
@@ -269,11 +274,13 @@ export const systemOffsets = {
 } as const
 const midiCcTargets = ['Booster', 'Mod', 'FX', 'Delay', 'Reverb', 'Send/return', 'Expression pedal',
   'GA-FC EXP 1', 'GA-FC EXP 2', 'GA-FC FS 1', 'GA-FC FS 2']
+const midiGafcTargets = [...gafcExpressionJacks, ...gafcSwitchJacks]
 const midiTargets = ['Panel', 'A1', 'A2', 'A3', 'A4', 'B1', 'B2', 'B3', 'B4']
 const midiPrograms = options(Array.from({ length: 128 }, (_, index) => String(index + 1)))
 const midiCCs = options(Array.from({ length: 63 }, (_, index) => `CC ${index < 31 ? index + 1 : index + 33}`))
 const usbPercent = (label: string, offset: number): Parameter => ({ ...dial(label, offset, 200), step: 2, unit: '%' })
 export const midiProgramOffset = 12
+export const basicMidiLength = 21
 export const eqPresetBases = [0x30, 0x50, 0x70] as const
 export const micPresetBases = [0x92, 0x98] as const
 export const systemRegions = {
@@ -306,10 +313,14 @@ export const systemRegions = {
     usbPercent('Effect output', 2), usbPercent('Mix level', 3), usbPercent('Dry output', 7),
     menu('USB loopback', 6, switchOptions),
   ] },
-  midi: { base: 2 * 128 ** 2, length: 21, fields: [
+  midi: { base: 2 * 128 ** 2, length: basicMidiLength + midiGafcTargets.length, fields: [
     menu('Receive channel', 0, options(Array.from({ length: 16 }, (_, index) => String(index + 1)))),
     ...midiTargets.map((label, index) => menu(`${label} program`, midiProgramOffset + index, midiPrograms)),
     ...midiCcTargets.map((label, index) => ({ ...menu(`${label} CC`, index + 1, midiCCs), bias: 1 })),
+    ...midiGafcTargets.map((label, index) => ({ ...menu(`${label} CC`, basicMidiLength + index, midiCCs), bias: 1 })),
+  ] },
+  gafc: { base: 0xa0, length: 5, fields: [
+    ...['CH 1', 'CH 2', 'CH 3', 'CH 4', 'Panel'].map((label, index) => menu(label, index, gafcSwitchFunctions)),
   ] },
 } satisfies Record<string, Region>
 
@@ -318,8 +329,10 @@ export type SystemSettings = Record<SystemSection, Uint8Array>
 
 export function systemFields(section: SystemSection, model?: KatanaModel): Parameter[] {
   const fields = systemRegions[section].fields
+  if (section === 'gafc') return model?.gaFc === false ? [] : fields
   if (section !== 'midi' || !model) return fields
   return fields.filter(({ offset }) => {
+    if (offset >= basicMidiLength) return model.gaFc
     if (offset >= midiProgramOffset) return hasSlot(model, offset - midiProgramOffset)
     if (offset === 6) return model.effectsLoop
     if (offset >= 8) return model.gaFc

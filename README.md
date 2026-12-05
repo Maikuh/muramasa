@@ -10,7 +10,7 @@ Open the [GitHub Pages editor](https://maikuh.github.io/muramasa/) for tagged re
 - Edit the signal chain, switch blocks on and off, and set Green, Red, and Orange effect assignments.
 - Shape your tone with the stock amp voices, 21 Sneaky Amps, cabinet resonance and contour, and a noise suppressor.
 - Tap a BPM and choose independent note divisions for **Delay 1 and Delay 2** across all eight delay types.
-- Edit both patch EQs, Amp Solo, the effects loop, Pedal FX, and expression and footswitch assignments.
+- Edit both patch EQs, Amp Solo, the effects loop, Pedal FX, and expression and footswitch assignments, including GA-FC EX on compatible amps.
 - Configure **Global EQ**, **Line Out**, **Power Amp In**, USB audio, and MIDI in Amp settings.
 - Organize amp tones into Live Sets, exchange MkII `.tsl` files, and back up or restore Panel, stored memories, and amp-wide settings.
 - Try four editable demo tones, save copies in the browser library, and install the production app for offline use.

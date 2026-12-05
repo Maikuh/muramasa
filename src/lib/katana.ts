@@ -3,14 +3,14 @@ import type { Address } from './sysex.ts'
 import { channels, hasSlot, katanaModel } from './katana-model.ts'
 import type { KatanaModel } from './katana-model.ts'
 import {
-  algorithmParameters, bypassOffset, expressionRangeAssignment, liveBlocks, midiProgramOffset, modelOffset,
+  algorithmParameters, basicMidiLength, bypassOffset, expressionRangeAssignment, liveBlocks, midiProgramOffset, modelOffset,
   parameterBytes, parameters, parameterValue,
   patchAddress, regions, supportsPatchField, systemAddress, systemFields, systemRegions,
 } from './mkii.ts'
 import type { BypassBlock, LiveBlock, Parameter, Patch, Region, SystemSection, SystemSettings } from './mkii.ts'
 import { backupSettingSections, backupSettingTitles, backupSystemLayout } from './amp-backup.ts'
 import type { BackupRestore, BackupSystemImage } from './amp-backup.ts'
-import { isPatchImage, patchImageLayout, patchImageName } from './patch-image.ts'
+import { gafcPatchLayout, isPatchImage, patchImageLayout, patchImageName } from './patch-image.ts'
 import type { PatchImage } from './patch-image.ts'
 
 const editorMode = [0x7f, 0, 0, 1] as const
@@ -22,6 +22,7 @@ const patchStatusStart = 848
 const patchStatusEnd = 866
 const parameterWriteIntervalMs = 25
 const patchWriteChunkSize = 128
+const fullPatchLayout = [...patchImageLayout, ...gafcPatchLayout]
 const midiPermissionMessage = 'Allow MIDI with SysEx for this site, then try again. In Firefox, approve the site permission add-on if prompted.'
 
 export function usbUnavailableReason() {
@@ -82,6 +83,10 @@ export class KatanaSession {
 
   get model() {
     return this.connectedModel!
+  }
+
+  private get patchLayout() {
+    return this.model.gaFc ? fullPatchLayout : patchImageLayout
   }
 
   private constructor(
@@ -262,8 +267,16 @@ export class KatanaSession {
       lineOut: await this.readRegion(systemRegions.lineOut, systemAddress),
       powerAmpIn: await this.readRegion(systemRegions.powerAmpIn, systemAddress),
       usbAudio: await this.readRegion(systemRegions.usbAudio, systemAddress),
-      midi: await this.readRegion(systemRegions.midi, systemAddress),
+      midi: await this.readSystemRegion('midi'),
+      gafc: await this.readSystemRegion('gafc'),
     }))
+  }
+
+  private readSystemRegion(section: SystemSection) {
+    const region = systemRegions[section]
+    if (section === 'gafc' && !this.model.gaFc) return Promise.resolve(new Uint8Array())
+    const length = section === 'midi' && !this.model.gaFc ? basicMidiLength : region.length
+    return this.readRegion({ ...region, length }, systemAddress)
   }
 
   private async sendParameter(address: Address, bytes: number[], slot?: number) {
@@ -292,14 +305,14 @@ export class KatanaSession {
     const fields = systemFields(section, this.model)
     const edits = parameterEdits(fields, draft, expected)
     // Read all requested fields before changing any, including the current selection and bypass state.
-    const current = await this.readRegion(region, systemAddress)
+    const current = await this.readSystemRegion(section)
     if (fields.some((field) => parameterValue(current, field) !== parameterValue(expected, field))) {
       throw new Error('The amp settings changed. Read settings again.')
     }
     for (const { field, value, bytes } of edits) {
       await this.writeParameter(systemAddress(region.base + field.offset), field, bytes, value)
     }
-    const verified = await this.readRegion(region, systemAddress)
+    const verified = await this.readSystemRegion(section)
     if (edits.some(({ field, value }) => parameterValue(verified, field) !== value)) {
       throw new Error('The amp settings changed during verification.')
     }
@@ -327,7 +340,9 @@ export class KatanaSession {
     return this.enqueue(async () => {
       const system = {} as BackupSystemImage
       for (const { key, base, size } of backupSystemLayout) {
-        system[key] = Array.from(await this.read(systemAddress(base), size))
+        if (key === 'GafcSetting' && !this.model.gaFc) continue
+        const length = key === 'Midi' && !this.model.gaFc ? basicMidiLength : size
+        system[key] = Array.from(await this.read(systemAddress(base), length))
       }
       const slots = [0, ...this.model.memorySlots]
       const tones = await this.readStoredTones(slots, onRead)
@@ -380,7 +395,7 @@ export class KatanaSession {
         const values = settings?.[section]
         if (!values) continue
         const region = systemRegions[section]
-        const current = await this.readRegion(region, systemAddress)
+        const current = await this.readSystemRegion(section)
         parameterEdits(region.fields, values, current)
         const supported = Object.fromEntries(systemFields(section, this.model)
           .filter(({ offset }) => Object.hasOwn(values, offset))
@@ -420,7 +435,7 @@ export class KatanaSession {
       const first = await this.readPatchImage()
       const current = await this.readPatchImage()
       await this.requireChannel(active)
-      if (patchImageLayout.some(({ key }) => first[key].some((byte, index) => byte !== current[key][index]))) {
+      if (this.patchLayout.some(({ key }) => first[key]!.some((byte, index) => byte !== current[key]![index]))) {
         throw new Error('The current patch changed during capture. Leave the amp controls steady and try again.')
       }
       return current
@@ -468,12 +483,17 @@ export class KatanaSession {
   }
 
   private async writePatchImage(image: PatchImage, current: PatchImage, slot?: number, guard?: () => Promise<void>) {
-    const desired = Object.fromEntries(patchImageLayout.map(({ key }) => [key, [...image[key]]])) as PatchImage
+    const [name, ...regions] = this.patchLayout
+    // Older files have no expanded GA-FC data. Keep the target's existing values in those regions.
+    const changes = [...regions, name].map((region) => ({
+      ...region,
+      bytes: [...(image[region.key] ?? current[region.key]!)],
+    }))
     // Write the name last so a partial write cannot appear under the new name.
-    for (const { key, base, size } of [...patchImageLayout.slice(1), patchImageLayout[0]]) {
+    for (const { key, base, size, bytes: desired } of changes) {
       for (let start = 0; start < size; start += patchWriteChunkSize) {
-        const bytes = desired[key].slice(start, start + patchWriteChunkSize)
-        if (bytes.every((byte, index) => byte === current[key][start + index])) continue
+        const bytes = desired.slice(start, start + patchWriteChunkSize)
+        if (bytes.every((byte, index) => byte === current[key]![start + index])) continue
         if (guard) await guard()
         const address = this.patchImageAddress(base + start, slot)
         await this.sendParameter(address, bytes)
@@ -483,7 +503,7 @@ export class KatanaSession {
     }
     if (guard) await guard()
     const verified = await this.readPatchImage(slot)
-    if (patchImageLayout.some(({ key }) => verified[key].some((byte, index) => byte !== desired[key][index]))) {
+    if (changes.some(({ key, bytes }) => verified[key]!.some((byte, index) => byte !== bytes[index]))) {
       throw new Error('The patch changed during readback.')
     }
     if (guard) await guard()
@@ -492,7 +512,7 @@ export class KatanaSession {
 
   private async readPatchImage(slot?: number) {
     const image = {} as PatchImage
-    for (const { key, base, size } of patchImageLayout) {
+    for (const { key, base, size } of this.patchLayout) {
       image[key] = Array.from(await this.read(this.patchImageAddress(base, slot), size))
     }
     return image
@@ -526,7 +546,7 @@ export class KatanaSession {
       // Tone Studio selects the MkII's fixed slot directly over USB, including the gaps on the 50.
       this.output.send(setData(this.device!, selectAddress, [0, slot]))
     } else {
-      const midi = await this.readRegion(systemRegions.midi, systemAddress)
+      const midi = await this.read(systemAddress(systemRegions.midi.base), basicMidiLength)
       const programs = midi.subarray(midiProgramOffset, midiProgramOffset + channels.length)
       const program = programs[slot]
       if (programs.indexOf(program) !== programs.lastIndexOf(program)) {

@@ -65,8 +65,9 @@ function mockAmp(modelCode = 0x06) {
     droppedRecallReads: [] as string[], sent: [] as number[][], sentAt: [] as number[],
   }
   const liveMemory = new Uint8Array(1986)
-  const systemMemory = new Uint8Array(155)
-  const midiMemory = Uint8Array.from([0, 16, 17, 18, 19, 20, 21, 48, 49, 50, 51, 52, 4, 0, 1, 2, 3, 5, 6, 7, 8])
+  const systemMemory = new Uint8Array(165)
+  const midiMemory = Uint8Array.from([0, 16, 17, 18, 19, 20, 21, 48, 49, 50, 51, 52, 4, 0, 1, 2, 3, 5, 6, 7, 8,
+    53, 54, 55, 56, 57, 58, 59, 60])
   liveMemory.set([0, 11, 50, 50, 50, 0, 50, 60, 0], 0x10)
   liveMemory.set([8, 38, 10, 56, 48, 62, 42, 64], 0x21)
   for (const base of [0x40, 0x60]) {
@@ -90,6 +91,7 @@ function mockAmp(modelCode = 0x06) {
   liveMemory[835] = 1
   liveMemory.set([0, 50], 788)
   liveMemory.set([0, 0, 0, 24, 13, 1, 24, 24, 14, 24], 1936)
+  liveMemory.set([1, 0, 2, 1, 1, 2, 6, 5], 1920)
   liveMemory.set([1, 50], 1968)
   liveMemory.set([2, 50], 1976)
   liveMemory.set([3, 50], 1984)
@@ -102,6 +104,7 @@ function mockAmp(modelCode = 0x06) {
   }
   systemMemory.set([2, 3, 4], 0x92)
   systemMemory.set([2, 4, 6], 0x98)
+  systemMemory.set([6, 1, 2, 4, 5], 0xa0)
 
   const input = new Port()
   const output = new Port()
@@ -693,6 +696,44 @@ test('patch assignments encode independent footswitch, knob, and expression rang
   }
 })
 
+test('GA-FC EX functions, expression ranges, and MIDI operate independently', async () => {
+  const { amp, writes } = mockAmp()
+  const device = await KatanaSession.connect(() => {})
+  try {
+    let current = await device.snapshot()
+    current = await device.apply('assignments', { 1090: 7, 1097: 9, 963: 1 }, current)
+    current = await device.apply('assignments', { 1012: 240, 1014: 1350 }, current)
+    assert.deepEqual(writes(), [
+      setData(0, [0x60, 0, 0x0f, 0], [7]), setData(0, [0x60, 0, 0x0f, 7], [9]),
+      setData(0, [0x60, 0, 0x0e, 1], [1]), setData(0, [0x60, 0, 0x0e, 0x32], pack7(240, 2)),
+      setData(0, [0x60, 0, 0x0e, 0x34], pack7(1350, 2)),
+    ])
+    assert.deepEqual([...current.patch.assignments.slice(1090, 1098)], [7, 0, 2, 1, 1, 2, 6, 9])
+    const { gafc, midi } = await device.settings()
+    const start = amp.sent.length
+    assert.deepEqual([...await device.applySettings('gafc', { 0: 9 }, gafc)], [9, 1, 2, 4, 5])
+    assert.equal((await device.applySettings('midi', { 28: 61 }, midi))[28], 62)
+    assert.deepEqual(amp.sent.slice(start).filter((msg) => msg[7] === 0x12), [
+      setData(0, [0, 0, 1, 0x20], [9]), setData(0, [0, 2, 0, 28], [62]),
+    ])
+
+    const image = await device.capturePatch()
+    const file = exportTsl({ id: 'set', name: 'EX test', patches: [{ id: 'tone', image }] })
+    assert.deepEqual(importTsl(file, '').patches[0].image, image)
+    assert.deepEqual(image.CtrlAsgn, [7, 0, 2, 1, 1, 2, 6, 9])
+    assert.deepEqual(image.GafcExExp3AsgnMinMax?.slice(2, 6), [...pack7(240, 2), ...pack7(1350, 2)])
+    const target = await device.capturePatch(6)
+    const older = { ...image }
+    delete older.CtrlAsgn
+    delete older.GafcExExp3AsgnMinMax
+    const written = await device.writeMemory(6, older, patchImageName(target))
+    assert.deepEqual(written.CtrlAsgn, target.CtrlAsgn)
+    assert.deepEqual(written.GafcExExp3AsgnMinMax, target.GafcExExp3AsgnMinMax)
+  } finally {
+    device.close()
+  }
+})
+
 test('captures full current and stored patch data without recalls or writes', async () => {
   const { amp, liveMemory, writes } = mockAmp()
   const device = await KatanaSession.connect(() => {})
@@ -919,7 +960,7 @@ test('All Data Backup captures Panel, memories, and system blocks and restores r
     assert.ok(patches[0] && patches[8])
     assert.equal(patchImageName(patches[0]), 'Stored patch 0')
     assert.deepEqual(system.Info, [0, 5])
-    for (const { key, size } of backupSystemLayout) assert.equal(system[key].length, size)
+    for (const { key, size } of backupSystemLayout) assert.equal(system[key]?.length, size)
     assert.equal(amp.sent.filter((message) => message[7] === 0x12).length, 1) // Enter editor mode.
 
     patches[0] = renamePatchImage(patches[0], 'Backup Panel')
@@ -930,12 +971,15 @@ test('All Data Backup captures Panel, memories, and system blocks and restores r
     system.System[0x2c] = 45
     system.System[6] = 1
     system.Midi[0] = 4
+    system.Midi[28] = 61
+    assert.ok(system.GafcSetting)
+    system.GafcSetting[4] = 8
     const backup = decodeAmpBackup(encodeAmpBackup(patches, system))
     assert.equal(backup.settings?.globalEq?.[0x3d], -1.5)
     assert.equal(backup.settings?.midi?.[0], 4)
     const progress: Array<string | number> = []
     await device.restoreAmpBackup(backup, await device.channelNames(), (slot) => progress.push(slot), (section) => progress.push(section))
-    assert.deepEqual(progress, [0, 1, 2, 3, 4, 5, 6, 7, 8, 'globalEq', 'lineOut', 'powerAmpIn', 'usbAudio', 'midi'])
+    assert.deepEqual(progress, [0, 1, 2, 3, 4, 5, 6, 7, 8, 'globalEq', 'lineOut', 'powerAmpIn', 'usbAudio', 'midi', 'gafc'])
     const restored = await device.captureAmpBackup(() => {})
     assert.deepEqual(restored.patches, patches)
     assert.deepEqual(restored.system, { ...system, Info: [0, 5] })
@@ -1092,6 +1136,8 @@ test('Katana-50 MkII uses the four fixed memory IDs across recall, write, and ba
     await assert.rejects(session.setBlockEnabled('loop', true, active), /does not have an effects loop/)
     const settings = await session.settings()
     await assert.rejects(session.applySettings('midi', { 15: 17 }, settings.midi), /does not support/)
+    await assert.rejects(session.applySettings('midi', { 21: 38 }, settings.midi), /does not support/)
+    await assert.rejects(session.applySettings('gafc', { 0: 8 }, settings.gafc), /does not support/)
 
     const tones = await session.captureMemories(() => {})
     assert.deepEqual(tones.map(patchImageName), [names[1], names[2], names[5], names[6]])
@@ -1103,6 +1149,8 @@ test('Katana-50 MkII uses the four fixed memory IDs across recall, write, and ba
     const encoded = encodeAmpBackup(backup.patches, backup.system, backup.model)
     const file = JSON.parse(encoded)
     assert.equal(file.model, 'KATANA-50 Mk II')
+    assert.equal(file.system['System%Midi'].length, 21)
+    assert.equal(file.system['System%GafcSetting'], undefined)
     assert.equal(file.userPatch.length, 9)
     for (const slot of [3, 4, 7, 8]) assert.equal(file.userPatch[slot], null)
     const restore = decodeAmpBackup(encoded)

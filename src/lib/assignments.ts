@@ -56,6 +56,10 @@ export const expressionInputs = [
   { label: 'Expression pedal', parameter: 194, limits: 242 },
   { label: 'GA-FC EXP 1', parameter: 322, limits: 370 },
   { label: 'GA-FC EXP 2', parameter: 450, limits: 498 },
+  { label: 'GA-FC EXP 3', parameter: 578, limits: 626 },
+  { label: 'Expand EXP 1', parameter: 706, limits: 754 },
+  { label: 'Expand EXP 2', parameter: 834, limits: 882 },
+  { label: 'Expand EXP 3', parameter: 962, limits: 1010 },
 ] as const
 
 // Heel and toe values share one range slot per effect, regardless of the selected parameter.

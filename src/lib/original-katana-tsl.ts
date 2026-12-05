@@ -4,7 +4,7 @@ import {
   originalUtilityFields,
 } from './original-katana-layout.ts'
 import { patchImageLayout } from './patch-image.ts'
-import type { PatchImage } from './patch-image.ts'
+import type { PatchImage, PatchRegion } from './patch-image.ts'
 
 interface OriginalPatch {
   name?: unknown
@@ -61,7 +61,7 @@ function convertOriginalPatch(patch: OriginalPatch, index: number) {
   const fields = (params ?? {}) as Record<string, unknown>
   const image = Object.fromEntries(patchImageLayout.map(({ key }) => [key, mkiiDefaultBytes(key)])) as PatchImage
 
-  function transfer(block: keyof PatchImage, names: string[], prefix = '') {
+  function transfer(block: PatchRegion, names: string[], prefix = '') {
     names.forEach((name, offset) => {
       const key = prefix + name
       if (name === '-' || !Object.hasOwn(fields, key)) return

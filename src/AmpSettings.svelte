@@ -19,8 +19,10 @@
     { id: 'lineOut', title: 'Line Out' },
     { id: 'powerAmpIn', title: 'Power Amp In' },
     { id: 'usbAudio', title: 'USB Audio' },
+    { id: 'gafc', title: 'GA-FC function switches' },
     { id: 'midi', title: 'MIDI' },
   ] as const
+  const visibleSections = $derived(sections.filter(({ id }) => systemFields(id, model).length))
 
   function valueFor(section: SystemSection, field: Parameter) {
     return draft[section]?.[field.offset] ?? parameterValue(settings[section], field)
@@ -53,7 +55,7 @@
 </script>
 
 <div class="settings-sections">
-  {#each sections as { id, title } (id)}
+  {#each visibleSections as { id, title } (id)}
     {@const pending = systemFields(id, model).some((field) => valueFor(id, field) !== parameterValue(settings[id], field))}
     <section class="inspector" aria-labelledby={id}>
       <div class="inspector-head">

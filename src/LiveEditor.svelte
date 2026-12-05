@@ -9,7 +9,7 @@
   import type { KatanaModel } from './lib/katana-model.ts'
   import {
     bypassOffset, cabinetOffsets, canMoveChainBlock, contourBases, delayTimeOffset, effectColorLayout, effectColors,
-    eq2PositionOffset, expressionLimitFields, footswitchOffset,
+    eq2PositionOffset, expressionLimitFields, footswitchOffset, gafcControlOffset,
     hasEffectColors, modelOffset, moveChainBlock, panelKnobOffset, parameterValue, parameters, signalChain, supportsPatchField,
     visibleModulationFields,
   } from './lib/mkii.ts'
@@ -50,6 +50,8 @@
   const fields = $derived(parameters(selected, snapshot.patch[selected])
     .filter(({ offset }) => supportsPatchField(model, selected, offset)))
   const availableInputs = $derived(model.gaFc ? expressionInputs : expressionInputs.slice(0, 1))
+  const gafcJackFields = $derived(selected === 'assignments'
+    ? fields.filter(({ offset }) => offset >= gafcControlOffset && offset < footswitchOffset) : [])
   const inspectedBlock = $derived(
     selected === 'routing' || selected === 'amp' || selected === 'cabinet' || selected === 'assignments'
       ? undefined : selected,
@@ -240,6 +242,13 @@
       </div>
       <ParameterControls fields={assignmentControls} {valueFor} disabled={busy}
         onupdate={(offset, value) => onstage('assignments', offset, value)} />
+      {#if gafcJackFields.length}
+        <details class="assignment-jacks">
+          <summary>GA-FC EX jack functions</summary>
+          <ParameterControls fields={gafcJackFields} {valueFor} disabled={busy}
+            onupdate={(offset, value) => onstage('assignments', offset, value)} />
+        </details>
+      {/if}
     {/if}
   </div>
   {#if delay}

@@ -8,7 +8,7 @@ import { encodeToneStudioPatch, readToneStudioBackup } from './tsl.ts'
 export const backupSystemLayout = [
   { key: 'System', base: 0, size: 46 },
   { key: 'Info', base: 128 ** 2, size: 2 },
-  { key: 'Midi', base: 2 * 128 ** 2, size: 21 },
+  { key: 'Midi', base: systemRegions.midi.base, size: systemRegions.midi.length },
   { key: 'SysEqSel', base: 0x2e, size: 1 },
   { key: 'SysEq(1)', base: 0x30, size: 24 },
   { key: 'SysEq(2)', base: 0x50, size: 24 },
@@ -16,6 +16,7 @@ export const backupSystemLayout = [
   { key: 'LineoutCustom', base: 0x90, size: 2 },
   { key: 'LineoutCustomSetting(1)', base: 0x92, size: 3 },
   { key: 'LineoutCustomSetting(2)', base: 0x98, size: 3 },
+  { key: 'GafcSetting', base: systemRegions.gafc.base, size: systemRegions.gafc.length },
 ] as const
 
 export const backupSettingTitles = {
@@ -24,27 +25,30 @@ export const backupSettingTitles = {
   powerAmpIn: 'Power Amp In',
   usbAudio: 'USB Audio',
   midi: 'MIDI',
+  gafc: 'GA-FC function switches',
 } satisfies Record<SystemSection, string>
 
 export const backupSettingSections = Object.keys(backupSettingTitles) as SystemSection[]
 
-export type BackupSystemImage = Record<typeof backupSystemLayout[number]['key'], number[]>
+type BackupBlock = typeof backupSystemLayout[number]['key']
+export type BackupSystemImage = Record<Exclude<BackupBlock, 'GafcSetting'>, number[]> & { GafcSetting?: number[] }
 export type AmpBackupImage = { patches: (PatchImage | null)[]; system: BackupSystemImage; model: KatanaModel }
 export type StoredTone = { slot: number; image: PatchImage }
 export type BackupSettings = Partial<Record<SystemSection, Record<number, number>>>
 export type BackupRestore = { patches: StoredTone[]; settings?: BackupSettings }
 
 export function encodeAmpBackup(tones: (PatchImage | null)[], image: BackupSystemImage, model?: KatanaModel) {
-  const system = Object.fromEntries(backupSystemLayout.map(({ key }) => [
+  const system = Object.fromEntries(backupSystemLayout.flatMap(({ key }) => image[key] ? [[
     `System%${key}`,
     image[key].map((byte) => byte.toString(16).padStart(2, '0').toUpperCase()),
-  ]))
+  ]] : []))
   const userPatch = tones.map((tone) => tone && encodeToneStudioPatch(tone).paramSet)
   return JSON.stringify({ system, userPatch, formatRev: '0003', device: 'KATANA MkII', model: model?.backupName ?? 'KATANA Mk II' })
 }
 
 export function decodeAmpBackup(text: string): BackupRestore {
   const { patches, system, formatRev, model } = readToneStudioBackup(text)
+  const sourceModel = katanaBackupModel(model)
   if (patches.some(({ slot }) => slot >= channels.length)) throw new Error('The backup contains an unknown MkII amp slot.')
   const image = new Map<number, number>()
   for (const { key, base, size } of backupSystemLayout) {
@@ -70,7 +74,7 @@ export function decodeAmpBackup(text: string): BackupRestore {
   for (const section of backupSettingSections) {
     const { base } = systemRegions[section]
     const values: Record<number, number> = {}
-    for (const field of systemFields(section, katanaBackupModel(model))) {
+    for (const field of systemFields(section, sourceModel)) {
       const bytes = Array.from({ length: field.width ?? 1 }, (_, index) => image.get(base + field.offset + index))
       if (bytes.some((byte) => byte === undefined)) continue
       const value = parameterValue(Uint8Array.from(bytes as number[]), { ...field, offset: 0 })

@@ -1,4 +1,4 @@
-// Katana MkII v2.00 patch regions in linear, seven-bit MIDI address order.
+// Katana MkII patch regions in linear, seven-bit MIDI address order.
 // Panel positions and LED status are transient and are excluded from stored tones.
 export const patchImageLayout = [
   { key: 'PatchName', base: 0, size: 16 },
@@ -24,17 +24,33 @@ export const patchImageLayout = [
   { key: 'Contour(3)', base: 1984, size: 2 },
 ] as const
 
-type PatchRegion = typeof patchImageLayout[number]['key']
-export type PatchImage = Record<PatchRegion, number[]>
+// These regions were added to Tone Studio in v2.0.1. Older files can omit them.
+export const gafcPatchLayout = [
+  { key: 'GafcExp3Asgn', base: 1408, size: 34 },
+  { key: 'GafcExp3AsgnMinMax', base: 1456, size: 78 },
+  { key: 'GafcExExp1Asgn', base: 1536, size: 34 },
+  { key: 'GafcExExp1AsgnMinMax', base: 1584, size: 78 },
+  { key: 'GafcExExp2Asgn', base: 1664, size: 34 },
+  { key: 'GafcExExp2AsgnMinMax', base: 1712, size: 78 },
+  { key: 'GafcExExp3Asgn', base: 1792, size: 34 },
+  { key: 'GafcExExp3AsgnMinMax', base: 1840, size: 78 },
+  { key: 'CtrlAsgn', base: 1920, size: 8 },
+] as const
+
+export type PatchRegion = typeof patchImageLayout[number]['key']
+type GafcPatchRegion = typeof gafcPatchLayout[number]['key']
+export type PatchImage = Record<PatchRegion, number[]> & Partial<Record<GafcPatchRegion, number[]>>
+
+function validBytes(bytes: number[] | undefined, size: number) {
+  return Array.isArray(bytes) && bytes.length === size
+    && Array.from(bytes).every((byte) => Number.isInteger(byte) && byte >= 0 && byte < 128)
+}
 
 export function isPatchImage(value: unknown): value is PatchImage {
   if (!value || typeof value !== 'object') return false
   const image = value as Partial<PatchImage>
-  return patchImageLayout.every(({ key, size }) => {
-    const bytes = image[key]
-    return Array.isArray(bytes) && bytes.length === size
-      && Array.from(bytes).every((byte) => Number.isInteger(byte) && byte >= 0 && byte < 128)
-  })
+  return patchImageLayout.every(({ key, size }) => validBytes(image[key], size))
+    && gafcPatchLayout.every(({ key, size }) => !Object.hasOwn(image, key) || validBytes(image[key], size))
 }
 
 export function patchImageName(image: PatchImage) {

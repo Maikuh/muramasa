@@ -358,6 +358,9 @@ select {
 .live-chain button.drop-target { border-color: var(--accent); outline: 1px dashed var(--accent); outline-offset: -4px; }
 .parameter-selects { display: grid; grid-template-columns: repeat(auto-fit, minmax(143px, 235px)); gap: 12px; }
 .parameter-selects select { width: 100%; }
+.assignment-jacks { margin-block-start: 16px; }
+.assignment-jacks summary { cursor: pointer; padding-block: 6px; width: fit-content; }
+.assignment-jacks[open] summary { margin-block-end: 8px; }
 .effect-colors { display: grid; gap: 8px; margin-bottom: 16px; }
 .color-switches { display: flex; flex-wrap: wrap; gap: 6px; }
 .color-switch { gap: 6px; min-height: 32px; padding: 4px 9px; }

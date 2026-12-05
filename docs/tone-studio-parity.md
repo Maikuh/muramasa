@@ -47,7 +47,7 @@ See the [ordered implementation plan](parity-plan.md) for the implementation ord
 | Line Out | Air Feel and custom mic settings | Available | Rec, Live, and Blend, plus two custom mic memories |
 | USB audio and MIDI configuration | USB audio routing and MIDI settings | Available | USB levels, routing and loopback, MIDI receive channel, CC assignments, and memory program numbers |
 | Power Amp In filtering | Power Amp In system settings | Available | High-pass slope and frequency with input gain |
-| Knob, footswitch, and expression assignments | Panel knob, rear jack, and GA-FC controls | Partial | Effect knob targets, footswitch and expression assignments, and per-effect heel and toe limits. The GA-FC EX settings introduced in Tone Studio v2.0.1 remain open |
+| Knob, footswitch, and expression assignments | Panel knob, rear jack, GA-FC, and GA-FC EX controls | Available on compatible models | Effect-knob targets, footswitch and expression assignments, per-effect heel and toe limits, GA-FC EX Expand inputs, MIDI CC assignments, and amp-wide function-mode switches |
 
 ## Muramasa extras
 

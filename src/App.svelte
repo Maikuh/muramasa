@@ -60,6 +60,7 @@
   let settings = $state<SystemSettings>()
   let settingsDraft = $state<Partial<Record<SystemSection, Record<number, number>>>>({})
   let channelNames = $state<string[]>([])
+  let channelNamesStale = $state(false)
   let showLive = $state(false)
   let session = $state<KatanaSession>()
   let patchSyncTimer: number | undefined
@@ -183,6 +184,7 @@
     settings = undefined
     settingsDraft = {}
     channelNames = []
+    channelNamesStale = false
   }
 
   function readUsbSetupAcknowledgement() {
@@ -302,13 +304,22 @@
       return await operation(device)
     } finally {
       try {
-        if (refreshNames && session === device) channelNames = await device.channelNames()
-      } catch {
-        // Keep the result of the write even if refreshing the sidebar fails.
+        if (refreshNames && session === device) await refreshChannelNames(device)
       } finally {
         usbBusy = false
         queuePatchSync()
       }
+    }
+  }
+
+  async function refreshChannelNames(device: KatanaSession) {
+    try {
+      const names = await device.channelNames()
+      if (session !== device) return
+      channelNames = names
+      channelNamesStale = false
+    } catch {
+      if (session === device) channelNamesStale = true
     }
   }
 
@@ -528,6 +539,11 @@
       {#if session}
         <AmpChannels active={showLive && page === 'editor' && !usbNeedsRead ? snapshot?.slot : undefined}
           model={session.model} names={channelNames} busy={usbBusy} onrecall={recall} />
+        {#if channelNamesStale}
+          <p class="hint" role="status">Could not refresh stored channel names.</p>
+          <button class="button" type="button" disabled={usbBusy}
+            onclick={() => runMemoryOperation(refreshChannelNames)}>Retry channel names</button>
+        {/if}
       {/if}
       <div class="sidebar-group presets">
         <h2>Demo presets</h2>

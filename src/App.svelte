@@ -16,6 +16,8 @@
   import { blocks, blockIds, defaultNoise, factoryTones, loadLibrary, saveLibrary } from './lib/tones.ts'
   import type { BlockId, Tone } from './lib/tones.ts'
 
+  const usbSetupKey = 'muramasa.usb-setup-acknowledged.v1'
+
   let library = $state(loadLibrary())
   let drafts = $state<Record<string, Tone>>({})
   let selected = $state(factoryTones[0].id)
@@ -32,7 +34,7 @@
   let usbBusy = $state(false)
   let togglingBypass = $state(false)
   let usbNeedsRead = $state(false)
-  let connectedBefore = false
+  let usbSetupAcknowledged = readUsbSetupAcknowledgement()
   let offlineReady = $state(false)
   let pendingModel = $state.raw<{ block: LiveBlock; value: number }>()
   let tempo = $state<TempoSettings>({ bpm: 120, divisions: { delay1: 1, delay2: 0.75 } })
@@ -140,12 +142,26 @@
     channelNames = []
   }
 
+  function readUsbSetupAcknowledgement() {
+    try {
+      return localStorage.getItem(usbSetupKey) === 'true'
+    } catch {
+      return false
+    }
+  }
+
   function startConnection() {
-    if (usbUnavailable || !connectedBefore) usbDialog.showModal()
+    if (usbUnavailable || !usbSetupAcknowledged) usbDialog.showModal()
     else void connect()
   }
 
   function confirmUsbSetup() {
+    usbSetupAcknowledged = true
+    try {
+      localStorage.setItem(usbSetupKey, 'true')
+    } catch {
+      // Keep the acknowledgement for this page if browser storage is unavailable.
+    }
     usbDialog.close()
     void connect()
   }
@@ -164,7 +180,6 @@
       session = connected
       snapshot = await connected.snapshot()
       channelNames = await connected.channelNames()
-      connectedBefore = true
       liveDraft = {}
       showLive = true
       page = 'editor'
@@ -555,7 +570,6 @@
   {:else}
     <p>Connect the powered amp over USB and close BOSS Tone Studio or any other amp editor.</p>
     <p>Muramasa uses MIDI with System Exclusive (SysEx) to read and edit your amp. Allow access when your browser asks. Firefox may also ask you to approve a site permission add-on.</p>
-    <p>USB editing requires HTTPS or localhost.</p>
     <div class="page-actions">
       <button class="button" type="button" onclick={() => usbDialog.close()}>Cancel</button>
       <button class="button primary" type="button" onclick={confirmUsbSetup}>Connect USB</button>

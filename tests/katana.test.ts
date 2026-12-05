@@ -278,7 +278,8 @@ test('the session serializes whole operations and spaces out parameter writes', 
     const [patch, names] = await Promise.all([device.snapshot(), device.channelNames()])
     assert.equal(names[5], 'Stored patch 5')
     const firstName = amp.sent.findIndex((packet) => packet[8] === 0x10)
-    assert.ok(firstName > amp.sent.findLastIndex((packet) => packet[8] === 0x60))
+    assert.ok(firstName >= 0)
+    assert.ok(amp.sent.slice(firstName).every((packet) => packet[8] !== 0x60))
 
     const first = device.setBlockEnabled('boost', true, patch)
     const second = device.setBlockEnabled('mod', false, patch)

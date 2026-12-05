@@ -6,13 +6,13 @@ Open the [GitHub Pages editor](https://maikuh.github.io/muramasa/) for tagged re
 
 ## Features
 
-- Recall **Panel and all eight amp memories** on the Katana-100 MkII.
+- Recall **Panel and all available amp memories**. Muramasa shows the channel layout for the connected MkII model.
 - Edit the signal chain, switch blocks on and off, and set Green, Red, and Orange effect assignments.
 - Shape your tone with the stock amp voices, 21 Sneaky Amps, cabinet resonance and contour, and a noise suppressor.
 - Tap a BPM and choose independent note divisions for **Delay 1 and Delay 2** across all eight delay types.
 - Edit both patch EQs, Amp Solo, the effects loop, Pedal FX, and expression and footswitch assignments.
 - Configure **Global EQ**, **Line Out**, **Power Amp In**, USB audio, and MIDI in Amp settings.
-- Organize amp tones into Live Sets, exchange MkII `.tsl` files, and back up or restore Panel, all eight memories, and amp-wide settings.
+- Organize amp tones into Live Sets, exchange MkII `.tsl` files, and back up or restore Panel, stored memories, and amp-wide settings.
 - Try four editable demo tones, save copies in the browser library, and install the production app for offline use.
 
 See the [Tone Studio feature comparison](docs/tone-studio-parity.md) for coverage and gaps.
@@ -21,8 +21,11 @@ See the [Tone Studio feature comparison](docs/tone-studio-parity.md) for coverag
 
 | Amp | USB editing |
 | --- | --- |
-| Katana-100 MkII, firmware v2.00 | Tested on hardware |
-| Other Katana MkII models and firmware versions | Unverified |
+| Katana-100 MkII, firmware v2.00 | Tested on hardware with eight memories |
+| Katana-50 MkII | Four-memory layout, recall, and backup tested with simulated MIDI |
+| Katana-50 MkII EX | Eight-memory layout tested with simulated MIDI |
+| Katana-100/212 MkII, Head MkII, Artist MkII, Artist MkII Head | Recognized, pending hardware testing |
+| MkII firmware other than v2.00 | Pending hardware testing. Muramasa exposes the v2.00 controls |
 | Original Katana, Katana Gen 3, and other Katana families | Unsupported |
 
 | Browser | USB editing | Demo and library |

@@ -1,7 +1,8 @@
 <script lang="ts">
   import { backupSettingSections, backupSettingTitles, decodeAmpBackup, encodeAmpBackup } from './lib/amp-backup.ts'
   import type { AmpBackupImage, BackupRestore } from './lib/amp-backup.ts'
-  import { channels } from './lib/katana.ts'
+  import { channels, hasSlot } from './lib/katana-model.ts'
+  import type { KatanaModel } from './lib/katana-model.ts'
   import { libraryId, loadLiveSets, saveLiveSets } from './lib/live-sets.ts'
   import type { LiveSet } from './lib/live-sets.ts'
   import { decodeMemoryBackup, patchImageName, renamePatchImage } from './lib/patch-image.ts'
@@ -9,7 +10,7 @@
   import { exportTsl, importToneStudioBackup, importTsl } from './lib/tsl.ts'
 
   interface Props {
-    connected: boolean
+    model?: KatanaModel
     busy: boolean
     names: string[]
     oncapture: (slot?: number) => Promise<PatchImage>
@@ -20,7 +21,9 @@
     onrestore: (backup: BackupRestore, names: string[], progress: (message: string) => void) => Promise<void>
   }
 
-  let { connected, busy, names, oncapture, onwrite, onpreview, onbackup, onampbackup, onrestore }: Props = $props()
+  let { model, busy, names, oncapture, onwrite, onpreview, onbackup, onampbackup, onrestore }: Props = $props()
+  const connected = $derived(!!model)
+  const memorySlots = $derived(model?.memorySlots ?? [])
   let sets = $state(loadLiveSets())
   let setId = $state('')
   let setName = $state('')
@@ -70,13 +73,14 @@
   async function capture() {
     if (!selected || !connected || busy) return
     const target = selected.id
+    const count = memorySlots.length
     status = 'Reading the patch from the amp…'
     try {
       const images = origin === -1 ? await onbackup((slot) => {
-        status = `Read ${slot} of 8 amp memories…`
+        status = `Read ${slot} of ${count} amp memories…`
       }) : [await oncapture(origin || undefined)]
       const patches = images.map((image) => ({ id: libraryId(), image }))
-      const message = images.length === 1 ? `Captured ${patchImageName(images[0]) || 'the patch'}.` : 'Captured all eight amp memories.'
+      const message = images.length === 1 ? `Captured ${patchImageName(images[0]) || 'the patch'}.` : `Captured all ${count} amp memories.`
       persist(sets.map((set) => set.id === target
         ? { ...set, patches: [...set.patches, ...patches] } : set), message)
     } catch (error) {
@@ -230,15 +234,16 @@
   }
 
   async function backUp() {
-    if (!connected || busy) return
+    if (!model || busy) return
+    const count = model.memorySlots.length
     backupStatus = 'Reading amp-wide settings…'
     try {
-      const { patches, system } = await onampbackup((count) => {
-        backupStatus = `Read ${count} of 9 amp slots…`
+      const backupImage = await onampbackup((read) => {
+        backupStatus = `Read ${read} of ${count + 1} amp slots…`
       })
       const date = new Intl.DateTimeFormat('sv-SE').format(new Date())
-      download(encodeAmpBackup(patches, system), `muramasa-backup-${date}.alb`)
-      backupStatus = 'Downloaded an amp backup with Panel, all eight memories, and amp-wide settings.'
+      download(encodeAmpBackup(backupImage.patches, backupImage.system, backupImage.model), `muramasa-backup-${date}.alb`)
+      backupStatus = `Downloaded an amp backup with Panel, all ${count} memories, and amp-wide settings.`
     } catch (error) {
       backupStatus = error instanceof Error ? error.message : 'Could not back up the amp.'
     }
@@ -262,7 +267,12 @@
   }
 
   function confirmRestore(source: RestoreSource | undefined) {
-    if (!source || !connected || busy) return
+    const amp = model
+    if (!source || !amp || busy) return
+    if (source.patches.some(({ slot }) => !hasSlot(amp, slot))) {
+      backupStatus = `This backup contains channels unavailable on ${amp.name}. Import it as a Live Set to transfer individual tones.`
+      return
+    }
     restoreSource = source
     restoreNames = channels.map((channel, slot) => names[slot] || channel)
     restoreDialog.showModal()
@@ -326,14 +336,14 @@
             if (action === 'remove') confirmRemove(selected.name)
             else if (action === 'restore') confirmRestore({
               name: selected.name,
-              patches: selected.patches.map(({ image }, index) => ({ slot: index + 1, image })),
+              patches: selected.patches.map(({ image }, index) => ({ slot: memorySlots[index], image })),
             })
             else if (action) moveSet(Number(action))
           }}>
             <option value="">Choose an action</option>
             {#if sets[0]?.id !== selected.id}<option value="-1">Move set up</option>{/if}
             {#if sets.at(-1)?.id !== selected.id}<option value="1">Move set down</option>{/if}
-            {#if connected && selected.patches.length === 8}<option value="restore">Review all eight for restore</option>{/if}
+            {#if connected && selected.patches.length === memorySlots.length}<option value="restore">Review all {memorySlots.length} for restore</option>{/if}
             <option value="remove">Remove set</option>
           </select>
         </label>
@@ -343,9 +353,9 @@
           <span>Capture source</span>
           <select bind:value={origin} disabled={!connected || busy}>
             <option value={0}>Current patch</option>
-            <option value={-1}>All eight stored channels</option>
-            {#each channels.slice(1) as channel, index (channel)}
-              <option value={index + 1}>{names[index + 1] ? `${channel} · ${names[index + 1]}` : channel}</option>
+            <option value={-1}>All {memorySlots.length} stored channels</option>
+            {#each memorySlots as slot (slot)}
+              <option value={slot}>{names[slot] ? `${channels[slot]} · ${names[slot]}` : channels[slot]}</option>
             {/each}
           </select>
         </label>
@@ -504,8 +514,8 @@
       <span>Destination for {writeImage ? patchImageName(writeImage) || 'this patch' : 'this patch'}</span>
       <select name="destination" bind:value={destination} required>
         <option value={0} disabled>Choose an amp channel</option>
-        {#each channels.slice(1) as channel, index (channel)}
-          <option value={index + 1}>{channel} · {names[index + 1] || 'Memory'}</option>
+        {#each memorySlots as slot (slot)}
+          <option value={slot}>{channels[slot]} · {names[slot] || 'Memory'}</option>
         {/each}
       </select>
     </label>

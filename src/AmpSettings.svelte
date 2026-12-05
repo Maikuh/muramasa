@@ -1,9 +1,11 @@
 <script lang="ts">
   import ParameterControls from './ParameterControls.svelte'
-  import { eqPresetBases, micPresetBases, parameterValue, systemOffsets, systemRegions } from './lib/mkii.ts'
+  import type { KatanaModel } from './lib/katana-model.ts'
+  import { eqPresetBases, micPresetBases, parameterValue, systemFields, systemOffsets } from './lib/mkii.ts'
   import type { Parameter, SystemSection, SystemSettings } from './lib/mkii.ts'
 
   interface Props {
+    model: KatanaModel
     settings: SystemSettings
     draft: Partial<Record<SystemSection, Record<number, number>>>
     busy: boolean
@@ -11,7 +13,7 @@
     onapply: (section: SystemSection) => void
   }
 
-  let { settings, draft, busy, onstage, onapply }: Props = $props()
+  let { model, settings, draft, busy, onstage, onapply }: Props = $props()
   const sections = [
     { id: 'globalEq', title: 'Global EQ' },
     { id: 'lineOut', title: 'Line Out' },
@@ -29,7 +31,7 @@
   }
 
   function visibleFields(section: SystemSection) {
-    const fields = systemRegions[section].fields
+    const fields = systemFields(section, model)
     if (section === 'globalEq') {
       const preset = eqPresetBases[stagedByte(section, systemOffsets.eqPreset)]
       const graphic = stagedByte(section, preset) === 1
@@ -52,7 +54,7 @@
 
 <div class="settings-sections">
   {#each sections as { id, title } (id)}
-    {@const pending = systemRegions[id].fields.some((field) => valueFor(id, field) !== parameterValue(settings[id], field))}
+    {@const pending = systemFields(id, model).some((field) => valueFor(id, field) !== parameterValue(settings[id], field))}
     <section class="inspector" aria-labelledby={id}>
       <div class="inspector-head">
         <h2 id={id}>{title}</h2>

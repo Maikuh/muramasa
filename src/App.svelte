@@ -11,7 +11,8 @@
   import LiveSets from './LiveSets.svelte'
   import PowerButton from './PowerButton.svelte'
   import TempoPanel from './TempoPanel.svelte'
-  import { channels, KatanaSession, usbUnavailableReason } from './lib/katana.ts'
+  import { KatanaSession, usbUnavailableReason } from './lib/katana.ts'
+  import { channels } from './lib/katana-model.ts'
   import type { Snapshot } from './lib/katana.ts'
   import { libraryId } from './lib/live-sets.ts'
   import { bypassOffset, effectColorBlocks, expressionAssignmentLimits, liveBlocks, modelOffset, parameters,
@@ -470,10 +471,10 @@
 
   <div class="layout">
     <aside class="sidebar" aria-label="Preset sources">
-      <div class="sidebar-model"><strong>Katana MkII</strong></div>
+      <div class="sidebar-model"><strong>{session?.model.name ?? 'Katana MkII'}</strong></div>
       {#if session}
         <AmpChannels active={showLive && page === 'editor' && !usbNeedsRead ? snapshot?.slot : undefined}
-          names={channelNames} busy={usbBusy} onrecall={recall} />
+          model={session.model} names={channelNames} busy={usbBusy} onrecall={recall} />
       {/if}
       <div class="sidebar-group presets">
         <h2>Demo presets</h2>
@@ -520,8 +521,8 @@
           </div>
           <button class="button" onclick={readSettings} disabled={usbBusy || !session}>Read settings</button>
         </div>
-        {#if settings}
-          <AmpSettings {settings} draft={settingsDraft} busy={usbBusy} onstage={stageSettings} onapply={applySettings} />
+        {#if settings && session}
+          <AmpSettings model={session.model} {settings} draft={settingsDraft} busy={usbBusy} onstage={stageSettings} onapply={applySettings} />
         {/if}
       {:else if page === 'library'}
         <div class="page-heading">
@@ -534,7 +535,7 @@
             <input type="search" bind:value={search} placeholder="Find a preset" />
           </label>
         </div>
-        <LiveSets connected={!!session} busy={usbBusy} names={channelNames}
+        <LiveSets model={session?.model} busy={usbBusy} names={channelNames}
           oncapture={(slot) => runMemoryOperation((device) => device.capturePatch(slot))}
           onwrite={async (slot, image, name) => { await runMemoryOperation((device) => device.writeMemory(slot, image, name), true) }}
           onpreview={previewPatch}
@@ -564,8 +565,8 @@
           <button class="button patch-refresh" onclick={readPatch} disabled={usbBusy || !session}
             title="Reload the amp’s current patch and clear staged edits">Refresh patch</button>
         </div>
-        {#if snapshot}
-          <LiveEditor {snapshot} {pendingModel} busy={usbBusy || usbNeedsRead} draft={liveDraft}
+        {#if snapshot && session}
+          <LiveEditor model={session.model} {snapshot} {pendingModel} busy={usbBusy || usbNeedsRead} draft={liveDraft}
             bind:tempo onstage={stage} onmodel={changeModel} onapply={applyLive} ontoggle={toggleLive} oncolor={changeColor} />
         {/if}
       {:else}

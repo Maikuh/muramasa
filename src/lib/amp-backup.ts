@@ -1,4 +1,6 @@
-import { parameterBytes, parameterValue, systemRegions } from './mkii.ts'
+import { channels, katanaBackupModel } from './katana-model.ts'
+import type { KatanaModel } from './katana-model.ts'
+import { parameterBytes, parameterValue, systemFields, systemRegions } from './mkii.ts'
 import type { SystemSection } from './mkii.ts'
 import type { PatchImage } from './patch-image.ts'
 import { encodeToneStudioPatch, readToneStudioBackup } from './tsl.ts'
@@ -27,23 +29,23 @@ export const backupSettingTitles = {
 export const backupSettingSections = Object.keys(backupSettingTitles) as SystemSection[]
 
 export type BackupSystemImage = Record<typeof backupSystemLayout[number]['key'], number[]>
-export type AmpBackupImage = { patches: PatchImage[]; system: BackupSystemImage }
+export type AmpBackupImage = { patches: (PatchImage | null)[]; system: BackupSystemImage; model: KatanaModel }
 export type StoredTone = { slot: number; image: PatchImage }
 export type BackupSettings = Partial<Record<SystemSection, Record<number, number>>>
 export type BackupRestore = { patches: StoredTone[]; settings?: BackupSettings }
 
-export function encodeAmpBackup(tones: PatchImage[], image: BackupSystemImage) {
+export function encodeAmpBackup(tones: (PatchImage | null)[], image: BackupSystemImage, model?: KatanaModel) {
   const system = Object.fromEntries(backupSystemLayout.map(({ key }) => [
     `System%${key}`,
     image[key].map((byte) => byte.toString(16).padStart(2, '0').toUpperCase()),
   ]))
-  const userPatch = tones.map((tone) => encodeToneStudioPatch(tone).paramSet)
-  return JSON.stringify({ system, userPatch, formatRev: '0003', device: 'KATANA MkII', model: 'KATANA Mk II' })
+  const userPatch = tones.map((tone) => tone && encodeToneStudioPatch(tone).paramSet)
+  return JSON.stringify({ system, userPatch, formatRev: '0003', device: 'KATANA MkII', model: model?.backupName ?? 'KATANA Mk II' })
 }
 
 export function decodeAmpBackup(text: string): BackupRestore {
-  const { patches, system, formatRev } = readToneStudioBackup(text)
-  if (patches.some(({ slot }) => slot > 8)) throw new Error('The backup contains an unknown MkII amp slot.')
+  const { patches, system, formatRev, model } = readToneStudioBackup(text)
+  if (patches.some(({ slot }) => slot >= channels.length)) throw new Error('The backup contains an unknown MkII amp slot.')
   const image = new Map<number, number>()
   for (const { key, base, size } of backupSystemLayout) {
     if (key === 'Info') continue
@@ -66,9 +68,9 @@ export function decodeAmpBackup(text: string): BackupRestore {
 
   const settings: BackupSettings = {}
   for (const section of backupSettingSections) {
-    const { base, fields } = systemRegions[section]
+    const { base } = systemRegions[section]
     const values: Record<number, number> = {}
-    for (const field of fields) {
+    for (const field of systemFields(section, katanaBackupModel(model))) {
       const bytes = Array.from({ length: field.width ?? 1 }, (_, index) => image.get(base + field.offset + index))
       if (bytes.some((byte) => byte === undefined)) continue
       const value = parameterValue(Uint8Array.from(bytes as number[]), { ...field, offset: 0 })

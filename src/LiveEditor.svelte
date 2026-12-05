@@ -6,10 +6,11 @@
   import TempoPanel from './TempoPanel.svelte'
   import { expressionInputs, panelKnobTargets } from './lib/assignments.ts'
   import type { Snapshot } from './lib/katana.ts'
+  import type { KatanaModel } from './lib/katana-model.ts'
   import {
     bypassOffset, cabinetOffsets, canMoveChainBlock, contourBases, delayTimeOffset, effectColorLayout, effectColors,
     eq2PositionOffset, expressionLimitFields, footswitchOffset,
-    hasEffectColors, modelOffset, moveChainBlock, panelKnobOffset, parameterValue, parameters, signalChain,
+    hasEffectColors, modelOffset, moveChainBlock, panelKnobOffset, parameterValue, parameters, signalChain, supportsPatchField,
     visibleModulationFields,
   } from './lib/mkii.ts'
   import type { BypassBlock, ChainNode, LiveBlock, Parameter } from './lib/mkii.ts'
@@ -18,6 +19,7 @@
   import type { TempoSettings } from './lib/tempo.ts'
 
   interface Props {
+    model: KatanaModel
     snapshot: Snapshot
     busy: boolean
     pendingModel?: { block: LiveBlock; value: number }
@@ -37,15 +39,17 @@
     loop: { label: 'Effects loop', short: 'Loop', symbol: '↻' },
   }
 
-  let { snapshot, busy, pendingModel, draft, tempo = $bindable(), onstage, onmodel, onapply, ontoggle, oncolor }: Props = $props()
+  let { model, snapshot, busy, pendingModel, draft, tempo = $bindable(), onstage, onmodel, onapply, ontoggle, oncolor }: Props = $props()
   let selected = $state<ChainNode | 'routing' | 'cabinet' | 'solo' | 'assignments'>('amp')
   let assignmentEffect = $state(0)
   let assignmentInput = $state(0)
   let dragged = $state<BlockId>()
   const routing = $derived(Array.from(snapshot.patch.routing, (value, index) => draft.routing?.[index] ?? value))
   const eq2Position = $derived(draft.eq2?.[eq2PositionOffset] ?? snapshot.patch.eq2[eq2PositionOffset])
-  const chain = $derived(signalChain(routing, eq2Position))
-  const fields = $derived(parameters(selected, snapshot.patch[selected]))
+  const chain = $derived(signalChain(routing, eq2Position).filter((node) => node !== 'loop' || model.effectsLoop))
+  const fields = $derived(parameters(selected, snapshot.patch[selected])
+    .filter(({ offset }) => supportsPatchField(model, selected, offset)))
+  const availableInputs = $derived(model.gaFc ? expressionInputs : expressionInputs.slice(0, 1))
   const inspectedBlock = $derived(
     selected === 'routing' || selected === 'amp' || selected === 'cabinet' || selected === 'assignments'
       ? undefined : selected,
@@ -83,7 +87,7 @@
   const delay = $derived(selected === 'delay1' || selected === 'delay2' ? selected : undefined)
   const assignmentControls = $derived.by(() => {
     if (selected !== 'assignments') return []
-    const input = expressionInputs[assignmentInput - 1]
+    const input = availableInputs[assignmentInput - 1]
     const offset = (input?.parameter ?? panelKnobOffset) + assignmentEffect
     const assignment = fields.filter((field) => field.offset === offset)
     const bytes = snapshot.patch.assignments
@@ -220,7 +224,7 @@
           <span>Control to configure</span>
           <select bind:value={assignmentInput} disabled={busy}>
             <option value={0}>Panel knob</option>
-            {#each expressionInputs as input, index (input.label)}
+            {#each availableInputs as input, index (input.label)}
               <option value={index + 1}>{input.label}</option>
             {/each}
           </select>

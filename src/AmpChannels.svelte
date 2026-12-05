@@ -1,19 +1,21 @@
 <script lang="ts">
-  import { channels } from './lib/katana.ts'
+  import { channels } from './lib/katana-model.ts'
+  import type { KatanaModel } from './lib/katana-model.ts'
 
   interface Props {
+    model: KatanaModel
     active?: number
     names: string[]
     busy: boolean
     onrecall: (slot: number, midiChannel?: number) => void
   }
 
-  let { active, names, busy, onrecall }: Props = $props()
+  let { model, active, names, busy, onrecall }: Props = $props()
   let midiChannel = $state(0)
-  const banks = [
-    { label: 'A', slots: [1, 2, 3, 4] },
-    { label: 'B', slots: [5, 6, 7, 8] },
-  ]
+  const banks = $derived([
+    { label: 'A', slots: model.memorySlots.filter((slot) => slot < 5) },
+    { label: 'B', slots: model.memorySlots.filter((slot) => slot >= 5) },
+  ])
 </script>
 
 <section class="sidebar-group amp-channels" aria-labelledby="channel-title">
@@ -37,15 +39,17 @@
       </div>
     {/each}
   </div>
-  <details class="recall-settings">
-    <summary>Recall settings</summary>
-    <label>Send MIDI on
-      <select bind:value={midiChannel} disabled={busy}>
-        <option value={0}>Amp’s receive channel</option>
-        {#each Array.from({ length: 16 }, (_, index) => index + 1) as channel (channel)}
-          <option value={channel}>{channel}</option>
-        {/each}
-      </select>
-    </label>
-  </details>
+  {#if !model.directRecall}
+    <details class="recall-settings">
+      <summary>Recall settings</summary>
+      <label>Send MIDI on
+        <select bind:value={midiChannel} disabled={busy}>
+          <option value={0}>Amp’s receive channel</option>
+          {#each Array.from({ length: 16 }, (_, index) => index + 1) as channel (channel)}
+            <option value={channel}>{channel}</option>
+          {/each}
+        </select>
+      </label>
+    </details>
+  {/if}
 </section>

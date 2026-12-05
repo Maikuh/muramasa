@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict'
 import { afterEach, test } from 'bun:test'
 import { backupSystemLayout, decodeAmpBackup, encodeAmpBackup } from '../src/lib/amp-backup.ts'
-import { KatanaSession, channels, usbUnavailableReason } from '../src/lib/katana.ts'
+import { KatanaSession, usbUnavailableReason } from '../src/lib/katana.ts'
+import { channels } from '../src/lib/katana-model.ts'
 import { pack7, parseData, requestData, setData, unpack7 } from '../src/lib/sysex.ts'
 import type { Address } from '../src/lib/sysex.ts'
 import { delayFor, tapTempo } from '../src/lib/tempo.ts'
@@ -51,7 +52,7 @@ afterEach(() => {
   else Reflect.deleteProperty(globalThis, 'window')
 })
 
-function mockAmp() {
+function mockAmp(modelCode = 0x06) {
   class Port extends EventTarget {
     name = 'KATANA'
     state = 'connected'
@@ -137,13 +138,16 @@ function mockAmp() {
       return
     }
     if (bytes[1] === 0x7e) {
-      reply([0xf0, 0x7e, 0, 6, 2, 0x41, 0x33, 3, 0, 0, 1, 1, 0, 0, 0xf7])
+      reply([0xf0, 0x7e, 0, 6, 2, 0x41, 0x33, 3, 0, 0, modelCode, 0, 0, 0, 0xf7])
       return
     }
     const [high, middle, low, offset] = bytes.slice(8, 12)
     const address: Address = [high, middle, low, offset]
     const payload = bytes.slice(12, -2)
     const linear = low * 128 + offset
+    if (modelCode === 0x05 && high === 0x10) {
+      assert.ok([0, 1, 2, 5, 6].includes(middle), `The Katana-50 MkII has no slot ${middle}`)
+    }
     if (bytes[7] === 0x11) {
       if (dropReads.delete(address.join(','))) return
       const size = unpack7(Uint8Array.from(payload))
@@ -157,6 +161,9 @@ function mockAmp() {
       else if (high === 0x60) data = Array.from(liveMemory.slice(linear, linear + size))
       assert.ok(data, `Unexpected read at ${address}`)
       reply(setData(0, address, data))
+    } else if (high === 0x7f && middle === 0 && low === 1 && offset === 0) {
+      if (modelCode === 0x05) assert.ok([0, 1, 2, 5, 6].includes(payload[1]))
+      if (!amp.rejectRecall) amp.channel = payload[1]
     } else if (high === 0x10 && !amp.holdWrites) {
       stored[middle].set(payload, linear)
     } else if (high === 0x60 && !amp.holdWrites) {
@@ -704,7 +711,7 @@ test('captures full current and stored patch data without recalls or writes', as
     assert.equal(amp.channel, 5)
     assert.equal(writes().length, 0)
     assert.ok(amp.sent.every((message) => (message[0] & 0xf0) !== 0xc0))
-    await assert.rejects(device.capturePatch(0), /eight stored/)
+    await assert.rejects(device.capturePatch(0), /stored channel/)
   } finally {
     device.close()
   }
@@ -909,6 +916,7 @@ test('All Data Backup captures Panel, memories, and system blocks and restores r
     const counts: number[] = []
     const { patches, system } = await device.captureAmpBackup((count) => counts.push(count))
     assert.deepEqual(counts, [1, 2, 3, 4, 5, 6, 7, 8, 9])
+    assert.ok(patches[0] && patches[8])
     assert.equal(patchImageName(patches[0]), 'Stored patch 0')
     assert.deepEqual(system.Info, [0, 5])
     for (const { key, size } of backupSystemLayout) assert.equal(system[key].length, size)
@@ -1062,6 +1070,77 @@ test('USB rejects stale channels, changed algorithms, and writes without readbac
   } finally {
     session.close()
   }
+})
+
+test('Katana-50 MkII uses the four fixed memory IDs across recall, write, and backup', async () => {
+  const { amp } = mockAmp(0x05)
+  const session = await KatanaSession.connect(() => {})
+  try {
+    assert.equal(session.model.name, 'Katana-50 MkII')
+    const names = await session.channelNames()
+    assert.deepEqual(names, ['Panel', 'Stored patch 1', 'Stored patch 2', '', '',
+      'Stored patch 5', 'Stored patch 6', '', ''])
+
+    const active = await session.recall(6)
+    assert.equal(active.channel, channels[6])
+    assert.ok(amp.sent.some((message) => message[7] === 0x12
+      && message.slice(8, 14).join(',') === '127,0,1,0,0,6'))
+    assert.ok(!amp.sent.some((message) => (message[0] & 0xf0) === 0xc0))
+    await assert.rejects(session.recall(3), /Unknown Katana slot/)
+    await assert.rejects(session.apply('routing', { 1: 1 }, active), /does not support/)
+    await assert.rejects(session.apply('assignments', { 1: 1 }, active), /does not support/)
+    await assert.rejects(session.setBlockEnabled('loop', true, active), /does not have an effects loop/)
+    const settings = await session.settings()
+    await assert.rejects(session.applySettings('midi', { 15: 17 }, settings.midi), /does not support/)
+
+    const tones = await session.captureMemories(() => {})
+    assert.deepEqual(tones.map(patchImageName), [names[1], names[2], names[5], names[6]])
+    const counts: number[] = []
+    const backup = await session.captureAmpBackup((count) => counts.push(count))
+    assert.deepEqual(counts, [1, 2, 3, 4, 5])
+    backup.system.Midi[8] = 0x7f // Placeholder for an unsupported GA-FC control.
+    backup.patches[5] = renamePatchImage(tones[2], 'New B1 name')
+    const encoded = encodeAmpBackup(backup.patches, backup.system, backup.model)
+    const file = JSON.parse(encoded)
+    assert.equal(file.model, 'KATANA-50 Mk II')
+    assert.equal(file.userPatch.length, 9)
+    for (const slot of [3, 4, 7, 8]) assert.equal(file.userPatch[slot], null)
+    const restore = decodeAmpBackup(encoded)
+    assert.deepEqual(restore.patches.map(({ slot }) => slot), [0, 1, 2, 5, 6])
+    assert.equal(restore.settings?.midi?.[8], undefined)
+
+    const sent = amp.sent.length
+    await assert.rejects(session.restoreAmpBackup({
+      patches: [...restore.patches, { slot: 3, image: tones[2] }],
+    }, names, () => assert.fail('Invalid destination was written')), /invalid or repeated/)
+    assert.equal(amp.sent.length, sent)
+    const restored: number[] = []
+    await session.restoreAmpBackup(restore, names, (slot) => restored.push(slot))
+    assert.deepEqual(restored, [0, 1, 2, 5, 6])
+    assert.equal(patchImageName(await session.capturePatch(5)), 'New B1 name')
+    assert.equal(amp.channel, 6)
+  } finally {
+    session.close()
+  }
+})
+
+test('Katana-50 MkII EX keeps eight memories and GA-FC support', async () => {
+  mockAmp(0x0a)
+  const session = await KatanaSession.connect(() => {})
+  try {
+    assert.equal(session.model.name, 'Katana-50 MkII EX')
+    assert.equal(session.model.gaFc, true)
+    assert.equal(session.model.effectsLoop, false)
+    assert.equal((await session.channelNames())[8], 'Stored patch 8')
+  } finally {
+    session.close()
+  }
+})
+
+test('USB session rejects an unrecognized model before enabling editor mode', async () => {
+  const { amp } = mockAmp(1)
+  await assert.rejects(KatanaSession.connect(() => {}), /Katana model is unsupported/)
+  assert.equal(amp.sent.length, 1)
 })
 
 test('USB session stops on a different protocol and handles unplug', async () => {

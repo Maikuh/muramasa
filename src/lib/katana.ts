@@ -1,9 +1,11 @@
 import { identityRequest, katanaIdentity, parseData, requestData, setData, unpack7 } from './sysex.ts'
 import type { Address } from './sysex.ts'
+import { channels, hasSlot, katanaModel } from './katana-model.ts'
+import type { KatanaModel } from './katana-model.ts'
 import {
   algorithmParameters, bypassOffset, expressionRangeAssignment, liveBlocks, midiProgramOffset, modelOffset,
   parameterBytes, parameters, parameterValue,
-  patchAddress, regions, systemAddress, systemRegions,
+  patchAddress, regions, supportsPatchField, systemAddress, systemFields, systemRegions,
 } from './mkii.ts'
 import type { BypassBlock, LiveBlock, Parameter, Patch, Region, SystemSection, SystemSettings } from './mkii.ts'
 import { backupSettingSections, backupSettingTitles, backupSystemLayout } from './amp-backup.ts'
@@ -14,6 +16,7 @@ import type { PatchImage } from './patch-image.ts'
 const editorMode = [0x7f, 0, 0, 1] as const
 const protocolVersion = [0x7f, 0, 0, 0] as const
 const channelAddress = [0, 1, 0, 0] as const
+const selectAddress = [0x7f, 0, 1, 0] as const
 const nameAddress = [0x60, 0, 0, 0] as const
 const patchStatusStart = 848
 const patchStatusEnd = 866
@@ -33,9 +36,6 @@ class KatanaReplyTimeout extends Error {
     super('The Katana did not reply. Check USB and close other amp editors.')
   }
 }
-
-export const channels = ['Panel', 'Bank A · CH 1', 'Bank A · CH 2', 'Bank A · CH 3', 'Bank A · CH 4',
-  'Bank B · CH 1', 'Bank B · CH 2', 'Bank B · CH 3', 'Bank B · CH 4']
 
 export interface Snapshot {
   slot: number
@@ -70,6 +70,7 @@ export class KatanaSession {
   private readonly disconnected: () => void
   private readonly patchChanged?: PatchChanged
   private device?: number
+  private connectedModel?: KatanaModel
   private editorEnabled = false
   private closed = false
   private queue = Promise.resolve()
@@ -77,6 +78,10 @@ export class KatanaSession {
   private pending?: {
     receive: (message: Uint8Array) => boolean
     reject: (error: Error) => void
+  }
+
+  get model() {
+    return this.connectedModel!
   }
 
   private constructor(
@@ -123,12 +128,16 @@ export class KatanaSession {
     try {
       await input.open()
       await output.open()
-      session.device = await session.exchange(identityRequest, katanaIdentity)
+      const { device, modelCode } = await session.exchange(identityRequest, katanaIdentity)
+      const model = katanaModel(modelCode)
+      if (!model) throw new Error('This Katana model is unsupported. USB editing requires a Katana MkII.')
+      session.device = device
+      session.connectedModel = model
       session.output.send(setData(session.device, editorMode, [1]))
       session.editorEnabled = true
       const [version] = await session.read(protocolVersion, 1)
       if (version !== 0x08) {
-        throw new Error('This editor supports the Katana MkII v2.00 USB protocol (08).')
+        throw new Error(`${model.name} needs a system program with USB editor protocol (08).`)
       }
       return session
     } catch (error) {
@@ -201,7 +210,7 @@ export class KatanaSession {
 
   private async readChannel(timeoutMs?: number) {
     const slot = unpack7(await this.read(channelAddress, 2, timeoutMs))
-    if (slot >= channels.length) throw new Error('The amp reported an unknown channel.')
+    if (!hasSlot(this.model, slot)) throw new Error('The amp reported an unknown channel.')
     return slot
   }
 
@@ -211,7 +220,11 @@ export class KatanaSession {
 
   private async readBlock(block: LiveBlock) {
     const region: Region = regions[block]
-    if (region.spans) return this.readRegion(region, patchAddress)
+    if (block === 'loop' && !this.model.effectsLoop) return new Uint8Array(region.length)
+    if (region.spans) {
+      const spans = region.spans.filter(([offset]) => supportsPatchField(this.model, block, offset))
+      return this.readRegion({ ...region, spans }, patchAddress)
+    }
     const { base, length } = region
     const header = await this.read(patchAddress(base), length)
     const details = algorithmParameters(block, header)
@@ -276,10 +289,11 @@ export class KatanaSession {
 
   private async writeSettings(section: SystemSection, draft: Record<number, number>, expected: Uint8Array) {
     const region = systemRegions[section]
-    const edits = parameterEdits(region.fields, draft, expected)
+    const fields = systemFields(section, this.model)
+    const edits = parameterEdits(fields, draft, expected)
     // Read all requested fields before changing any, including the current selection and bypass state.
     const current = await this.readRegion(region, systemAddress)
-    if (region.fields.some((field) => parameterValue(current, field) !== parameterValue(expected, field))) {
+    if (fields.some((field) => parameterValue(current, field) !== parameterValue(expected, field))) {
       throw new Error('The amp settings changed. Read settings again.')
     }
     for (const { field, value, bytes } of edits) {
@@ -297,15 +311,16 @@ export class KatanaSession {
   }
 
   private async readChannelNames() {
-    const names = ['Panel']
-    for (let slot = 1; slot < channels.length; slot++) {
-      names.push(patchName(await this.read([0x10, slot, 0, 0], 16)) || channels[slot])
+    const names = Array<string>(channels.length).fill('')
+    names[0] = channels[0]
+    for (const slot of this.model.memorySlots) {
+      names[slot] = patchName(await this.read([0x10, slot, 0, 0], 16)) || channels[slot]
     }
     return names
   }
 
   captureMemories(onRead: (slot: number) => void) {
-    return this.enqueue(() => this.readStoredTones(1, onRead))
+    return this.enqueue(() => this.readStoredTones(this.model.memorySlots, onRead))
   }
 
   captureAmpBackup(onRead: (count: number) => void) {
@@ -314,13 +329,17 @@ export class KatanaSession {
       for (const { key, base, size } of backupSystemLayout) {
         system[key] = Array.from(await this.read(systemAddress(base), size))
       }
-      return { patches: await this.readStoredTones(0, onRead), system }
+      const slots = [0, ...this.model.memorySlots]
+      const tones = await this.readStoredTones(slots, onRead)
+      const patches = Array<PatchImage | null>(channels.length).fill(null)
+      slots.forEach((slot, index) => { patches[slot] = tones[index] })
+      return { patches, system, model: this.model }
     })
   }
 
-  private async readStoredTones(firstSlot: number, onRead: (count: number) => void) {
+  private async readStoredTones(slots: readonly number[], onRead: (count: number) => void) {
     const patches: PatchImage[] = []
-    for (let slot = firstSlot; slot < channels.length; slot++) {
+    for (const slot of slots) {
       patches.push(await this.readPatchImage(slot))
       onRead(patches.length)
     }
@@ -328,11 +347,12 @@ export class KatanaSession {
   }
 
   async restoreMemories(memories: PatchImage[], expectedNames: string[], onWrite: (slot: number) => void) {
-    if (memories.length !== channels.length - 1) {
-      throw new Error('The backup must contain all eight MkII amp memories.')
+    const slots = this.model.memorySlots
+    if (memories.length !== slots.length) {
+      throw new Error(`The backup must contain all ${slots.length} memories for this Katana.`)
     }
     return this.restoreAmpBackup({
-      patches: Array.from(memories, (image, index) => ({ slot: index + 1, image })),
+      patches: Array.from(memories, (image, index) => ({ slot: slots[index], image })),
     }, expectedNames, onWrite)
   }
 
@@ -345,8 +365,7 @@ export class KatanaSession {
     return this.enqueue(async () => {
       const { settings } = backup
       const patches = Array.from(backup.patches)
-      if (!patches.every((patch) => patch && Number.isInteger(patch.slot) && patch.slot >= 0
-        && patch.slot < channels.length && isPatchImage(patch.image))
+      if (!patches.every((patch) => patch && hasSlot(this.model, patch.slot) && isPatchImage(patch.image))
         || new Set(patches.map(({ slot }) => slot)).size !== patches.length) {
         throw new Error('The backup contains invalid or repeated MkII destinations.')
       }
@@ -363,7 +382,10 @@ export class KatanaSession {
         const region = systemRegions[section]
         const current = await this.readRegion(region, systemAddress)
         parameterEdits(region.fields, values, current)
-        sections.push({ section, current, values })
+        const supported = Object.fromEntries(systemFields(section, this.model)
+          .filter(({ offset }) => Object.hasOwn(values, offset))
+          .map(({ offset }) => [offset, values[offset]]))
+        if (Object.keys(supported).length) sections.push({ section, current, values: supported })
       }
       for (const [index, { slot, image }] of patches.entries()) {
         try {
@@ -390,8 +412,8 @@ export class KatanaSession {
 
   capturePatch(slot?: number) {
     return this.enqueue(async () => {
-      if (slot !== undefined && (!Number.isInteger(slot) || slot < 1 || slot >= channels.length)) {
-        throw new Error('Select one of the eight stored amp channels.')
+      if (slot !== undefined && !this.model.memorySlots.includes(slot)) {
+        throw new Error('Select a stored channel on this Katana.')
       }
       if (slot !== undefined) return this.readPatchImage(slot)
       const active = await this.readChannel()
@@ -406,7 +428,7 @@ export class KatanaSession {
   }
 
   async writeMemory(slot: number, image: PatchImage, expectedName: string) {
-    if (slot === 0) throw new Error('Select one of the eight stored amp channels.')
+    if (!this.model.memorySlots.includes(slot)) throw new Error('Select a stored channel on this Katana.')
     return this.enqueue(() => this.writeStoredPatch(slot, image, expectedName))
   }
 
@@ -425,8 +447,8 @@ export class KatanaSession {
   }
 
   private async writeStoredPatch(slot: number, image: PatchImage, expectedName: string) {
-    if (!Number.isInteger(slot) || slot < 0 || slot >= channels.length || !isPatchImage(image)) {
-      throw new Error('Select a valid MkII patch and one of the eight stored amp channels.')
+    if (!hasSlot(this.model, slot) || !isPatchImage(image)) {
+      throw new Error('Select a valid MkII patch and a destination on this Katana.')
     }
     const current = await this.readPatchImage(slot)
     const name = slot === 0 ? channels[slot] : patchImageName(current) || channels[slot]
@@ -494,19 +516,24 @@ export class KatanaSession {
   }
 
   private async recallChannel(slot: number, midiChannel?: number) {
-    if (!Number.isInteger(slot) || slot < 0 || slot >= channels.length
+    if (!hasSlot(this.model, slot)
       || (midiChannel !== undefined && (!Number.isInteger(midiChannel) || midiChannel < 1 || midiChannel > 16))) {
       throw new RangeError('Unknown Katana slot or MIDI channel.')
     }
     if (await this.readChannel() === slot) return this.readSnapshot()
 
-    const midi = await this.readRegion(systemRegions.midi, systemAddress)
-    const programs = midi.subarray(midiProgramOffset, midiProgramOffset + channels.length)
-    const program = programs[slot]
-    if (programs.indexOf(program) !== programs.lastIndexOf(program)) {
-      throw new Error('Several amp memories share this MIDI program. Assign each memory a distinct program in Amp settings.')
+    if (this.model.directRecall) {
+      // Tone Studio selects the MkII's fixed slot directly over USB, including the gaps on the 50.
+      this.output.send(setData(this.device!, selectAddress, [0, slot]))
+    } else {
+      const midi = await this.readRegion(systemRegions.midi, systemAddress)
+      const programs = midi.subarray(midiProgramOffset, midiProgramOffset + channels.length)
+      const program = programs[slot]
+      if (programs.indexOf(program) !== programs.lastIndexOf(program)) {
+        throw new Error('Several amp memories share this MIDI program. Assign each memory a distinct program in Amp settings.')
+      }
+      this.output.send([0xc0 | (midiChannel === undefined ? midi[0] : midiChannel - 1), program])
     }
-    this.output.send([0xc0 | (midiChannel === undefined ? midi[0] : midiChannel - 1), program])
     const retryUntil = performance.now() + 1800
     let confirmed = false
     for (let attempt = 0; attempt < 8 && performance.now() < retryUntil; attempt++) {
@@ -531,6 +558,7 @@ export class KatanaSession {
   }
 
   private async writeBlockEnabled(block: BypassBlock, enabled: boolean, expected: Snapshot): Promise<Snapshot> {
+    if (!supportsPatchField(this.model, block, bypassOffset)) throw new Error('This Katana does not have an effects loop.')
     const { base, fields: [field] } = regions[block]
     const address = patchAddress(base + bypassOffset)
     const value = Number(enabled)
@@ -554,7 +582,7 @@ export class KatanaSession {
   private async writePatch(block: LiveBlock, draft: Record<number, number>, expected: Snapshot) {
     const base = regions[block].base
     const previous = expected.patch[block]
-    const fields = parameters(block, previous)
+    const fields = parameters(block, previous).filter(({ offset }) => supportsPatchField(this.model, block, offset))
     const edits = parameterEdits(fields, draft, previous)
 
     const typeOffset = modelOffset(block)

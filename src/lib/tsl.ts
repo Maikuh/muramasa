@@ -40,7 +40,7 @@ export function readToneStudioBackup(text: string) {
   const patches = source.userPatch.flatMap((patch, slot) => patch === null ? [] : [
     { slot, ...readMkIIPatch({ paramSet: patch }, slot, formatRev, true) },
   ])
-  return { system, formatRev, patches }
+  return { system, formatRev, patches, model: typeof source.model === 'string' ? source.model : '' }
 }
 
 export function importToneStudioBackup(text: string, fallbackName: string, id = libraryId): LiveSet {

@@ -2,6 +2,8 @@
 
 This comparison covers the Katana-100 MkII. Muramasa’s hardware-tested target is firmware v2.00. The Tone Studio column follows the [BOSS Tone Studio for Katana MkII manual](https://static.roland.com/assets/media/pdf/BTS_KTN-Mk2_eng07_W.pdf). Availability can vary by amp model and firmware.
 
+The [compatibility list](../README.md#compatibility) tracks checks for the other MkII models. The Katana-50 MkII uses two memories per bank. The 50 MkII EX uses four per bank. Both 50 variants omit the effects loop controls, and the standard 50 omits GA-FC assignments.
+
 **Available** means Muramasa supports the listed workflow. **Partial** means it covers some controls or steps. **Missing** means that workflow needs Tone Studio.
 
 See the [ordered implementation plan](parity-plan.md) for the implementation order and verification status.
@@ -45,7 +47,7 @@ See the [ordered implementation plan](parity-plan.md) for the implementation ord
 | Line Out | Air Feel and custom mic settings | Available | Rec, Live, and Blend, plus two custom mic memories |
 | USB audio and MIDI configuration | USB audio routing and MIDI settings | Available | USB levels, routing and loopback, MIDI receive channel, CC assignments, and memory program numbers |
 | Power Amp In filtering | Power Amp In system settings | Available | High-pass slope and frequency with input gain |
-| Knob, footswitch, and expression assignments | Panel knob, rear jack, and GA-FC controls | Available for v2.00 | Effect knob targets, footswitch and expression assignments, and per-effect heel and toe limits. GA-FC EX requires v2.0.1 or newer |
+| Knob, footswitch, and expression assignments | Panel knob, rear jack, and GA-FC controls | Partial | Effect knob targets, footswitch and expression assignments, and per-effect heel and toe limits. The GA-FC EX settings introduced in Tone Studio v2.0.1 remain open |
 
 ## Muramasa extras
 

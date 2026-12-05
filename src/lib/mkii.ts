@@ -1,5 +1,7 @@
 import type { Address } from './sysex.ts'
 import { expressionInputs, expressionRanges, panelKnobTargets } from './assignments.ts'
+import { hasSlot } from './katana-model.ts'
+import type { KatanaModel } from './katana-model.ts'
 import { pack7, unpack7 } from './sysex.ts'
 import type { BlockId } from './tones.ts'
 import { MAX_DELAY, MIN_DELAY } from './tempo.ts'
@@ -313,6 +315,28 @@ export const systemRegions = {
 
 export type SystemSection = keyof typeof systemRegions
 export type SystemSettings = Record<SystemSection, Uint8Array>
+
+export function systemFields(section: SystemSection, model?: KatanaModel): Parameter[] {
+  const fields = systemRegions[section].fields
+  if (section !== 'midi' || !model) return fields
+  return fields.filter(({ offset }) => {
+    if (offset >= midiProgramOffset) return hasSlot(model, offset - midiProgramOffset)
+    if (offset === 6) return model.effectsLoop
+    if (offset >= 8) return model.gaFc
+    return true
+  })
+}
+
+export function supportsPatchField(model: KatanaModel, block: LiveBlock, offset: number) {
+  if (block === 'loop' || (block === 'routing' && offset === 1)) return model.effectsLoop
+  if (block === 'assignments' && !model.gaFc) {
+    // The first expression input is the jack on the amp. The others are on the GA-FC.
+    return offset === 0 || (offset >= panelKnobOffset && offset < panelKnobOffset + panelKnobTargets.length)
+      || (offset >= expressionInputs[0].parameter && offset < expressionInputs[1].parameter)
+      || offset >= footswitchOffset
+  }
+  return true
+}
 
 const voices = options(['1 voice', '2 voices'])
 const harmonies = options([

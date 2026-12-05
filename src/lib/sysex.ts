@@ -43,7 +43,7 @@ export function katanaIdentity(message: Uint8Array) {
     || message[3] !== 0x06 || message[4] !== 0x02 || message[5] !== 0x41
     || message[6] !== 0x33 || message[7] !== 0x03 || message[14] !== 0xf7
     || !message.subarray(2, 14).every(isDataByte)) return undefined
-  return message[2]
+  return { device: message[2], modelCode: message[10] }
 }
 
 export function parseData(message: Uint8Array, device: number, address: Address, size: number) {

@@ -354,6 +354,19 @@ select {
 .live-chain button.drop-target { border-color: var(--accent); outline: 1px dashed var(--accent); outline-offset: -4px; }
 .parameter-selects { display: grid; grid-template-columns: repeat(auto-fit, minmax(143px, 235px)); gap: 12px; }
 .parameter-selects select { width: 100%; }
+.effect-colors { display: grid; gap: 8px; margin-bottom: 16px; }
+.color-switches { display: flex; flex-wrap: wrap; gap: 6px; }
+.color-switch { gap: 6px; min-height: 32px; padding: 4px 9px; }
+.effect-color-dot { inline-size: 7px; block-size: 7px; border-radius: 50%; background: var(--accent); }
+:is(.effect-color-dot, .chain-led.enabled)[data-color='Green'] { background: #a6df80; }
+:is(.effect-color-dot, .chain-led.enabled)[data-color='Red'] { background: #ef817e; }
+:is(.effect-color-dot, .chain-led.enabled)[data-color='Orange'] { background: #f0ad68; }
+.color-config { font-size: .82rem; color: var(--muted); }
+.color-config summary { cursor: pointer; width: fit-content; }
+.color-config p { margin-top: 6px; }
+.color-assignments { display: grid; grid-template-columns: repeat(auto-fit, minmax(143px, 235px)); gap: 12px; margin-top: 7px; }
+.color-assignment { display: grid; gap: 10px; }
+.color-assignment select { width: 100%; }
 
 .tempo-panel { padding: 17px 20px 20px; border-top: 1px solid var(--border); }
 .tempo-panel h3 { font-size: .95rem; margin: 0 0 12px; }

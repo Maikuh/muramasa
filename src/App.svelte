@@ -10,7 +10,7 @@
   import TempoPanel from './TempoPanel.svelte'
   import { KatanaSession, usbUnavailableReason } from './lib/katana.ts'
   import type { Snapshot } from './lib/katana.ts'
-  import { bypassOffset, modelOffset, regions, signalChain } from './lib/mkii.ts'
+  import { bypassOffset, effectColorBlocks, modelOffset, regions, signalChain } from './lib/mkii.ts'
   import type { BypassBlock, LiveBlock, SystemSection, SystemSettings } from './lib/mkii.ts'
   import type { TempoSettings } from './lib/tempo.ts'
   import { blocks, blockIds, defaultNoise, factoryTones, loadLibrary, saveLibrary } from './lib/tones.ts'
@@ -293,6 +293,19 @@
     })
   }
 
+  function changeColor(offset: number, value: number) {
+    const expected = snapshot
+    if (!expected || usbNeedsRead || expected.patch.colors[offset] === value) return
+    return runUsb(async (device) => {
+      const updated = await device.apply('colors', { [offset]: value }, expected)
+      for (const block of effectColorBlocks) {
+        const type = modelOffset(block)!
+        if (updated.patch[block][type] !== expected.patch[block][type]) delete liveDraft[block]
+      }
+      snapshot = updated
+    })
+  }
+
   function disconnect() {
     endSession()
     showLive = false
@@ -430,7 +443,7 @@
         </div>
         {#if snapshot}
           <LiveEditor {snapshot} {pendingModel} busy={usbBusy || usbNeedsRead} draft={liveDraft}
-            bind:tempo onstage={stage} onmodel={changeModel} onapply={applyLive} ontoggle={toggleLive} />
+            bind:tempo onstage={stage} onmodel={changeModel} onapply={applyLive} ontoggle={toggleLive} oncolor={changeColor} />
         {/if}
       {:else}
         <div class="page-heading">

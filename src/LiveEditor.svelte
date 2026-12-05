@@ -1,12 +1,13 @@
 <script lang="ts">
   import ChainTile from './ChainTile.svelte'
+  import EffectColors from './EffectColors.svelte'
   import ParameterControls from './ParameterControls.svelte'
   import PowerButton from './PowerButton.svelte'
   import TempoPanel from './TempoPanel.svelte'
   import type { Snapshot } from './lib/katana.ts'
   import {
-    bypassOffset, cabinetOffsets, canMoveChainBlock, contourBases, delayTimeOffset,
-    modelOffset, moveChainBlock, parameterValue, parameters, signalChain,
+    bypassOffset, cabinetOffsets, canMoveChainBlock, contourBases, delayTimeOffset, effectColorLayout, effectColors,
+    hasEffectColors, modelOffset, moveChainBlock, parameterValue, parameters, signalChain,
   } from './lib/mkii.ts'
   import type { BypassBlock, ChainNode, LiveBlock, Parameter } from './lib/mkii.ts'
   import { blocks } from './lib/tones.ts'
@@ -23,6 +24,7 @@
     onmodel: (block: LiveBlock, value: number) => void
     onapply: (block: LiveBlock) => void
     ontoggle: (block: BypassBlock) => void
+    oncolor: (offset: number, value: number) => void
   }
 
   const routingNodes = {
@@ -31,7 +33,7 @@
     loop: { label: 'Effects loop', short: 'Loop', symbol: '↻' },
   }
 
-  let { snapshot, busy, pendingModel, draft, tempo = $bindable(), onstage, onmodel, onapply, ontoggle }: Props = $props()
+  let { snapshot, busy, pendingModel, draft, tempo = $bindable(), onstage, onmodel, onapply, ontoggle, oncolor }: Props = $props()
   let selected = $state<BlockId | 'ns' | 'routing' | 'cabinet'>('amp')
   let routingNode = $state<keyof typeof routingNodes>()
   let dragged = $state<BlockId>()
@@ -139,6 +141,7 @@
       {#each chain as node (node)}
         {@const item = describe(node)}
         <ChainTile {...item} selected={selected === node || routingNode === node} {busy}
+          color={hasEffectColors(node) ? effectColors[snapshot.patch.colors[effectColorLayout[node].selector]] : undefined}
           onselect={() => choose(node)} ontoggle={node === 'amp' ? undefined : () => ontoggle(node)}
           drag={{
             movable: canMoveChainBlock(routing, node),
@@ -171,6 +174,9 @@
     </div>
   </div>
   <div class="inspector-body">
+    {#if hasEffectColors(selected)}
+      <EffectColors block={selected} values={snapshot.patch.colors} {busy} onchange={oncolor} />
+    {/if}
     <ParameterControls fields={visibleFields} {valueFor} disabled={busy}
       queuedOffset={pendingModel?.block === selected ? typeOffset : undefined}
       onupdate={(offset, value) => {

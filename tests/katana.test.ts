@@ -70,6 +70,7 @@ function mockAmp() {
   liveMemory.set([1, 4, 29, 0, 0, 14, 8, 8, 38, 100], 704)
   liveMemory.set([1, 37, 0], 742)
   liveMemory.set([1, 0, 1, 0], 800)
+  liveMemory.set([11, 13, 14, 29, 19, 20, 3, 0, 21, 0, 7, 8, 4, 5, 3, 0, 8, 10, 2, 1, 0, 0, 0, 0, 0, 0], 804)
   liveMemory[835] = 1
   liveMemory.set([1, 50], 1968)
   liveMemory.set([2, 50], 1976)
@@ -129,6 +130,16 @@ function mockAmp() {
       reply(setData(0, address, data))
     } else if (high === 0x60 && !amp.holdWrites) {
       liveMemory.set(payload, linear)
+      // MkII color commands load the selected model into the effect block.
+      if (payload.length === 1) {
+        const colorGroups = [[825, 804, 0x10], [826, 807, 128], [827, 810, 384],
+          [828, 813, 640], [829, 816, 704], [829, 819, 672]]
+        for (const [selector, assignments, base] of colorGroups) {
+          const assigned = assignments + liveMemory[selector]
+          if (linear === selector || linear === assigned) liveMemory[base + 1] = liveMemory[assigned]
+          if (linear === base + 1) liveMemory[assigned] = payload[0]
+        }
+      }
     } else if (high === 0 && middle === 0 && !amp.holdWrites) {
       systemMemory.set(payload, linear)
     }
@@ -200,6 +211,35 @@ test('both delay blocks expose the same tempo time field for every supported mod
         assert.deepEqual(writes().at(-1), setData(0, wireAddress, pack7(375 + model, 2)))
       }
     }
+  } finally {
+    device.close()
+  }
+})
+
+test('effect colors switch and assign models, with Reverb and Delay 2 sharing a selector', async () => {
+  const { writes } = mockAmp()
+  const device = await KatanaSession.connect(() => {})
+  try {
+    let patch = await device.snapshot()
+    patch = await device.apply('colors', { 10: 8 }, patch)
+    assert.equal(patch.patch.colors[10], 8)
+    assert.equal(patch.patch.delay1[1], 0)
+    patch = await device.apply('colors', { 24: 1 }, patch)
+    assert.equal(patch.patch.delay1[1], 8)
+    assert.equal(patch.patch.delay2[1], 0)
+    patch = await device.apply('colors', { 10: 7 }, patch)
+    assert.equal(patch.patch.delay1[1], 7)
+    patch = await device.apply('colors', { 25: 1 }, patch)
+    assert.equal(patch.patch.reverb[1], 5)
+    assert.equal(patch.patch.delay2[1], 8)
+    assert.equal(patch.patch.delay1[1], 7)
+    patch = await device.apply('colors', { 19: 2 }, patch)
+    assert.equal(patch.patch.colors[19], 2)
+    assert.deepEqual(writes(), [
+      setData(0, [0x60, 0, 6, 0x2e], [8]), setData(0, [0x60, 0, 6, 0x3c], [1]),
+      setData(0, [0x60, 0, 6, 0x2e], [7]), setData(0, [0x60, 0, 6, 0x3d], [1]),
+      setData(0, [0x60, 0, 6, 0x37], [2]),
+    ])
   } finally {
     device.close()
   }

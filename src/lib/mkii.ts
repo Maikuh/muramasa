@@ -5,7 +5,7 @@ import { MAX_DELAY, MIN_DELAY } from './tempo.ts'
 
 export type ChainNode = BlockId | 'ns' | 'eq' | 'pedal' | 'loop'
 export type BypassBlock = Exclude<ChainNode, 'amp'>
-export type LiveBlock = ChainNode | 'routing' | 'cabinet'
+export type LiveBlock = ChainNode | 'routing' | 'cabinet' | 'colors'
 
 export const bypassOffset = 0
 
@@ -60,6 +60,34 @@ const modTypes = options([
 const delayTypes = options([
   'Digital', 'Pan', 'Stereo', '', '', '', 'Reverse', 'Analog', 'Tape Echo', 'Modulate', 'SDE-3000',
 ])
+const reverbTypes = options(['Ambience', 'Room', 'Hall 1', 'Hall 2', 'Plate', 'Spring', 'Modulate'])
+export const effectColors = ['Green', 'Red', 'Orange'] as const
+export const effectColorLayout = {
+  boost: { assignment: 0, selector: 21, models: boostTypes },
+  mod: { assignment: 3, selector: 22, models: modTypes },
+  fx: { assignment: 6, selector: 23, models: modTypes },
+  delay1: { assignment: 9, selector: 24, models: delayTypes },
+  reverb: { assignment: 12, selector: 25, models: reverbTypes.filter(({ value }) => value !== 0 && value !== 2) },
+  delay2: { assignment: 15, selector: 25, models: delayTypes },
+} as const
+export type ColorBlock = keyof typeof effectColorLayout
+export const effectColorBlocks = Object.keys(effectColorLayout) as ColorBlock[]
+export const layerOffset = 18
+export const layerOptions = options(['Delay 2', 'Delay 2 + Reverb', 'Reverb'])
+
+export function hasEffectColors(block: LiveBlock): block is ColorBlock {
+  return Object.hasOwn(effectColorLayout, block)
+}
+
+const colorFields = [
+  ...effectColorBlocks.flatMap((block) => {
+    const { assignment, models } = effectColorLayout[block]
+    return effectColors.map((label, index) => menu(`${label} model`, assignment + index, models))
+  }),
+  ...effectColors.map((label, index) => menu(`${label} layer`, layerOffset + index, layerOptions)),
+  ...Array.from(new Set(effectColorBlocks.map((block) => effectColorLayout[block].selector)),
+    (offset) => menu('Effect color', offset, options([...effectColors]))),
+]
 const effectFields = [enabled, menu('Effect type', 1, modTypes)]
 export const delayTimeOffset = 2
 const delayFields = [
@@ -103,7 +131,7 @@ export const regions = {
   delay1: { base: 640, length: 8, fields: delayFields },
   delay2: { base: 672, length: 8, fields: delayFields },
   reverb: { base: 704, length: 10, fields: [
-    enabled, menu('Effect type', 1, options(['Ambience', 'Room', 'Hall 1', 'Hall 2', 'Plate', 'Spring', 'Modulate'])),
+    enabled, menu('Effect type', 1, reverbTypes),
     { label: 'Reverb time', offset: 2, min: 1, max: 100, bias: -1, unit: '× 0.1 s' },
     { label: 'Pre-delay', offset: 3, min: 0, max: 500, width: 2, unit: 'ms' },
     dial('Density', 7, 10), dial('Effect level', 8), dial('Direct mix', 9),
@@ -120,6 +148,7 @@ export const regions = {
     menu('EQ 1 position', 2, options(['Before amp', 'After amp'])),
     menu('Pedal FX position', 3, options(['Input', 'After amp'])),
   ] },
+  colors: { base: 804, length: 26, fields: colorFields },
   cabinet: { base: 790, length: 1196, spans: [[0, 2], [45, 1], ...contourBases.map((offset) => [offset, 2] as const)], fields: [
     ...contourFields,
     menu('Cabinet resonance', cabinetOffsets.resonance, options(['Vintage', 'Modern', 'Deep'])),
@@ -266,8 +295,7 @@ export function signalChain(routing: ArrayLike<number>): ChainNode[] {
 
 export function modelOffset(block: LiveBlock) {
   if (block === 'amp') return 0
-  if (block === 'boost' || block === 'mod' || block === 'fx'
-    || block === 'delay1' || block === 'delay2' || block === 'reverb') return 1
+  if (hasEffectColors(block)) return 1
 }
 
 export function moveChainBlock(routing: ArrayLike<number>, from: ChainNode, to: ChainNode) {

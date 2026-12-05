@@ -7,6 +7,7 @@
     symbol: string
     state: string
     enabled?: boolean
+    color?: string
     selected: boolean
     busy?: boolean
     onselect: () => void
@@ -21,7 +22,7 @@
     }
   }
 
-  let { label, short = label, symbol, state, enabled, selected, busy = false, onselect, ontoggle, drag }: Props = $props()
+  let { label, short = label, symbol, state, enabled, color, selected, busy = false, onselect, ontoggle, drag }: Props = $props()
 </script>
 
 <li class:has-toggle={!!ontoggle}>
@@ -37,7 +38,7 @@
     <span class="chain-top" aria-hidden="true">
       <span class="chain-symbol">{symbol}</span>
       {#if drag?.movable}<span class="drag-grip">⠿</span>{/if}
-      {#if enabled !== undefined}<span class="chain-led" class:enabled></span>{/if}
+      {#if enabled !== undefined}<span class="chain-led" class:enabled data-color={enabled ? color : undefined}></span>{/if}
     </span>
     <span class="chain-label">{short}</span>
     <span class="chain-value">{state}</span>

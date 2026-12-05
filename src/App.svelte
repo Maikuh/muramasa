@@ -30,6 +30,7 @@
   let status = $state('')
   let usbStatus = $state('')
   let usbBusy = $state(false)
+  let togglingBypass = $state(false)
   let usbNeedsRead = $state(false)
   let connectedBefore = false
   let offlineReady = $state(false)
@@ -277,9 +278,10 @@
     const expected = snapshot
     if (!expected || !session || usbNeedsRead || usbBusy) return
     const enabled = expected.patch[block][bypassOffset] === 0
+    togglingBypass = true
     return runUsb(async (device) => {
       snapshot = await device.setBlockEnabled(block, enabled, expected)
-    })
+    }).finally(() => { togglingBypass = false })
   }
 
   function applyLive(block: LiveBlock) {
@@ -328,7 +330,7 @@
 <svelte:window onpagehide={disconnect} />
 <a class="skip-link" href="#content">Skip to editor</a>
 
-<div class="app">
+<div class="app" class:toggling-bypass={togglingBypass}>
   <header class="topbar">
     <button class="brand" aria-label="Muramasa editor" onclick={() => { page = 'editor' }}>
       <span class="brand-mark" aria-hidden="true"></span>
@@ -439,7 +441,8 @@
             <h1 class="patch-title" title={snapshot?.name}>{snapshot?.name ?? 'Katana MkII'}</h1>
             <p class="page-meta">{snapshot?.channel ?? 'Read the amp to sync the active patch.'}</p>
           </div>
-          <button class="button" onclick={readPatch} disabled={usbBusy || !session}>Read patch</button>
+          <button class="button patch-refresh" onclick={readPatch} disabled={usbBusy || !session}
+            title="Reload the amp’s current patch and clear staged edits">Refresh patch</button>
         </div>
         {#if snapshot}
           <LiveEditor {snapshot} {pendingModel} busy={usbBusy || usbNeedsRead} draft={liveDraft}

@@ -197,8 +197,9 @@ h1 { font-size: clamp(2rem, 4vw, 3.1rem); font-weight: 660; letter-spacing: -.06
 }
 .power-button[aria-pressed='true'] { background: var(--accent-dim); border-color: #91a868; color: var(--accent); }
 .power-button[aria-disabled='true'] { cursor: default; }
-.power-button[aria-disabled='true'] { opacity: .65; }
-.power-button:hover:not([aria-disabled='true']) { border-color: var(--bright); }
+.power-button[aria-disabled='true']:not(.toggling-bypass *) { opacity: .65; }
+.power-button:hover:not([aria-disabled='true']),
+.toggling-bypass .power-button:hover { border-color: var(--bright); }
 .power-button:active:not([aria-disabled='true']) { background: var(--border); }
 .power-button:focus-visible { outline-offset: 1px; }
 .power-icon { position: relative; inline-size: 1em; block-size: 1em; }
@@ -328,7 +329,8 @@ select {
 .amp-banks { gap: 8px; margin-top: 9px; }
 .bank-label { padding: 4px 11px; color: var(--muted); font-size: .76rem; }
 .sidebar .channel-button { min-height: 34px; gap: 8px; padding-block: 6px; }
-.sidebar .channel-button[aria-disabled='true'] { cursor: default; opacity: .6; }
+.sidebar .channel-button[aria-disabled='true'] { cursor: default; }
+.sidebar .channel-button[aria-disabled='true']:not(.toggling-bypass *) { opacity: .6; }
 .channel-button strong { flex: none; width: 1.65em; font-size: .8rem; }
 .channel-button span { min-width: 0; color: var(--muted); font-size: .78rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .recall-settings { color: var(--muted); font-size: .75rem; margin: 6px 0 0 11px; }
@@ -344,9 +346,10 @@ select {
 .live-chain .chain-label { font-size: .79rem; }
 .live-chain .chain-value { font-size: .69rem; }
 .chain-actions { display: flex; align-items: center; }
-.chain-actions { gap: 13px; }
-.chain-actions .button { white-space: nowrap; position: relative; padding-right: 23px; }
-.staged-dot { position: absolute; right: 7px; width: 5px; height: 5px; border-radius: 50%; background: var(--accent); }
+.chain-actions { flex-wrap: wrap; justify-content: flex-end; gap: 7px 13px; }
+.chain-actions .button { white-space: nowrap; position: relative; }
+.staged-dot { position: absolute; inset: 5px 5px auto auto; width: 5px; height: 5px; border-radius: 50%; background: var(--accent); }
+.toggling-bypass :is(.topnav button, .connection-button, .patch-refresh):disabled { opacity: 1; }
 .drag-help { color: var(--muted); font-size: .78rem; }
 .drag-grip, .drag-help span { font: 700 1rem/1 var(--mono); color: var(--bright); }
 .live-chain button[draggable='true'] { cursor: grab; }
@@ -456,6 +459,7 @@ dialog .page-actions { margin-top: 17px; }
 @media (max-width: 400px) {
   .chain-actions { gap: 7px; }
   .drag-help { font-size: .72rem; }
+  .inspector-head h2 { font-size: 1.3rem; }
 }
 
 @media (hover: none) {

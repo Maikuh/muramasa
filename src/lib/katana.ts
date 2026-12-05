@@ -303,7 +303,7 @@ export class KatanaSession {
         if (!(error instanceof KatanaReplyTimeout)) throw error
       }
     }
-    if (confirmed) throw new Error('The Katana switched channels, but the patch could not be read. Select Read patch to refresh.')
+    if (confirmed) throw new Error('The Katana switched channels, but the patch could not be read. Select Refresh patch.')
     throw new Error('The Katana did not confirm the channel change. Check the MIDI receive channel and read the patch.')
   }
 

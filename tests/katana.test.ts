@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import { afterEach, test } from 'bun:test'
+import { backupSystemLayout, decodeAmpBackup, encodeAmpBackup } from '../src/lib/amp-backup.ts'
 import { KatanaSession, channels, usbUnavailableReason } from '../src/lib/katana.ts'
 import { pack7, parseData, requestData, setData, unpack7 } from '../src/lib/sysex.ts'
 import type { Address } from '../src/lib/sysex.ts'
@@ -899,6 +900,100 @@ test('memory backup restores each slot in order and stops after an unverified sl
   } finally {
     device.close()
   }
+})
+
+test('All Data Backup captures Panel, memories, and system blocks and restores reviewed values', async () => {
+  const { amp, writes, systemMemory } = mockAmp()
+  const device = await KatanaSession.connect(() => {})
+  try {
+    const counts: number[] = []
+    const { patches, system } = await device.captureAmpBackup((count) => counts.push(count))
+    assert.deepEqual(counts, [1, 2, 3, 4, 5, 6, 7, 8, 9])
+    assert.equal(patchImageName(patches[0]), 'Stored patch 0')
+    assert.deepEqual(system.Info, [0, 5])
+    for (const { key, size } of backupSystemLayout) assert.equal(system[key].length, size)
+    assert.equal(amp.sent.filter((message) => message[7] === 0x12).length, 1) // Enter editor mode.
+
+    patches[0] = renamePatchImage(patches[0], 'Backup Panel')
+    patches[8] = renamePatchImage(patches[8], 'Backup slot 8')
+    system.Info = [0, 1]
+    system['SysEq(1)'][13] = 21
+    system.LineoutCustom[0] = 1
+    system.System[0x2c] = 45
+    system.System[6] = 1
+    system.Midi[0] = 4
+    const backup = decodeAmpBackup(encodeAmpBackup(patches, system))
+    assert.equal(backup.settings?.globalEq?.[0x3d], -1.5)
+    assert.equal(backup.settings?.midi?.[0], 4)
+    const progress: Array<string | number> = []
+    await device.restoreAmpBackup(backup, await device.channelNames(), (slot) => progress.push(slot), (section) => progress.push(section))
+    assert.deepEqual(progress, [0, 1, 2, 3, 4, 5, 6, 7, 8, 'globalEq', 'lineOut', 'powerAmpIn', 'usbAudio', 'midi'])
+    const restored = await device.captureAmpBackup(() => {})
+    assert.deepEqual(restored.patches, patches)
+    assert.deepEqual(restored.system, { ...system, Info: [0, 5] })
+    assert.equal(systemMemory[5], 0)
+    assert.equal(amp.channel, 5)
+    assert.equal(writes().length, 0)
+
+    const sent = amp.sent.filter((message) => message[7] === 0x12)
+    assert.ok(sent.some((message) => message[8] === 0x10 && message[9] === 0))
+    assert.ok(!sent.some((message) => message[8] === 0 && message[9] === 1))
+  } finally {
+    device.close()
+  }
+})
+
+test('full restore validates settings before writes and reports interrupted settings groups', async () => {
+  const { amp, systemMemory } = mockAmp()
+  const device = await KatanaSession.connect(() => {})
+  try {
+    const names = await device.channelNames()
+    const patch = renamePatchImage(await device.capturePatch(2), 'Restored tone')
+    await assert.rejects(device.restoreAmpBackup({
+      patches: [{ slot: 2, image: patch }],
+      settings: { powerAmpIn: { 1: 101 } },
+    }, names, () => {}), /Unsupported hpf frequency/)
+    assert.equal(patchImageName(await device.capturePatch(2)), 'Stored patch 2')
+
+    const progress: Array<string | number> = []
+    await assert.rejects(device.restoreAmpBackup({
+      patches: [{ slot: 2, image: patch }],
+      settings: { globalEq: { 0x3d: -2 }, usbAudio: { 6: 1 }, midi: { 0: 5 } },
+    }, names, (slot) => progress.push(slot), (section) => {
+      progress.push(section)
+      amp.holdWrites = true
+    }), /Restore stopped at USB Audio. Verified memory slots: 1. Verified settings sections: 1./)
+    assert.deepEqual(progress, [2, 'globalEq'])
+    assert.equal(systemMemory[0x3d], 20)
+    assert.equal(systemMemory[6], 0)
+    assert.equal((await device.settings()).midi[0], 0)
+  } finally {
+    device.close()
+  }
+})
+
+test('older All Data Backups keep vacant slots and migrate the first global EQ', () => {
+  const legacySystem = Array(0x29).fill('00')
+  legacySystem[1] = '14'
+  legacySystem[0x12] = '01'
+  legacySystem[0x1e] = '14'
+  const name = Array.from('Stored tone'.padEnd(16), (char) => char.charCodeAt(0).toString(16))
+  const old = {
+    device: 'KATANA MkII', formatRev: '0002',
+    system: { 'System%System': legacySystem, 'System%Info': ['00', '01'] },
+    userPatch: [null, { 'UserPatch%PatchName': name }],
+  }
+  const backup = decodeAmpBackup(JSON.stringify(old))
+  assert.deepEqual(backup.patches.map(({ slot }) => slot), [1])
+  assert.equal(backup.settings?.globalEq?.[0x31], 1)
+  assert.equal(backup.settings?.globalEq?.[0x3d], -2)
+  assert.ok(!backup.settings?.midi)
+  assert.throws(() => decodeAmpBackup(JSON.stringify({
+    ...old, userPatch: [...Array(9).fill(null), old.userPatch[1]],
+  })), /unknown MkII amp slot/)
+  assert.throws(() => decodeAmpBackup(JSON.stringify({
+    ...old, system: { 'System%LineoutCustom': ['ZZ'] },
+  })), /invalid LineoutCustom settings/)
 })
 
 test('amp settings verify independent system writes and reject stale sections', async () => {

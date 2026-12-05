@@ -29,23 +29,34 @@ export function importTsl(text: string, fallbackName: string, id = libraryId): L
   return readMkIILiveSet(source?.device === 'GT' ? convertOriginalTsl(source) : source, fallbackName, id)
 }
 
-export function importToneStudioBackup(text: string, fallbackName: string, id = libraryId): LiveSet {
+export function readToneStudioBackup(text: string) {
   const source = parseFile(text)
-  if (source?.device !== device || !object(source.system) || !Array.isArray(source.userPatch)
+  const system = object(source?.system)
+  if (source?.device !== device || !system || !Array.isArray(source.userPatch)
     || !['0000', '0001', '0002', '0003'].includes(String(source.formatRev))) {
     throw new Error('Choose a Katana MkII All Data Backup (.alb) from Tone Studio.')
   }
-  const patches = source.userPatch.flatMap((patch) => patch === null ? [] : [{ paramSet: patch }])
+  const formatRev = String(source.formatRev)
+  const patches = source.userPatch.flatMap((patch, slot) => patch === null ? [] : [
+    { slot, ...readMkIIPatch({ paramSet: patch }, slot, formatRev, true) },
+  ])
+  return { system, formatRev, patches }
+}
+
+export function importToneStudioBackup(text: string, fallbackName: string, id = libraryId): LiveSet {
+  const { patches } = readToneStudioBackup(text)
   if (!patches.length) throw new Error('This backup contains no tones to import.')
-  const formatRev = source.formatRev === '0000' ? '0000' : revision
-  return readMkIILiveSet({ device, formatRev, data: [patches] }, fallbackName || 'Imported Amp Backup', id, true)
+  return {
+    id: id(),
+    name: fallbackName || 'Imported Amp Backup',
+    patches: patches.map(({ image, source }) => ({ id: id(), image, source })),
+  }
 }
 
 function readMkIILiveSet(
   source: Record<string, unknown> | undefined,
   fallbackName: string,
   id: () => string,
-  allowMissingBlocks = false,
 ): LiveSet {
   if (source?.device !== device || !['0000', '0001', revision].includes(String(source.formatRev))) {
     throw new Error('Choose a Katana MkII or original Katana Live Set exported from Tone Studio.')
@@ -54,34 +65,50 @@ function readMkIILiveSet(
   if (!Array.isArray(group) || !group.length || extra.some((entry) => !Array.isArray(entry) || entry.length)) {
     throw new Error('This file does not contain a MkII Live Set.')
   }
-  const fillMissingBlocks = allowMissingBlocks || source.formatRev !== revision
-  const patches = group.map((cell, index) => {
-    const item = object(cell)
-    const params = { ...object(item?.paramSet) }
-    if (source.formatRev === '0000') {
-      // The first MkII file revision stores Patch_2 after byte 96 of Patch_1.
-      const combined = params[keyFor('Patch_1')]
-      if (Array.isArray(combined)) {
-        params[keyFor('Patch_1')] = combined.slice(0, 50)
-        params[keyFor('Patch_2')] = combined.slice(96)
-      }
-    }
-    const image = {} as PatchImage
-    for (const { key, size } of patchImageLayout) {
-      const stored = params[keyFor(key)]
-      const bytes = stored === undefined && fillMissingBlocks && key !== 'PatchName' ? [] : stored
-      if (!Array.isArray(bytes) || (!fillMissingBlocks && bytes.length < size) || (key === 'PatchName' && bytes.length !== size)
-        || !bytes.slice(0, size).every((byte) => typeof byte === 'string' && /^[0-7]?[0-9a-f]$/i.test(byte))) {
-        throw new Error(`Patch ${index + 1} has missing or invalid ${key} data.`)
-      }
-      const supplied = bytes.slice(0, size).map((byte) => Number.parseInt(byte, 16))
-      image[key] = supplied.length < size ? [...supplied, ...mkiiDefaultBytes(key).slice(supplied.length)] : supplied
-    }
-    return { id: id(), image, source: { ...item, paramSet: params } }
-  })
+  const formatRev = String(source.formatRev)
+  const patches = group.map((cell, index) => ({
+    id: id(), ...readMkIIPatch(cell, index, formatRev, formatRev !== revision),
+  }))
   const { data: _data, ...metadata } = source
   const name = (typeof source.name === 'string' && source.name.trim()) || fallbackName || 'Imported Live Set'
   return { id: id(), name, source: metadata, patches }
+}
+
+function readMkIIPatch(cell: unknown, index: number, formatRev: string, fillMissingBlocks: boolean) {
+  const item = object(cell)
+  const params = { ...object(item?.paramSet) }
+  if (formatRev === '0000') {
+    // The first MkII file revision stores Patch_2 after byte 96 of Patch_1.
+    const combined = params[keyFor('Patch_1')]
+    if (Array.isArray(combined)) {
+      params[keyFor('Patch_1')] = combined.slice(0, 50)
+      params[keyFor('Patch_2')] = combined.slice(96)
+    }
+  }
+  const image = {} as PatchImage
+  for (const { key, size } of patchImageLayout) {
+    const stored = params[keyFor(key)]
+    const bytes = stored === undefined && fillMissingBlocks && key !== 'PatchName' ? [] : stored
+    if (!Array.isArray(bytes) || (!fillMissingBlocks && bytes.length < size) || (key === 'PatchName' && bytes.length !== size)
+      || !bytes.slice(0, size).every((byte) => typeof byte === 'string' && /^[0-7]?[0-9a-f]$/i.test(byte))) {
+      throw new Error(`Patch ${index + 1} has missing or invalid ${key} data.`)
+    }
+    const supplied = bytes.slice(0, size).map((byte) => Number.parseInt(byte, 16))
+    image[key] = supplied.length < size ? [...supplied, ...mkiiDefaultBytes(key).slice(supplied.length)] : supplied
+  }
+  return { image, source: { ...item, paramSet: params } }
+}
+
+export function encodeToneStudioPatch(image: PatchImage, source?: Record<string, unknown>) {
+  const original = object(source?.paramSet)
+  const paramSet: Record<string, unknown> = { [keyFor('Status')]: Array(18).fill('00'), ...original }
+  for (const { key, size } of patchImageLayout) {
+    const paramKey = keyFor(key)
+    const stored = original?.[paramKey]
+    const end = Array.isArray(stored) ? stored.slice(size) : []
+    paramSet[paramKey] = [...image[key].map(hex), ...end]
+  }
+  return { memo: '', ...source, paramSet }
 }
 
 export function exportTsl(set: LiveSet) {
@@ -93,16 +120,6 @@ export function exportTsl(set: LiveSet) {
     name: set.name,
     device,
     formatRev: revision,
-    data: [set.patches.map(({ image, source }) => {
-      const original = object(source?.paramSet)
-      const paramSet = { [keyFor('Status')]: Array(18).fill('00'), ...original }
-      for (const { key, size } of patchImageLayout) {
-        const paramKey = keyFor(key)
-        const stored = original?.[paramKey]
-        const end = Array.isArray(stored) ? stored.slice(size) : []
-        paramSet[paramKey] = [...image[key].map(hex), ...end]
-      }
-      return { memo: '', ...source, paramSet }
-    })],
+    data: [set.patches.map(({ image, source }) => encodeToneStudioPatch(image, source))],
   })
 }

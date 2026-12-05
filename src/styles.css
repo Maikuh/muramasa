@@ -406,6 +406,9 @@ select {
 .live-set-actions .type-select :is(input, select) { inline-size: 100%; }
 .patch-selection { accent-color: var(--accent); align-self: center; }
 .restore-preview { display: grid; gap: 7px; padding-block: 12px 0; font-size: 0.875rem; list-style: none; }
+.restore-settings { margin-block-start: 12px; }
+.backup-dialog:modal, .backup-dialog::backdrop { overscroll-behavior: contain; }
+.backup-dialog::backdrop { overflow: hidden; }
 .captured-patches > li { padding-block-start: 12px; border-block-start: 1px solid var(--border); }
 .footer { display: flex; flex-wrap: wrap; gap: 6px 12px; justify-content: space-between; padding: 12px 28px; border-top: 1px solid var(--border); color: var(--muted); font-size: .76rem; }
 

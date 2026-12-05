@@ -6,6 +6,8 @@ import {
   patchAddress, regions, systemAddress, systemRegions,
 } from './mkii.ts'
 import type { BypassBlock, LiveBlock, Parameter, Patch, Region, SystemSection, SystemSettings } from './mkii.ts'
+import { backupSettingSections, backupSettingTitles, backupSystemLayout } from './amp-backup.ts'
+import type { BackupRestore, BackupSystemImage } from './amp-backup.ts'
 import { isPatchImage, patchImageLayout, patchImageName } from './patch-image.ts'
 import type { PatchImage } from './patch-image.ts'
 
@@ -303,34 +305,85 @@ export class KatanaSession {
   }
 
   captureMemories(onRead: (slot: number) => void) {
+    return this.enqueue(() => this.readStoredTones(1, onRead))
+  }
+
+  captureAmpBackup(onRead: (count: number) => void) {
     return this.enqueue(async () => {
-      const memories: PatchImage[] = []
-      for (let slot = 1; slot < channels.length; slot++) {
-        memories.push(await this.readPatchImage(slot))
-        onRead(slot)
+      const system = {} as BackupSystemImage
+      for (const { key, base, size } of backupSystemLayout) {
+        system[key] = Array.from(await this.read(systemAddress(base), size))
       }
-      return memories
+      return { patches: await this.readStoredTones(0, onRead), system }
     })
   }
 
-  restoreMemories(memories: PatchImage[], expectedNames: string[], onWrite: (slot: number) => void) {
+  private async readStoredTones(firstSlot: number, onRead: (count: number) => void) {
+    const patches: PatchImage[] = []
+    for (let slot = firstSlot; slot < channels.length; slot++) {
+      patches.push(await this.readPatchImage(slot))
+      onRead(patches.length)
+    }
+    return patches
+  }
+
+  async restoreMemories(memories: PatchImage[], expectedNames: string[], onWrite: (slot: number) => void) {
+    if (memories.length !== channels.length - 1) {
+      throw new Error('The backup must contain all eight MkII amp memories.')
+    }
+    return this.restoreAmpBackup({
+      patches: Array.from(memories, (image, index) => ({ slot: index + 1, image })),
+    }, expectedNames, onWrite)
+  }
+
+  restoreAmpBackup(
+    backup: BackupRestore,
+    expectedNames: string[],
+    onWrite: (slot: number) => void,
+    onSettings?: (section: SystemSection) => void,
+  ) {
     return this.enqueue(async () => {
-      if (memories.length !== channels.length - 1 || !Array.from(memories).every(isPatchImage)) {
-        throw new Error('The backup must contain all eight MkII amp memories.')
+      const { settings } = backup
+      const patches = Array.from(backup.patches)
+      if (!patches.every((patch) => patch && Number.isInteger(patch.slot) && patch.slot >= 0
+        && patch.slot < channels.length && isPatchImage(patch.image))
+        || new Set(patches.map(({ slot }) => slot)).size !== patches.length) {
+        throw new Error('The backup contains invalid or repeated MkII destinations.')
       }
-      const currentNames = await this.readChannelNames()
-      if (currentNames.some((name, slot) => slot > 0 && name !== expectedNames[slot])) {
-        throw new Error('An amp memory has changed since confirmation. Refresh the channel names and confirm again.')
+      if (patches.length) {
+        const currentNames = await this.readChannelNames()
+        if (patches.some(({ slot }) => currentNames[slot] !== expectedNames[slot])) {
+          throw new Error('An amp memory has changed since confirmation. Refresh the channel names and confirm again.')
+        }
       }
-      for (let slot = 1; slot < channels.length; slot++) {
+      const sections = []
+      for (const section of backupSettingSections) {
+        const values = settings?.[section]
+        if (!values) continue
+        const region = systemRegions[section]
+        const current = await this.readRegion(region, systemAddress)
+        parameterEdits(region.fields, values, current)
+        sections.push({ section, current, values })
+      }
+      for (const [index, { slot, image }] of patches.entries()) {
         try {
-          await this.writeStoredPatch(slot, memories[slot - 1], expectedNames[slot])
+          await this.writeStoredPatch(slot, image, expectedNames[slot])
         } catch (error) {
           const reason = error instanceof Error ? error.message : 'The amp write failed.'
-          const finished = slot === 1 ? 'No earlier slots were written.' : `${slot - 1} earlier slots were verified.`
+          const finished = index === 0 ? 'No earlier slots were written.'
+            : index === 1 ? 'One earlier slot was verified.' : `${index} earlier slots were verified.`
           throw new Error(`Restore stopped at ${channels[slot]}. ${finished} ${reason}`, { cause: error })
         }
         onWrite(slot)
+      }
+      for (const [index, { section, current, values }] of sections.entries()) {
+        try {
+          await this.writeSettings(section, values, current)
+        } catch (error) {
+          const reason = error instanceof Error ? error.message : 'The settings write failed.'
+          throw new Error(`Restore stopped at ${backupSettingTitles[section]}. Verified memory slots: ${patches.length}. Verified settings sections: ${index}. Inspect the amp before retrying. ${reason}`, { cause: error })
+        }
+        onSettings?.(section)
       }
     })
   }
@@ -352,7 +405,8 @@ export class KatanaSession {
     })
   }
 
-  writeMemory(slot: number, image: PatchImage, expectedName: string) {
+  async writeMemory(slot: number, image: PatchImage, expectedName: string) {
+    if (slot === 0) throw new Error('Select one of the eight stored amp channels.')
     return this.enqueue(() => this.writeStoredPatch(slot, image, expectedName))
   }
 
@@ -371,11 +425,12 @@ export class KatanaSession {
   }
 
   private async writeStoredPatch(slot: number, image: PatchImage, expectedName: string) {
-    if (!Number.isInteger(slot) || slot < 1 || slot >= channels.length || !isPatchImage(image)) {
+    if (!Number.isInteger(slot) || slot < 0 || slot >= channels.length || !isPatchImage(image)) {
       throw new Error('Select a valid MkII patch and one of the eight stored amp channels.')
     }
     const current = await this.readPatchImage(slot)
-    if ((patchImageName(current) || channels[slot]) !== expectedName) {
+    const name = slot === 0 ? channels[slot] : patchImageName(current) || channels[slot]
+    if (name !== expectedName) {
       throw new Error('The destination changed on the amp. Reload its name before writing.')
     }
     try {

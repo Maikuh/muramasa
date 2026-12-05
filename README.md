@@ -12,7 +12,7 @@ Open the [GitHub Pages editor](https://maikuh.github.io/muramasa/) for tagged re
 - Tap a BPM and choose independent note divisions for **Delay 1 and Delay 2** across all eight delay types.
 - Edit both patch EQs, Amp Solo, the effects loop, Pedal FX, and expression and footswitch assignments.
 - Configure **Global EQ**, **Line Out**, **Power Amp In**, USB audio, and MIDI in Amp settings.
-- Organize amp tones into Live Sets, exchange MkII `.tsl` files, and back up or restore all eight stored memories.
+- Organize amp tones into Live Sets, exchange MkII `.tsl` files, and back up or restore Panel, all eight memories, and amp-wide settings.
 - Try four editable demo tones, save copies in the browser library, and install the production app for offline use.
 
 See the [Tone Studio feature comparison](docs/tone-studio-parity.md) for coverage and gaps.
@@ -60,7 +60,7 @@ USB patch edits affect the temporary patch. Recalling another channel can replac
 - In **Library → Amp Live Sets**, create a set and capture the current patch, a stored channel, or all eight channels. Capturing a stored channel leaves the current patch selected.
 - Use **Try on amp** to hear a Live Set tone in the temporary patch. Use **Write to amp** to choose and overwrite a stored channel.
 - Import Katana MkII and original Katana `.tsl` files. Muramasa converts original Katana tones to MkII when you import them and exports in MkII format. Tone Studio reads up to 15 patches per file. Import a Tone Studio `.alb` backup to recover its tones into a Live Set. Use **Browse BOSS Tone Exchange** to find MkII Live Sets and import the downloaded files.
-- Under **Amp memory backup**, download a backup of all eight stored channels. To restore, open that backup or choose **Review all eight for restore** from an eight-patch Live Set. Review the destination list before confirming. The backup contains channel tones. Use **Amp settings** to manage amp-wide settings.
+- Under **Amp backup**, download a Tone Studio-compatible `.alb` with Panel, all eight stored memories, and amp-wide settings. Open an `.alb` or an existing Muramasa JSON memory backup and review the restore before confirming. From an eight-patch Live Set, use **Review all eight for restore** to write the eight memory slots in order.
 
 ## Install and use offline
 

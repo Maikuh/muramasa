@@ -1,8 +1,10 @@
 <script lang="ts">
+  import { backupSettingSections, backupSettingTitles, decodeAmpBackup, encodeAmpBackup } from './lib/amp-backup.ts'
+  import type { AmpBackupImage, BackupRestore } from './lib/amp-backup.ts'
   import { channels } from './lib/katana.ts'
   import { libraryId, loadLiveSets, saveLiveSets } from './lib/live-sets.ts'
   import type { LiveSet } from './lib/live-sets.ts'
-  import { decodeMemoryBackup, encodeMemoryBackup, patchImageName, renamePatchImage } from './lib/patch-image.ts'
+  import { decodeMemoryBackup, patchImageName, renamePatchImage } from './lib/patch-image.ts'
   import type { PatchImage } from './lib/patch-image.ts'
   import { exportTsl, importToneStudioBackup, importTsl } from './lib/tsl.ts'
 
@@ -14,10 +16,11 @@
     onwrite: (slot: number, image: PatchImage, expectedName: string) => Promise<void>
     onpreview: (image: PatchImage) => void
     onbackup: (progress: (slot: number) => void) => Promise<PatchImage[]>
-    onrestore: (memories: PatchImage[], names: string[], progress: (slot: number) => void) => Promise<void>
+    onampbackup: (progress: (count: number) => void) => Promise<AmpBackupImage>
+    onrestore: (backup: BackupRestore, names: string[], progress: (message: string) => void) => Promise<void>
   }
 
-  let { connected, busy, names, oncapture, onwrite, onpreview, onbackup, onrestore }: Props = $props()
+  let { connected, busy, names, oncapture, onwrite, onpreview, onbackup, onampbackup, onrestore }: Props = $props()
   let sets = $state(loadLiveSets())
   let setId = $state('')
   let setName = $state('')
@@ -32,11 +35,12 @@
   let writeImage = $state<PatchImage>()
   let destination = $state(0)
   let restoreDialog: HTMLDialogElement
-  type RestoreSource = { name: string; memories: PatchImage[] }
+  type RestoreSource = BackupRestore & { name: string }
   let backup = $state.raw<RestoreSource>()
   let restoreSource = $state.raw<RestoreSource>()
   let restoreNames = $state.raw<string[]>([])
   let backupStatus = $state('')
+  const restoreSettings = $derived(backupSettingSections.filter((section) => restoreSource?.settings?.[section]))
   const selected = $derived(sets.find(({ id }) => id === setId) ?? sets[0])
   const selection = $derived(selected?.patches.filter(({ id }) => checked.includes(id)).map(({ id }) => id) ?? [])
 
@@ -227,13 +231,16 @@
 
   async function backUp() {
     if (!connected || busy) return
-    backupStatus = 'Reading amp memories…'
+    backupStatus = 'Reading amp-wide settings…'
     try {
-      const memories = await onbackup((slot) => { backupStatus = `Read ${slot} of 8 amp memories…` })
-      download(encodeMemoryBackup(memories), `muramasa-backup-${new Date().toISOString().slice(0, 10)}.json`)
-      backupStatus = 'Downloaded a backup of all eight amp memories.'
+      const { patches, system } = await onampbackup((count) => {
+        backupStatus = `Read ${count} of 9 amp slots…`
+      })
+      const date = new Intl.DateTimeFormat('sv-SE').format(new Date())
+      download(encodeAmpBackup(patches, system), `muramasa-backup-${date}.alb`)
+      backupStatus = 'Downloaded an amp backup with Panel, all eight memories, and amp-wide settings.'
     } catch (error) {
-      backupStatus = error instanceof Error ? error.message : 'Could not back up the amp memories.'
+      backupStatus = error instanceof Error ? error.message : 'Could not back up the amp.'
     }
   }
 
@@ -243,7 +250,11 @@
     input.value = ''
     backup = undefined
     try {
-      backup = { name: file.name, memories: decodeMemoryBackup(await file.text()) }
+      const text = await file.text()
+      const data = /\.alb$/i.test(file.name) ? decodeAmpBackup(text) : {
+        patches: decodeMemoryBackup(text).map((image, index) => ({ slot: index + 1, image })),
+      }
+      backup = { name: file.name, ...data }
       backupStatus = `Loaded ${file.name}. Review the restore before writing.`
     } catch (error) {
       backupStatus = error instanceof Error ? error.message : 'Could not open the backup.'
@@ -263,12 +274,10 @@
     restoreDialog.close()
     backupStatus = 'Checking restore destinations…'
     try {
-      await onrestore(restoreSource.memories, restoreNames, (slot) => {
-        backupStatus = `Verified ${slot} of 8 amp memories…`
-      })
-      backupStatus = 'Restored and verified all eight amp memories.'
+      await onrestore(restoreSource, restoreNames, (message) => { backupStatus = message })
+      backupStatus = `Restored and verified ${restoreSource.name}.`
     } catch (error) {
-      backupStatus = error instanceof Error ? error.message : 'Could not restore the amp memories.'
+      backupStatus = error instanceof Error ? error.message : 'Could not restore the amp backup.'
     }
   }
 </script>
@@ -315,7 +324,10 @@
             const action = select.value
             select.value = ''
             if (action === 'remove') confirmRemove(selected.name)
-            else if (action === 'restore') confirmRestore({ name: selected.name, memories: selected.patches.map(({ image }) => image) })
+            else if (action === 'restore') confirmRestore({
+              name: selected.name,
+              patches: selected.patches.map(({ image }, index) => ({ slot: index + 1, image })),
+            })
             else if (action) moveSet(Number(action))
           }}>
             <option value="">Choose an action</option>
@@ -421,13 +433,13 @@
 </section>
 
 <section class="inspector live-sets" aria-labelledby="memories-title">
-  <div class="inspector-head"><h2 id="memories-title">Amp memory backup</h2></div>
+  <div class="inspector-head"><h2 id="memories-title">Amp backup</h2></div>
   <div class="inspector-body">
     <div class="live-set-actions">
       <button class="button" type="button" disabled={!connected || busy} onclick={() => void backUp()}>Download backup</button>
       <label class="type-select">
-        <span>Open a Muramasa backup</span>
-        <input type="file" accept=".json" onchange={(event) => void selectBackup(event.currentTarget)} />
+        <span>Open an amp backup</span>
+        <input type="file" accept=".alb,.json" onchange={(event) => void selectBackup(event.currentTarget)} />
       </label>
       {#if backup}
         <button class="button" type="button" disabled={!connected || busy} onclick={() => confirmRestore(backup)}>Review restore</button>
@@ -437,18 +449,28 @@
   </div>
 </section>
 
-<dialog bind:this={restoreDialog} aria-labelledby="restore-title">
-  <h2 id="restore-title">Restore all eight amp memories</h2>
+<dialog bind:this={restoreDialog} class="backup-dialog" aria-labelledby="restore-title">
+  <h2 id="restore-title">Restore amp backup</h2>
   <form onsubmit={restore}>
-    <p class="hint">This overwrites every stored channel with the matching tone from {restoreSource?.name}.</p>
-    <ol class="restore-preview">
-      {#each restoreSource?.memories ?? [] as image, index (index)}
-        <li><strong>{channels[index + 1]}</strong> · {restoreNames[index + 1]} → {patchImageName(image) || 'Untitled'}</li>
-      {/each}
-    </ol>
+    <p class="hint">Restore the following data from {restoreSource?.name}.</p>
+    {#if restoreSource?.patches.length}
+      <ol class="restore-preview" aria-label="Amp slots to overwrite">
+        {#each restoreSource.patches as { slot, image } (slot)}
+          <li><strong>{channels[slot]}</strong>{slot ? ` · ${restoreNames[slot]}` : ''} → {patchImageName(image) || 'Untitled'}</li>
+        {/each}
+      </ol>
+    {/if}
+    {#if restoreSettings.length}
+      <p class="hint restore-settings">Settings to overwrite</p>
+      <ul class="restore-preview" aria-label="Amp settings to overwrite">
+        {#each restoreSettings as section (section)}
+          <li>{backupSettingTitles[section]}</li>
+        {/each}
+      </ul>
+    {/if}
     <div class="page-actions">
       <button class="button" type="button" onclick={() => restoreDialog.close()}>Cancel</button>
-      <button class="button primary" type="submit" disabled={busy || !connected}>Overwrite all eight memories</button>
+      <button class="button primary" type="submit" disabled={busy || !connected}>Overwrite amp data</button>
     </div>
   </form>
 </dialog>

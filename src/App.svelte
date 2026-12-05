@@ -1,6 +1,8 @@
 <script lang="ts">
   import { onDestroy, onMount } from 'svelte'
   import { version } from '../package.json'
+  import { backupSettingTitles } from './lib/amp-backup.ts'
+  import type { BackupRestore } from './lib/amp-backup.ts'
   import AmpChannels from './AmpChannels.svelte'
   import AmpSettings from './AmpSettings.svelte'
   import ChainTile from './ChainTile.svelte'
@@ -9,7 +11,7 @@
   import LiveSets from './LiveSets.svelte'
   import PowerButton from './PowerButton.svelte'
   import TempoPanel from './TempoPanel.svelte'
-  import { KatanaSession, usbUnavailableReason } from './lib/katana.ts'
+  import { channels, KatanaSession, usbUnavailableReason } from './lib/katana.ts'
   import type { Snapshot } from './lib/katana.ts'
   import { libraryId } from './lib/live-sets.ts'
   import { bypassOffset, effectColorBlocks, expressionAssignmentLimits, liveBlocks, modelOffset, parameters,
@@ -272,6 +274,22 @@
     }
   }
 
+  function restoreBackup(backup: BackupRestore, names: string[], progress: (message: string) => void) {
+    return runMemoryOperation(async (device) => {
+      try {
+        await device.restoreAmpBackup(backup, names,
+          (slot) => progress(`Verified ${channels[slot]}…`),
+          (section) => progress(`Verified ${backupSettingTitles[section]}…`),
+        )
+      } finally {
+        if (backup.settings && Object.keys(backup.settings).length) {
+          settings = undefined
+          settingsDraft = {}
+        }
+      }
+    }, backup.patches.length > 0)
+  }
+
   function previewPatch(image: PatchImage) {
     const expected = snapshot
     if (!session || !expected || usbBusy) return
@@ -521,8 +539,8 @@
           onwrite={async (slot, image, name) => { await runMemoryOperation((device) => device.writeMemory(slot, image, name), true) }}
           onpreview={previewPatch}
           onbackup={(progress) => runMemoryOperation((device) => device.captureMemories(progress))}
-          onrestore={(memories, names, progress) =>
-            runMemoryOperation((device) => device.restoreMemories(memories, names, progress), true)} />
+          onampbackup={(progress) => runMemoryOperation((device) => device.captureAmpBackup(progress))}
+          onrestore={restoreBackup} />
         <ul class="library-list" role="list">
           {#each filtered as item (item.id)}
             <li>

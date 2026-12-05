@@ -1,28 +1,13 @@
 import { libraryId } from './live-sets.ts'
 import type { LiveSet } from './live-sets.ts'
+import { mkiiDefaultBytes } from './original-katana-layout.ts'
+import { convertOriginalTsl } from './original-katana-tsl.ts'
 import { patchImageLayout } from './patch-image.ts'
 import type { PatchImage } from './patch-image.ts'
 
 const device = 'KATANA MkII'
 const revision = '0002'
-export const toneStudioPatchLimit = 15
-const legacyDefaults: Partial<Record<keyof PatchImage, number[]>> = {
-  'Fx(1)': [36, 50, 100, 0],
-  'Fx(2)': [36, 50, 100, 0],
-  Patch_1: [...Array(35).fill(0), 50, 0, 0, 7, 1, 50],
-  KnobAsgn: [0],
-  ExpPedalAsgn: [0],
-  ExpPedalAsgnMinMax: [0, 100],
-  GafcExp1Asgn: [0],
-  GafcExp1AsgnMinMax: [0, 100],
-  GafcExp2Asgn: [0],
-  GafcExp2AsgnMinMax: [0, 100],
-  FsAsgn: [0, 1],
-  Patch_Mk2V2: [0, 0, 0, 24, 13, 1, 24, 24, 14, 24],
-  'Contour(1)': [0, 50],
-  'Contour(2)': [0, 50],
-  'Contour(3)': [0, 50],
-}
+const toneStudioPatchLimit = 15
 
 function object(value: unknown): Record<string, unknown> | undefined {
   return value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : undefined
@@ -38,13 +23,15 @@ export function importTsl(text: string, fallbackName: string, id = libraryId): L
   } catch {
     throw new Error('This file is not valid Tone Studio JSON.')
   }
+  if (source?.device === 'GT') source = convertOriginalTsl(source)
   if (source?.device !== device || !['0000', '0001', revision].includes(String(source.formatRev))) {
-    throw new Error('Choose a KATANA MkII Live Set exported in Tone Studio revision 0000, 0001, or 0002.')
+    throw new Error('Choose a Katana MkII or original Katana Live Set exported from Tone Studio.')
   }
   const [group, ...extra] = Array.isArray(source.data) ? source.data : []
   if (!Array.isArray(group) || !group.length || extra.some((entry) => !Array.isArray(entry) || entry.length)) {
     throw new Error('This file does not contain a MkII Live Set.')
   }
+  const legacy = source.formatRev !== revision
   const patches = group.map((cell, index) => {
     const item = object(cell)
     const params = { ...object(item?.paramSet) }
@@ -59,15 +46,13 @@ export function importTsl(text: string, fallbackName: string, id = libraryId): L
     const image = {} as PatchImage
     for (const { key, size } of patchImageLayout) {
       const stored = params[keyFor(key)]
-      const defaults = source.formatRev !== revision ? legacyDefaults[key] ?? [] : []
-      const bytes = stored === undefined && defaults.length === size ? [] : stored
-      const append = Array.isArray(bytes) && bytes.length === size - defaults.length ? defaults : []
-      if (!Array.isArray(bytes) || bytes.length + append.length < size || !bytes.slice(0, size).every(
-        (byte) => typeof byte === 'string' && /^[0-7]?[0-9a-f]$/i.test(byte),
-      )) {
+      const bytes = stored === undefined && legacy && key !== 'PatchName' ? [] : stored
+      if (!Array.isArray(bytes) || (!legacy && bytes.length < size) || (key === 'PatchName' && bytes.length !== size)
+        || !bytes.slice(0, size).every((byte) => typeof byte === 'string' && /^[0-7]?[0-9a-f]$/i.test(byte))) {
         throw new Error(`Patch ${index + 1} has missing or invalid ${key} data.`)
       }
-      image[key] = [...bytes.slice(0, size).map((byte) => Number.parseInt(byte, 16)), ...append]
+      const supplied = bytes.slice(0, size).map((byte) => Number.parseInt(byte, 16))
+      image[key] = supplied.length < size ? [...supplied, ...mkiiDefaultBytes(key).slice(supplied.length)] : supplied
     }
     return { id: id(), image, source: { ...item, paramSet: params } }
   })

@@ -32,7 +32,7 @@ See the [ordered implementation plan](parity-plan.md) for the implementation ord
 | --- | --- | --- | --- |
 | Write amp memories | Write and name stored tones | Available | Capture or import a patch, name it, and confirm the destination. Muramasa reads back the written data |
 | Capture and organize amp tones | Import from the amp and organize Live Sets | Available | Capture the current patch, one stored patch, or all eight. Rename and reorder sets, and organize patches individually or in batches. Audition directly in the temporary patch |
-| Transfer `.tsl` files | Import and export Live Sets, including import from original Katana models | Partial | Imports MkII revisions 0000–0002 and exports revision 0002. Original Katana conversion remains open |
+| Transfer `.tsl` files | Import and export Live Sets, including import from original Katana models | Available | Imports MkII revisions 0000–0002, converts original Katana 1.0.0 Live Sets to MkII, and exports MkII revision 0002 |
 | Back up and restore amp memories | Import the amp’s tones as a Live Set and restore them | Available | Eight-slot JSON backup or restore from an eight-patch Live Set, with a destination preview and per-slot verification |
 | Tone Exchange | Browse and import shared tones | Partial | Opens the official catalog and imports downloaded MkII Live Sets. Direct in-app browsing and downloading remain open |
 

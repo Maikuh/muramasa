@@ -793,10 +793,53 @@ test('Tone Studio files preserve patch bytes and unknown fields when round-tripp
     patch.paramSet['UserPatch%Fx(1)'][0] = 'FF'
     assert.throws(() => importTsl(JSON.stringify(original), '', id), /Patch 1 has missing or invalid/)
     original.device = 'KATANA'
-    assert.throws(() => importTsl(JSON.stringify(original), '', id), /Choose a KATANA MkII/)
+    assert.throws(() => importTsl(JSON.stringify(original), '', id), /Choose a Katana MkII/)
   } finally {
     device.close()
   }
+})
+
+test('converts original Katana tones with MkII defaults and moves the active wah to Pedal FX', () => {
+  const source = {
+    device: 'GT',
+    version: '1.0.0',
+    liveSetData: { name: 'Legacy tones' },
+    patchList: [
+      {
+        name: 'Wah Lead',
+        note: 'Rock solo',
+        logPatchName: 'Wah',
+        params: {
+          chain_ptn: '1', preamp_a_gain: '72', delay_delay_time_h: 3, delay_delay_time_l: 116,
+          fxbox_sel_fx2b: 2, fxbox_asgn_fx2b_y: 2, fx2_on_off: 1,
+          fx2_sub_wah_type: 1, fx2_sub_wah_pedal_pos: 71, fx2_sub_wah_effect_level: 83,
+          gafc_exp2_assign_delay_max_h: 3, gafc_exp2_assign_delay_max_l: 100,
+        },
+      },
+      { params: { chain_ptn: 2, patch_name1: 75, patch_name2: '65' } },
+    ],
+  }
+  const set = importTsl(JSON.stringify(source), '')
+  const [lead, second] = set.patches
+  assert.equal(set.name, 'Legacy tones')
+  assert.equal(patchImageName(lead.image), 'Wah Lead')
+  assert.equal(lead.image.Patch_0[18], 72)
+  assert.deepEqual(lead.image['Delay(1)'].slice(2, 4), [3, 116])
+  assert.deepEqual(lead.image.Patch_2.slice(0, 4), [1, 0, 0, 1])
+  assert.equal(lead.image['Fx(2)'][0], 0)
+  assert.deepEqual(lead.image.Patch_1.slice(16, 24), [1, 0, 1, 71, 0, 100, 83, 0])
+  assert.deepEqual(lead.image.GafcExp2AsgnMinMax.slice(4, 6), [3, 100])
+  assert.deepEqual(lead.image['Contour(1)'], [0, 50])
+  assert.equal(second.image.Patch_2[0], 3)
+  assert.deepEqual(second.image.PatchName.slice(0, 2), [75, 65])
+  assert.equal((lead.source?.memo as { note: string }).note, 'Rock solo')
+  const exported = exportTsl(set)
+  assert.equal(JSON.parse(exported).device, 'KATANA MkII')
+  assert.deepEqual(importTsl(exported, '').patches.map(({ image }) => image), set.patches.map(({ image }) => image))
+  assert.throws(() => importTsl(JSON.stringify({ ...source, version: '2.0.0' }), ''), /format 1.0.0/)
+  assert.throws(() => importTsl(JSON.stringify({
+    ...source, patchList: [{ params: { preamp_a_gain: 'anything' } }],
+  }), ''), /invalid preamp_a_gain/)
 })
 
 test('memory backup restores each slot in order and stops after an unverified slot', async () => {

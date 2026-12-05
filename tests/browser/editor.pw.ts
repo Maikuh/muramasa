@@ -119,6 +119,10 @@ function installAmp() {
   let holdFirstSystemRead = true
   let failNameRefresh = false
   const storedNames = new Map<number, number[]>()
+  const live = new Uint8Array(2048)
+  const fxColor = 804 + 23
+  let colorWrites = 0
+  let snapshotReads = 0
   const input = new Port()
   const emit = (bytes: number[]) => queueMicrotask(() => {
     input.dispatchEvent(new MessageEvent('midimessage', { data: Uint8Array.from(bytes) }))
@@ -141,6 +145,21 @@ function installAmp() {
         failNameRefresh = true
         return
       }
+      const linear = low * 128 + offset
+      if (bytes[7] === 0x12 && high === 0x60 && linear === fxColor) {
+        live[fxColor] = bytes[12]
+        live[384 + 1] = 3
+        document.documentElement.dataset.colorWrites = String(++colorWrites)
+        // Switching color also changes the active model and may emit both updates.
+        reply(address, [live[fxColor]])
+        reply([0x60, 0, 3, 0], [live[384], live[385]])
+        return
+      }
+      if (bytes[7] === 0x12 && high === 0x60) {
+        live.set(bytes.slice(12, -2), linear)
+        document.documentElement.dataset.patchWrites = String(Number(document.documentElement.dataset.patchWrites ?? 0) + 1)
+        return
+      }
       if (bytes[7] !== 0x11) return
       if (high === 0x10 && middle === 1 && failNameRefresh) {
         failNameRefresh = false
@@ -151,10 +170,11 @@ function installAmp() {
       if (high === 0x7f) data = [8]
       else if (high === 0 && middle === 1) data = [0, slot]
       else if ((high === 0x60 || high === 0x10) && low === 0 && offset === 0 && size === 16) {
+        if (high === 0x60) document.documentElement.dataset.snapshotReads = String(++snapshotReads)
         const name = high === 0x60 ? `Current patch ${slot}` : `Stored patch ${middle}`
         data = (high === 0x10 ? storedNames.get(middle) : undefined)
           ?? Array.from(name.padEnd(16), (letter) => letter.charCodeAt(0))
-      }
+      } else if (high === 0x60) data = Array.from(live.subarray(linear, linear + size))
       if (high === 0 && middle === 0 && holdFirstSystemRead) {
         holdFirstSystemRead = false
         document.addEventListener('release-backup', () => reply(address, data), { once: true })
@@ -205,4 +225,42 @@ test('keeps a verified rename when channel-name refresh fails and offers retry',
   await page.getByRole('button', { name: 'Retry channel names' }).click()
   await expect(page.getByRole('button', { name: /New stored name/ })).toBeVisible()
   await expect(page.getByRole('button', { name: 'Retry channel names' })).toBeHidden()
+})
+
+test('switches FX color once without a second snapshot for echoed updates', async ({ page }) => {
+  await page.addInitScript(installAmp)
+  await page.goto('/')
+  await page.getByRole('button', { name: 'Connect USB', exact: true }).click()
+  await expect(page.getByRole('heading', { name: 'Current patch 5' })).toBeVisible()
+  await page.getByRole('button', { name: /^FX,/ }).click()
+  await page.clock.install()
+  const red = page.getByRole('group', { name: 'Effect color' }).getByRole('button', { name: 'Red' })
+  await red.click()
+  await expect(red).toHaveAttribute('aria-pressed', 'true')
+  // Let the background sync debounce elapse so a duplicate snapshot would be counted.
+  await page.clock.fastForward(250)
+  const root = page.locator('html')
+  await expect(root).toHaveAttribute('data-color-writes', '1')
+  await expect(root).toHaveAttribute('data-snapshot-reads', '2', { timeout: 500 })
+})
+
+test('keeps knob edits pending until Apply to amp', async ({ page }) => {
+  await page.addInitScript(installAmp)
+  await page.goto('/')
+  await page.getByRole('button', { name: 'Connect USB', exact: true }).click()
+  await expect(page.getByText('USB · Current amp sound')).toBeVisible()
+  const apply = page.getByRole('button', { name: 'Apply to amp' })
+  await expect(apply).toBeDisabled()
+
+  const gain = page.getByRole('spinbutton', { name: 'Gain value', exact: true })
+  await gain.fill('45')
+  await gain.press('Tab')
+  await expect(page.getByText('Changes waiting to be applied.')).toBeVisible()
+  await expect(page.locator('html[data-patch-writes]')).toHaveCount(0)
+
+  await apply.click()
+  await expect(page.getByText('Changes verified on the amp.')).toBeVisible()
+  await expect(page.locator('html')).toHaveAttribute('data-patch-writes', '1')
+  await expect(apply).toBeDisabled()
+  await expect(gain).toHaveValue('45')
 })

@@ -169,10 +169,10 @@
     return error instanceof Error ? error.message : 'The Katana connection failed.'
   }
 
-  let patchSyncPending = false
+  const patchUpdates = new Map<number | undefined, Uint8Array>()
 
   function endSession() {
-    patchSyncPending = false
+    patchUpdates.clear()
     window.clearTimeout(patchSyncTimer)
     patchSyncTimer = undefined
     session?.close()
@@ -361,29 +361,41 @@
 
   function schedulePatchSync(offset: number | undefined, data: Uint8Array) {
     if (usbNeedsRead) return
-    if (!usbBusy && snapshot && offset !== undefined && offset >= 16 && data.length === 1) {
-      const patch = snapshot.patch
-      const changed = liveBlocks.some((block) => {
-        const relativeOffset = offset - regions[block].base
-        if (relativeOffset < 0 || relativeOffset >= patch[block].length) return false
-        return data[0] !== patch[block][relativeOffset] && parameters(block, patch[block]).some(
-          (field) => relativeOffset >= field.offset && relativeOffset < field.offset + (field.width ?? 1),
-        )
-      })
-      if (!changed) return
-    }
-    patchSyncPending = true
+    patchUpdates.set(offset, data)
     queuePatchSync()
+  }
+
+  function needsPatchSync(current: Snapshot, offset: number | undefined, data: Uint8Array) {
+    // Channel and name notifications can require a read of the whole patch.
+    if (offset === undefined || offset < 16) return true
+    if (data.length > 1) {
+      return !liveBlocks.some((block) => {
+        const bytes = current.patch[block]
+        const start = offset - regions[block].base
+        return start >= 0 && start + data.length <= bytes.length
+          && data.every((value, index) => value === bytes[start + index])
+      })
+    }
+    return liveBlocks.some((block) => {
+      const bytes = current.patch[block]
+      const relativeOffset = offset - regions[block].base
+      if (relativeOffset < 0 || relativeOffset >= bytes.length || data[0] === bytes[relativeOffset]) return false
+      return parameters(block, bytes).some(
+        (field) => relativeOffset >= field.offset && relativeOffset < field.offset + (field.width ?? 1),
+      )
+    })
   }
 
   function queuePatchSync() {
     const device = session
-    if (!device || !patchSyncPending || usbBusy || usbNeedsRead || patchSyncTimer !== undefined || !snapshot) return
+    if (!device || !patchUpdates.size || usbBusy || usbNeedsRead || patchSyncTimer !== undefined || !snapshot) return
     patchSyncTimer = window.setTimeout(() => {
       patchSyncTimer = undefined
       const previous = snapshot
       if (session !== device || !previous || usbNeedsRead || usbBusy) return
-      patchSyncPending = false
+      const needsRead = Array.from(patchUpdates).some(([offset, data]) => needsPatchSync(previous, offset, data))
+      patchUpdates.clear()
+      if (!needsRead) return
       void runUsb(async () => {
         const current = await device.snapshot()
         const channelChanged = current.slot !== previous.slot
@@ -629,9 +641,12 @@
       {:else if showLive}
         <div class="page-heading">
           <div>
-            <p class="eyebrow">USB · Temporary patch</p>
+            <p class="eyebrow">USB · Current amp sound</p>
             <h1 class="patch-title" title={snapshot?.name}>{snapshot?.name ?? 'Katana MkII'}</h1>
             <p class="page-meta">{snapshot?.channel ?? 'Read the amp to sync the active patch.'}</p>
+            {#if snapshot}
+              <p class="hint">Edits affect the sound you’re playing. Recalling a channel can replace them. To save them, capture the current patch in Library.</p>
+            {/if}
           </div>
           <button class="button patch-refresh" onclick={readPatch} disabled={usbBusy || !session}
             title="Reload the amp’s current patch and clear staged edits">Refresh patch</button>
@@ -739,7 +754,7 @@
   <footer class="footer">
     <span>Muramasa v{version}</span>
     <span>{page === 'settings' ? 'Global settings over USB'
-      : showLive ? 'Temporary patch over USB' : 'Demo editing · No audio processing'}</span>
+      : showLive ? 'Live amp editing over USB' : 'Demo editing · No audio processing'}</span>
     {#if offlineReady}<span>Offline ready</span>{/if}
     <button class="footer-license" type="button" onclick={() => licenseDialog.showModal()}>License &amp; source</button>
     <div class="footer-links">

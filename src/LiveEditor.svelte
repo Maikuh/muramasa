@@ -203,7 +203,6 @@
 <section class="inspector" aria-labelledby="usb-title">
   <div class="inspector-head">
     <div>
-      <p class="eyebrow">Temporary patch</p>
       <h2 id="usb-title">{inspectorTitle}</h2>
     </div>
     <div class="inspector-actions">
@@ -212,10 +211,14 @@
         <PowerButton label={inspectorTitle} enabled={snapshot.patch[block][bypassOffset] === 1} {busy}
           ontoggle={() => ontoggle(block)} />
       {/if}
-      <button class="button primary" onclick={() => onapply(selected)} disabled={busy || !pending}>Apply edits</button>
+      <button class="button primary" onclick={() => onapply(selected)} disabled={busy || !pending} aria-describedby="live-edit-help">Apply to amp</button>
     </div>
   </div>
   <div class="inspector-body">
+    <p class="hint" id="live-edit-help">
+      Use Apply to amp to hear pending changes in this section. Power, model, and color changes take effect immediately.
+      {#if pending}<strong role="status">Changes waiting to be applied.</strong>{/if}
+    </p>
     {#if hasEffectColors(selected)}
       <EffectColors block={selected} values={snapshot.patch.colors} {busy} onchange={oncolor} />
     {/if}

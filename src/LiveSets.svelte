@@ -168,10 +168,8 @@
     const next = patchIds ? sets.map((set) => set.id === setId ? {
       ...set, patches: set.patches.filter(({ id }) => !patchIds.includes(id)),
     } : set) : sets.filter(({ id }) => id !== setId)
-    if (await persist(next, `Removed ${name}.`)) {
-      clearSelection(patchIds ?? selection)
-      removeDialog.close()
-    }
+    removeDialog.close()
+    if (await persist(next, `Removed ${name}.`)) clearSelection(patchIds ?? selection)
   }
 
   function confirmPreview(image: PatchImage) {

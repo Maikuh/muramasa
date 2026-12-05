@@ -2,7 +2,11 @@ import type { Address } from './sysex.ts'
 import { pack7, unpack7 } from './sysex.ts'
 import type { BlockId } from './tones.ts'
 
-export type LiveBlock = BlockId | 'ns' | 'routing' | 'cabinet'
+export type ChainNode = BlockId | 'ns' | 'eq' | 'pedal' | 'loop'
+export type BypassBlock = Exclude<ChainNode, 'amp'>
+export type LiveBlock = ChainNode | 'routing' | 'cabinet'
+
+export const bypassOffset = 0
 
 interface Option {
   value: number
@@ -26,7 +30,7 @@ const menu = (label: string, offset: number, options: Option[]): Parameter => ({
   label, offset, min: 0, max: Math.max(...options.map(({ value }) => value)), options,
 })
 const options = (labels: string[]): Option[] => labels.flatMap((label, value) => label ? [{ label, value }] : [])
-const enabled = menu('Effect', 0, options(['Bypassed', 'On']))
+const enabled = menu('Effect', bypassOffset, options(['Bypassed', 'On']))
 const ampVoices: Option[] = [
   { label: 'Acoustic', value: 1 }, { label: 'Clean', value: 8 }, { label: 'Crunch', value: 11 },
   { label: 'Lead', value: 24 }, { label: 'Brown', value: 23 },
@@ -102,8 +106,11 @@ export const regions = {
     dial('Density', 7, 10), dial('Effect level', 8), dial('Direct mix', 9),
   ] },
   ns: { base: 742, length: 3, fields: [
-    menu('Noise suppressor', 0, options(['Bypassed', 'On'])), dial('Threshold', 1), dial('Release', 2),
+    { ...enabled, label: 'Noise suppressor' }, dial('Threshold', 1), dial('Release', 2),
   ] },
+  eq: { base: 0x40, length: 1, fields: [enabled] },
+  pedal: { base: 720, length: 1, fields: [enabled] },
+  loop: { base: 738, length: 1, fields: [enabled] },
   routing: { base: 800, length: 4, fields: [
     menu('Chain pattern', 0, options(['Chain 1', 'Chain 2-1', 'Chain 3-1', 'Chain 4-1', 'Chain 2-2', 'Chain 3-2', 'Chain 4-2'])),
     menu('Send/return position', 1, options(['After amp', 'After reverb'])),
@@ -235,8 +242,6 @@ const patterns: BlockId[][] = [
   ['mod', 'boost', 'fx', 'amp', 'delay1'],
   ['mod', 'boost', 'fx', 'delay1', 'amp'],
 ]
-
-export type ChainNode = BlockId | 'ns' | 'eq' | 'pedal' | 'loop'
 
 export function signalChain(routing: ArrayLike<number>): ChainNode[] {
   const pattern = patterns[routing[0]]

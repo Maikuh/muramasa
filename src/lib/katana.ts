@@ -1,10 +1,10 @@
 import { identityRequest, katanaIdentity, parseData, requestData, setData, unpack7 } from './sysex.ts'
 import type { Address } from './sysex.ts'
 import {
-  algorithmParameters, liveBlocks, modelOffset, parameterBytes, parameters, parameterValue,
+  algorithmParameters, bypassOffset, liveBlocks, modelOffset, parameterBytes, parameters, parameterValue,
   patchAddress, regions, systemAddress, systemRegions,
 } from './mkii.ts'
-import type { LiveBlock, Parameter, Patch, Region, SystemSection, SystemSettings } from './mkii.ts'
+import type { BypassBlock, LiveBlock, Parameter, Patch, Region, SystemSection, SystemSettings } from './mkii.ts'
 
 const editorMode = [0x7f, 0, 0, 1] as const
 const protocolVersion = [0x7f, 0, 0, 0] as const
@@ -305,6 +305,27 @@ export class KatanaSession {
     }
     if (confirmed) throw new Error('The Katana switched channels, but the patch could not be read. Select Read patch to refresh.')
     throw new Error('The Katana did not confirm the channel change. Check the MIDI receive channel and read the patch.')
+  }
+
+  setBlockEnabled(block: BypassBlock, enabled: boolean, expected: Snapshot) {
+    return this.enqueue(() => this.writeBlockEnabled(block, enabled, expected))
+  }
+
+  private async writeBlockEnabled(block: BypassBlock, enabled: boolean, expected: Snapshot): Promise<Snapshot> {
+    const { base, fields: [field] } = regions[block]
+    const address = patchAddress(base + bypassOffset)
+    const value = Number(enabled)
+    const bytes = parameterBytes(field, value)
+    await this.requireChannel(expected.slot)
+    const [current] = await this.read(address, 1)
+    if (current !== expected.patch[block][bypassOffset]) {
+      throw new Error('The block changed on the amp. Read the patch again.')
+    }
+    await this.writeParameter(address, field, bytes, value, expected.slot)
+    await this.requireChannel(expected.slot)
+    const updated = expected.patch[block].slice()
+    updated[bypassOffset] = value
+    return { ...expected, patch: { ...expected.patch, [block]: updated } }
   }
 
   apply(block: LiveBlock, draft: Record<number, number>, expected: Snapshot) {

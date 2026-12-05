@@ -2,13 +2,15 @@
   import { onDestroy } from 'svelte'
   import AmpChannels from './AmpChannels.svelte'
   import AmpSettings from './AmpSettings.svelte'
+  import ChainTile from './ChainTile.svelte'
   import KnobControl from './KnobControl.svelte'
   import LiveEditor from './LiveEditor.svelte'
+  import PowerButton from './PowerButton.svelte'
   import TempoPanel from './TempoPanel.svelte'
   import { KatanaSession, usbUnavailableReason } from './lib/katana.ts'
   import type { Snapshot } from './lib/katana.ts'
-  import { modelOffset, regions, signalChain } from './lib/mkii.ts'
-  import type { LiveBlock, SystemSection, SystemSettings } from './lib/mkii.ts'
+  import { bypassOffset, modelOffset, regions, signalChain } from './lib/mkii.ts'
+  import type { BypassBlock, LiveBlock, SystemSection, SystemSettings } from './lib/mkii.ts'
   import type { TempoSettings } from './lib/tempo.ts'
   import { blocks, blockIds, defaultNoise, factoryTones, loadLibrary, saveLibrary } from './lib/tones.ts'
   import type { BlockId, Tone } from './lib/tones.ts'
@@ -269,6 +271,15 @@
     }
   }
 
+  function toggleLive(block: BypassBlock) {
+    const expected = snapshot
+    if (!expected || !session || usbNeedsRead || usbBusy) return
+    const enabled = expected.patch[block][bypassOffset] === 0
+    return runUsb(async (device) => {
+      snapshot = await device.setBlockEnabled(block, enabled, expected)
+    })
+  }
+
   function applyLive(block: LiveBlock) {
     const expected = snapshot
     const edits = liveDraft[block]
@@ -408,7 +419,7 @@
         </div>
         {#if snapshot}
           <LiveEditor {snapshot} {pendingModel} busy={usbBusy || usbNeedsRead} draft={liveDraft}
-            bind:tempo onstage={stage} onmodel={changeModel} onapply={applyLive} />
+            bind:tempo onstage={stage} onmodel={changeModel} onapply={applyLive} ontoggle={toggleLive} />
         {/if}
       {:else}
         <div class="page-heading">
@@ -442,25 +453,15 @@
             </label>
           </div>
           <ol class="chain demo-chain" role="list">
-            <li><button class:current={showNoise} class:bypassed={!noise.enabled} aria-pressed={showNoise}
-              onclick={() => { showNoise = true }}>
-              <span class="chain-top"><span class="chain-symbol" aria-hidden="true">⊣</span>
-                <span class="chain-led" class:enabled={noise.enabled} aria-hidden="true"></span></span>
-              <span class="chain-label">NS</span>
-              <span class="chain-value">{noise.enabled ? 'Noise gate' : 'Bypassed'}</span>
-            </button></li>
+            <ChainTile label="Noise suppressor" short="NS" symbol="⊣" enabled={noise.enabled} selected={showNoise}
+              state={noise.enabled ? 'Noise gate' : 'Bypassed'} onselect={() => { showNoise = true }}
+              ontoggle={() => updateNoise({ enabled: !noise.enabled })} />
             {#each demoChain as id (id)}
-              <li>
-                <button class:current={!showNoise && block === id} class:bypassed={!tone.blocks[id].enabled}
-                  aria-pressed={!showNoise && block === id} onclick={() => { block = id; showNoise = false }}>
-                  <span class="chain-top">
-                    <span class="chain-symbol" aria-hidden="true">{blocks[id].symbol}</span>
-                    <span class="chain-led" class:enabled={tone.blocks[id].enabled} aria-hidden="true"></span>
-                  </span>
-                  <span class="chain-label">{id === 'mod' ? 'Mod' : id === 'amp' ? 'Amp' : blocks[id].label}</span>
-                  <span class="chain-value">{tone.blocks[id].enabled ? tone.blocks[id].type : 'Bypassed'}</span>
-                </button>
-              </li>
+              <ChainTile label={blocks[id].label} short={id === 'mod' ? 'Mod' : id === 'amp' ? 'Amp' : blocks[id].label}
+                symbol={blocks[id].symbol} enabled={tone.blocks[id].enabled} selected={!showNoise && block === id}
+                state={tone.blocks[id].enabled ? tone.blocks[id].type : 'Bypassed'}
+                onselect={() => { block = id; showNoise = false }}
+                ontoggle={id === 'amp' ? undefined : () => updateBlock(id, { enabled: !tone.blocks[id].enabled })} />
             {/each}
           </ol>
         </section>
@@ -472,11 +473,11 @@
               <h2 id="block-heading">{showNoise ? 'Noise suppressor' : blocks[block].label}</h2>
             </div>
             {#if showNoise}
-              <button class="button" aria-pressed={noise.enabled}
-                onclick={() => updateNoise({ enabled: !noise.enabled })}>{noise.enabled ? 'On' : 'Bypassed'}</button>
+              <PowerButton label="Noise suppressor" enabled={noise.enabled}
+                ontoggle={() => updateNoise({ enabled: !noise.enabled })} />
             {:else if block !== 'amp'}
-              <button class="button" aria-pressed={current.enabled} aria-label={current.enabled ? 'On (bypass block)' : 'Bypassed (enable block)'}
-                onclick={() => updateBlock(block, { enabled: !current.enabled })}>{current.enabled ? 'On' : 'Bypassed'}</button>
+              <PowerButton label={blocks[block].label} enabled={current.enabled}
+                ontoggle={() => updateBlock(block, { enabled: !current.enabled })} />
             {/if}
           </div>
           <div class="inspector-body">

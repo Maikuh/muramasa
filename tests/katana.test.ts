@@ -5,6 +5,7 @@ import { pack7, parseData, requestData, setData } from '../src/lib/sysex.ts'
 import type { Address } from '../src/lib/sysex.ts'
 import { delayFor, tapTempo } from '../src/lib/tempo.ts'
 import { canMoveChainBlock, moveChainBlock, signalChain } from '../src/lib/mkii.ts'
+import type { BypassBlock } from '../src/lib/mkii.ts'
 import { factoryTones, loadLibrary, saveLibrary } from '../src/lib/tones.ts'
 
 const delay1 = [0x60, 0, 5, 2] as const
@@ -221,8 +222,8 @@ test('the session serializes whole operations and spaces out parameter writes', 
     const firstName = amp.sent.findIndex((packet) => packet[8] === 0x10)
     assert.ok(firstName > amp.sent.findLastIndex((packet) => packet[8] === 0x60))
 
-    const first = device.apply('boost', { 0: 1 }, patch)
-    const second = device.apply('mod', { 0: 0 }, patch)
+    const first = device.setBlockEnabled('boost', true, patch)
+    const second = device.setBlockEnabled('mod', false, patch)
     await Promise.all([first, second])
     const times = amp.sentAt.filter((_, index) => amp.sent[index][7] === 0x12 && amp.sent[index][8] === 0x60)
     assert.equal(times.length, 2)
@@ -287,6 +288,60 @@ test('USB edits noise suppressor and chain fields at the bench-verified addresse
     ])
   } finally {
     session.close()
+  }
+})
+
+test('quick bypass writes the switch byte for each block without rereading the patch', async () => {
+  const { amp, writes, liveMemory } = mockAmp()
+  const device = await KatanaSession.connect(() => {})
+  const targets: [BypassBlock, Address][] = [
+    ['boost', [0x60, 0, 0, 0x10]], ['mod', [0x60, 0, 1, 0]],
+    ['fx', [0x60, 0, 3, 0]], ['delay1', [0x60, 0, 5, 0]],
+    ['delay2', [0x60, 0, 5, 0x20]], ['reverb', [0x60, 0, 5, 0x40]],
+    ['ns', [0x60, 0, 5, 0x66]], ['eq', [0x60, 0, 0, 0x40]],
+    ['pedal', [0x60, 0, 5, 0x50]], ['loop', [0x60, 0, 5, 0x62]],
+  ]
+  try {
+    const startingPatch = await device.snapshot()
+    let patch = startingPatch
+    const originalMemory = liveMemory.slice()
+    const start = amp.sent.length
+    for (const [block] of targets) {
+      const enabled = startingPatch.patch[block][0] === 0
+      patch = await device.setBlockEnabled(block, enabled, patch)
+      assert.equal(patch.patch[block][0], Number(enabled))
+      assert.deepEqual(patch.patch[block].slice(1), startingPatch.patch[block].slice(1))
+    }
+    const packets = targets.map(([block, address]) => setData(0, address, [Number(!startingPatch.patch[block][0])]))
+    assert.deepEqual(writes(), packets)
+    assert.ok(amp.sent.slice(start).filter((packet) => packet[7] === 0x11 && packet[8] === 0x60).every(
+      (packet) => targets.some(([, address]) => address.every((byte, index) => packet[8 + index] === byte))
+        && packet[15] === 1,
+    ))
+    for (const [, [, , page, byte]] of targets) originalMemory[page * 128 + byte] ^= 1
+    assert.deepEqual(liveMemory, originalMemory)
+  } finally {
+    device.close()
+  }
+})
+
+test('quick bypass fails on a changed channel, stale switch or unacknowledged write', async () => {
+  const { amp, liveMemory, writes } = mockAmp()
+  const device = await KatanaSession.connect(() => {})
+  try {
+    const patch = await device.snapshot()
+    amp.channel++
+    await assert.rejects(device.setBlockEnabled('boost', true, patch), /changed channels/)
+    amp.channel = patch.slot
+    liveMemory[0x10] = 1
+    await assert.rejects(device.setBlockEnabled('boost', true, patch), /block changed/)
+    assert.equal(writes().length, 0)
+    liveMemory[0x10] = 0
+    amp.holdWrites = true
+    await assert.rejects(device.setBlockEnabled('boost', true, patch), /different value/)
+    assert.deepEqual(writes(), [setData(0, [0x60, 0, 0, 0x10], [1])])
+  } finally {
+    device.close()
   }
 })
 

@@ -26,6 +26,7 @@ See the [ordered implementation plan](parity-plan.md) for the implementation ord
 | Pedal FX | Edit pedal effects and their parameters | Available | Pedal Wah, Pedal Bend, and Wah 95E with model-specific controls |
 | Send/return loop | Placement, mode, and levels | Available | Placement, bypass, Series or Parallel mode, and independent send and return levels |
 | Amp Solo | Solo, Solo level, and Solo EQ | Available | Independent Solo switch, level, and three-band EQ |
+| Artist Solo Delay | Dedicated Solo Delay with carryover, filter, and modulation | Available on Artist MkII and Artist MkII Head | Separate editor and bypass. Edits and file round-trips verified with simulated MIDI |
 | Sync after amp-side changes | Connected editor refreshes its current state | Available | Refreshes from patch and channel messages the amp reports, preserves unrelated staged edits, and flags conflicting edits |
 
 ## Memories and library
@@ -47,6 +48,7 @@ See the [ordered implementation plan](parity-plan.md) for the implementation ord
 | Line Out | Air Feel and custom mic settings | Available | Rec, Live, and Blend, plus two custom mic memories |
 | USB audio and MIDI configuration | USB audio routing and MIDI settings | Available | USB levels, routing and loopback, MIDI receive channel, CC assignments, and memory program numbers |
 | Power Amp In filtering | Power Amp In system settings | Available | High-pass slope and frequency with input gain |
+| Artist Power Control | Customize the middle power switch position | Available on Artist MkII and Artist MkII Head | 10–90% in 10% steps. Edits and backup verified with simulated MIDI |
 | Knob, footswitch, and expression assignments | Panel knob, rear jack, GA-FC, and GA-FC EX controls | Available on compatible models | Effect-knob targets, footswitch and expression assignments, per-effect heel and toe limits, GA-FC EX Expand inputs, MIDI CC assignments, and amp-wide function-mode switches |
 
 ## Muramasa extras

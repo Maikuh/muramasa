@@ -40,7 +40,7 @@
   }
 
   let { model, snapshot, busy, pendingModel, draft, tempo = $bindable(), onstage, onmodel, onapply, ontoggle, oncolor }: Props = $props()
-  let selected = $state<ChainNode | 'routing' | 'cabinet' | 'solo' | 'assignments'>('amp')
+  let selected = $state<ChainNode | 'routing' | 'cabinet' | 'solo' | 'soloDelay' | 'assignments'>('amp')
   let assignmentEffect = $state(0)
   let assignmentInput = $state(0)
   let dragged = $state<BlockId>()
@@ -60,6 +60,7 @@
     : selected === 'routing' ? 'Routing'
     : selected === 'cabinet' ? 'Cabinet and contour'
     : selected === 'solo' ? 'Amp solo'
+    : selected === 'soloDelay' ? 'Solo Delay'
     : selected === 'assignments' ? 'Control assignments'
     : isUtility(selected) ? utilityNodes[selected].label : blocks[selected].label)
   const contourBase = $derived(contourBases[
@@ -169,6 +170,10 @@
       </button>
       <button class="button" class:current={selected === 'solo'} aria-pressed={selected === 'solo'}
         onclick={() => { selected = 'solo' }}>Solo</button>
+      {#if model.artistControls}
+        <button class="button" class:current={selected === 'soloDelay'} aria-pressed={selected === 'soloDelay'}
+          onclick={() => { selected = 'soloDelay' }}>Solo Delay</button>
+      {/if}
       <button class="button" class:current={selected === 'assignments'} aria-pressed={selected === 'assignments'}
         onclick={() => { selected = 'assignments' }}>Assignments</button>
     </div>

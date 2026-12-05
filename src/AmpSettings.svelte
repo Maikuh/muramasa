@@ -18,6 +18,7 @@
     { id: 'globalEq', title: 'Global EQ' },
     { id: 'lineOut', title: 'Line Out' },
     { id: 'powerAmpIn', title: 'Power Amp In' },
+    { id: 'powerControl', title: 'Power Control' },
     { id: 'usbAudio', title: 'USB Audio' },
     { id: 'gafc', title: 'GA-FC function switches' },
     { id: 'midi', title: 'MIDI' },

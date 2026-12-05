@@ -2,7 +2,7 @@ import { libraryId } from './live-sets.ts'
 import type { LiveSet } from './live-sets.ts'
 import { mkiiDefaultBytes } from './original-katana-layout.ts'
 import { convertOriginalTsl } from './original-katana-tsl.ts'
-import { gafcPatchLayout, patchImageLayout } from './patch-image.ts'
+import { gafcPatchLayout, patchImageLayout, soloDelayLayout } from './patch-image.ts'
 import type { PatchImage } from './patch-image.ts'
 
 const device = 'KATANA MkII'
@@ -96,6 +96,12 @@ function readMkIIPatch(cell: unknown, index: number, formatRev: string, fillMiss
     }
     const supplied = bytes.slice(0, size).map((byte) => Number.parseInt(byte, 16))
     image[key] = supplied.length < size ? [...supplied, ...mkiiDefaultBytes(key).slice(supplied.length)] : supplied
+    if (key === 'Patch_Mk2V2') {
+      const delay = bytes.slice(size, size + soloDelayLayout.size)
+      if (delay.length === soloDelayLayout.size && delay.every(isHex)) {
+        image.SoloDelay = delay.map((byte) => Number.parseInt(byte, 16))
+      }
+    }
   }
   for (const { key, size } of gafcPatchLayout) {
     const stored = params[keyFor(key)]
@@ -114,8 +120,10 @@ export function encodeToneStudioPatch(image: PatchImage, source?: Record<string,
     if (!bytes) continue
     const paramKey = keyFor(key)
     const stored = original?.[paramKey]
-    const end = Array.isArray(stored) ? stored.slice(size) : []
-    paramSet[paramKey] = [...bytes.map(hex), ...end]
+    // Tone Studio appends Solo Delay to the existing MkII Solo EQ block.
+    const delay = key === 'Patch_Mk2V2' ? image.SoloDelay ?? [] : []
+    const end = Array.isArray(stored) ? stored.slice(size + delay.length) : []
+    paramSet[paramKey] = [...bytes.map(hex), ...delay.map(hex), ...end]
   }
   return { memo: '', ...source, paramSet }
 }

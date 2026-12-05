@@ -5,6 +5,7 @@
   import type { KatanaModel } from './lib/katana-model.ts'
   import { libraryId, loadLiveSets, saveLiveSets } from './lib/live-sets.ts'
   import type { LiveSet } from './lib/live-sets.ts'
+  import { systemFields } from './lib/mkii.ts'
   import { decodeMemoryBackup, patchImageName, renamePatchImage } from './lib/patch-image.ts'
   import type { PatchImage } from './lib/patch-image.ts'
   import { exportTsl, importToneStudioBackup, importTsl } from './lib/tsl.ts'
@@ -43,7 +44,7 @@
   let restoreSource = $state.raw<RestoreSource>()
   let restoreNames = $state.raw<string[]>([])
   let backupStatus = $state('')
-  const restoreSettings = $derived(backupSettingSections.filter((section) => restoreSource?.settings?.[section]))
+  const restoreSettings = $derived(availableBackupSettings(restoreSource, model))
   const selected = $derived(sets.find(({ id }) => id === setId) ?? sets[0])
   const selection = $derived(selected?.patches.filter(({ id }) => checked.includes(id)).map(({ id }) => id) ?? [])
 
@@ -273,9 +274,20 @@
       backupStatus = `This backup contains channels unavailable on ${amp.name}. Import it as a Live Set to transfer individual tones.`
       return
     }
+    if (!source.patches.length && !availableBackupSettings(source, amp).length) {
+      backupStatus = `This backup has no settings available on ${amp.name}.`
+      return
+    }
     restoreSource = source
     restoreNames = channels.map((channel, slot) => names[slot] || channel)
     restoreDialog.showModal()
+  }
+
+  function availableBackupSettings(source?: BackupRestore, amp?: KatanaModel) {
+    return backupSettingSections.filter((section) => {
+      const values = source?.settings?.[section]
+      return values && systemFields(section, amp).some(({ offset }) => Object.hasOwn(values, offset))
+    })
   }
 
   async function restore(event: SubmitEvent) {

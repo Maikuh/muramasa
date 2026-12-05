@@ -2,13 +2,14 @@ import type { Address } from './sysex.ts'
 import { expressionInputs, expressionRanges, panelKnobTargets } from './assignments.ts'
 import { hasSlot } from './katana-model.ts'
 import type { KatanaModel } from './katana-model.ts'
+import { soloDelayLayout } from './patch-image.ts'
 import { pack7, unpack7 } from './sysex.ts'
 import type { BlockId } from './tones.ts'
 import { MAX_DELAY, MIN_DELAY } from './tempo.ts'
 
 export type ChainNode = BlockId | 'ns' | 'eq' | 'eq2' | 'pedal' | 'loop'
-export type BypassBlock = Exclude<ChainNode, 'amp'> | 'solo'
-export type LiveBlock = ChainNode | 'routing' | 'cabinet' | 'colors' | 'solo' | 'assignments'
+export type BypassBlock = Exclude<ChainNode, 'amp'> | 'solo' | 'soloDelay'
+export type LiveBlock = ChainNode | 'routing' | 'cabinet' | 'colors' | 'solo' | 'soloDelay' | 'assignments'
 
 export const bypassOffset = 0
 
@@ -248,6 +249,13 @@ export const regions = {
     db('Mid gain', soloEqBase + 6, 12, 0.5), db('High gain', soloEqBase + 7, 12, 0.5),
     menu('High cut', soloEqBase + 8, highCut), db('EQ level', soloEqBase + 9, 12, 0.5),
   ] },
+  soloDelay: { base: soloDelayLayout.base, length: soloDelayLayout.size, fields: [
+    enabled, menu('Carryover', 1, switchOptions),
+    { label: 'Time', offset: 2, min: MIN_DELAY, max: MAX_DELAY, width: 2, unit: 'ms' },
+    dial('Feedback', 4), dial('Effect level', 5, 120), dial('Direct mix', 6),
+    menu('Filter', 7, options(['Off', 'Analog', 'Tape Echo'])), menu('High cut', 8, highCut),
+    menu('Modulation', 9, switchOptions), dial('Modulation rate', 10), dial('Modulation depth', 11),
+  ] },
   assignments: { base: 830, length: footswitchOffset + 2,
     spans: [[0, 5], [panelKnobOffset, panelKnobTargets.length], [gafcControlOffset, 8], [footswitchOffset, 2],
       ...expressionInputs.flatMap((input) => [[input.parameter, panelKnobTargets.length], [input.limits, 78]] as const)], fields: [
@@ -322,6 +330,9 @@ export const systemRegions = {
   gafc: { base: 0xa0, length: 5, fields: [
     ...['CH 1', 'CH 2', 'CH 3', 'CH 4', 'Panel'].map((label, index) => menu(label, index, gafcSwitchFunctions)),
   ] },
+  powerControl: { base: 0x2f, length: 1, fields: [
+    menu('Middle position', 0, options(['10%', '20%', '30%', '40%', '50% (half power)', '60%', '70%', '80%', '90%'])),
+  ] },
 } satisfies Record<string, Region>
 
 export type SystemSection = keyof typeof systemRegions
@@ -330,6 +341,7 @@ export type SystemSettings = Record<SystemSection, Uint8Array>
 export function systemFields(section: SystemSection, model?: KatanaModel): Parameter[] {
   const fields = systemRegions[section].fields
   if (section === 'gafc') return model?.gaFc === false ? [] : fields
+  if (section === 'powerControl') return model && !model.artistControls ? [] : fields
   if (section !== 'midi' || !model) return fields
   return fields.filter(({ offset }) => {
     if (offset >= basicMidiLength) return model.gaFc
@@ -341,6 +353,7 @@ export function systemFields(section: SystemSection, model?: KatanaModel): Param
 }
 
 export function supportsPatchField(model: KatanaModel, block: LiveBlock, offset: number) {
+  if (block === 'soloDelay') return !!model.artistControls
   if (block === 'loop' || (block === 'routing' && offset === 1)) return model.effectsLoop
   if (block === 'assignments' && !model.gaFc) {
     // The first expression input is the jack on the amp. The others are on the GA-FC.

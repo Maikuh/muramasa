@@ -29,7 +29,7 @@ Use simulated MIDI for validation of addresses, bounds, stale state, and readbac
 | Effort | Work | Completion check |
 | --- | --- | --- |
 | Medium | Remaining bench verification | Verify a stored change after a power cycle, confirm physical full restore and the remaining settings writes, and exercise GA-FC, GA-FC EX, and expression assignments on the relevant controllers |
-| Large | Expand firmware and model coverage | USB identity selects the MkII model and its memory layout. Katana-100 MkII detection passed hardware readback. The four-slot Katana-50 MkII and eight-slot 50 MkII EX layouts passed simulated MIDI. Verify both 50 variants on hardware and exercise the Artist-only controls on compatible equipment. |
+| Large | Verify other MkII models and firmware | USB identity selects the MkII model and its memory layout. The four-slot Katana-50 MkII and eight-slot 50 MkII EX layouts passed simulated MIDI. The Artist MkII and Artist MkII Head expose Solo Delay and middle-position Power Control, verified with simulated MIDI. Bench coverage beyond the Katana-100 MkII v2.00 is still open. |
 | External dependency | Direct Tone Exchange integration | Verify a supported catalog and download integration and test it through the same MkII importer |
 
 The [Katana-50 MkII](https://www.boss.info/us/products/katana-50_mk2/) has four memories in two banks. The [Katana-50 MkII EX](https://www.boss.info/us/products/katana-50_mk2_ex/) has eight accessible through Tone Studio and a foot controller. The standard 50 uses the fixed slots 0, 1, 2, 5, and 6 including Panel. Its All Data Backup preserves those positions and uses empty entries for the four unavailable slots.

@@ -24,8 +24,9 @@ See the [Tone Studio feature comparison](docs/tone-studio-parity.md) for coverag
 | Katana-100 MkII, firmware v2.00 | Tested on hardware with eight memories |
 | Katana-50 MkII | Four-memory layout, recall, and backup tested with simulated MIDI |
 | Katana-50 MkII EX | Eight-memory layout tested with simulated MIDI |
-| Katana-100/212 MkII, Head MkII, Artist MkII, Artist MkII Head | Recognized, pending hardware testing |
-| MkII firmware other than v2.00 | Pending hardware testing. Muramasa exposes the v2.00 controls |
+| Katana-Artist MkII and Artist MkII Head | Solo Delay and middle-position Power Control tested with simulated MIDI |
+| Katana-100/212 MkII and Head MkII | Recognized, pending hardware testing |
+| MkII firmware other than v2.00 | Pending hardware testing |
 | Original Katana, Katana Gen 3, and other Katana families | Unsupported |
 
 | Browser | USB editing | Demo and library |

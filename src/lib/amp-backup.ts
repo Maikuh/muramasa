@@ -17,6 +17,7 @@ export const backupSystemLayout = [
   { key: 'LineoutCustomSetting(1)', base: 0x92, size: 3 },
   { key: 'LineoutCustomSetting(2)', base: 0x98, size: 3 },
   { key: 'GafcSetting', base: systemRegions.gafc.base, size: systemRegions.gafc.length },
+  { key: 'SysPwrAdj', base: systemRegions.powerControl.base, size: systemRegions.powerControl.length },
 ] as const
 
 export const backupSettingTitles = {
@@ -26,12 +27,15 @@ export const backupSettingTitles = {
   usbAudio: 'USB Audio',
   midi: 'MIDI',
   gafc: 'GA-FC function switches',
+  powerControl: 'Power Control',
 } satisfies Record<SystemSection, string>
 
 export const backupSettingSections = Object.keys(backupSettingTitles) as SystemSection[]
 
 type BackupBlock = typeof backupSystemLayout[number]['key']
-export type BackupSystemImage = Record<Exclude<BackupBlock, 'GafcSetting'>, number[]> & { GafcSetting?: number[] }
+type ModelSpecificBlock = 'GafcSetting' | 'SysPwrAdj'
+export type BackupSystemImage = Record<Exclude<BackupBlock, ModelSpecificBlock>, number[]>
+  & Partial<Record<ModelSpecificBlock, number[]>>
 export type AmpBackupImage = { patches: (PatchImage | null)[]; system: BackupSystemImage; model: KatanaModel }
 export type StoredTone = { slot: number; image: PatchImage }
 export type BackupSettings = Partial<Record<SystemSection, Record<number, number>>>

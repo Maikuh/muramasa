@@ -91,6 +91,7 @@ function mockAmp(modelCode = 0x06) {
   liveMemory[835] = 1
   liveMemory.set([0, 50], 788)
   liveMemory.set([0, 0, 0, 24, 13, 1, 24, 24, 14, 24], 1936)
+  liveMemory.set([0, 1, ...pack7(400, 2), 22, 50, 100, 0, 10, 0, 40, 55], 1946)
   liveMemory.set([1, 0, 2, 1, 1, 2, 6, 5], 1920)
   liveMemory.set([1, 50], 1968)
   liveMemory.set([2, 50], 1976)
@@ -98,6 +99,7 @@ function mockAmp(modelCode = 0x06) {
   systemMemory[0x29] = 1
   systemMemory.set([20, 50, 25, 1, 0, 0, 50], 1)
   systemMemory.set([0, 0, 20], 0x2b)
+  systemMemory[0x2f] = 4
   for (const base of [0x30, 0x50, 0x70]) {
     systemMemory.set([0, 1, 4, 20, 12, 2, 18, 23, 1, 20, 20, 14, 20], base)
     systemMemory.fill(24, base + 13, base + 24)
@@ -960,7 +962,9 @@ test('All Data Backup captures Panel, memories, and system blocks and restores r
     assert.ok(patches[0] && patches[8])
     assert.equal(patchImageName(patches[0]), 'Stored patch 0')
     assert.deepEqual(system.Info, [0, 5])
-    for (const { key, size } of backupSystemLayout) assert.equal(system[key]?.length, size)
+    for (const { key, size } of backupSystemLayout) {
+      assert.equal(system[key]?.length, key === 'SysPwrAdj' ? undefined : size)
+    }
     assert.equal(amp.sent.filter((message) => message[7] === 0x12).length, 1) // Enter editor mode.
 
     patches[0] = renamePatchImage(patches[0], 'Backup Panel')
@@ -1182,6 +1186,60 @@ test('Katana-50 MkII EX keeps eight memories and GA-FC support', async () => {
     assert.equal((await session.channelNames())[8], 'Stored patch 8')
   } finally {
     session.close()
+  }
+})
+
+test('Artist MkII models edit and preserve dedicated Solo Delay and Power Control', async () => {
+  for (const modelCode of [0x09, 0x0b]) {
+    const { amp, writes } = mockAmp(modelCode)
+    const device = await KatanaSession.connect(() => {})
+    try {
+      let snapshot = await device.snapshot()
+      assert.equal(snapshot.patch.soloDelay.length, 12)
+      snapshot = await device.setBlockEnabled('soloDelay', true, snapshot)
+      snapshot = await device.apply('soloDelay', { 2: 900, 5: 120, 7: 2, 9: 1 }, snapshot)
+      assert.equal(snapshot.patch.soloDelay[5], 120)
+      assert.deepEqual(writes(), [
+        setData(0, [0x60, 0, 0x0f, 0x1a], [1]), setData(0, [0x60, 0, 0x0f, 0x1c], pack7(900, 2)),
+        setData(0, [0x60, 0, 0x0f, 0x1f], [120]), setData(0, [0x60, 0, 0x0f, 0x21], [2]),
+        setData(0, [0x60, 0, 0x0f, 0x23], [1]),
+      ])
+      const image = await device.capturePatch()
+      const set = { id: 'artist', name: 'Artist', patches: [{ id: 'tone', image }] }
+      const file = JSON.parse(exportTsl(set))
+      const block = file.data[0][0].paramSet['UserPatch%Patch_Mk2V2']
+      assert.equal(block.length, 22)
+      block.push('7F')
+      const imported = importTsl(JSON.stringify(file), '')
+      assert.deepEqual(imported.patches[0].image, image)
+      assert.deepEqual(JSON.parse(exportTsl(imported)).data[0][0].paramSet['UserPatch%Patch_Mk2V2'], block)
+
+      const settings = await device.settings()
+      assert.deepEqual([...settings.powerControl], [4])
+      const start = amp.sent.length
+      assert.deepEqual([...await device.applySettings('powerControl', { 0: 2 }, settings.powerControl)], [2])
+      assert.deepEqual(amp.sent.slice(start).filter((msg) => msg[7] === 0x12), [setData(0, [0, 0, 0, 0x2f], [2])])
+      const backup = await device.captureAmpBackup(() => {})
+      const archive = decodeAmpBackup(encodeAmpBackup(backup.patches, backup.system, backup.model))
+      assert.equal(archive.settings?.powerControl?.[0], 2)
+      assert.deepEqual(archive.patches[0].image.SoloDelay, backup.patches[0]?.SoloDelay)
+    } finally {
+      device.close()
+    }
+  }
+
+  const { amp } = mockAmp()
+  const other = await KatanaSession.connect(() => {})
+  try {
+    const snapshot = await other.snapshot()
+    const settings = await other.settings()
+    await assert.rejects(other.setBlockEnabled('soloDelay', true, snapshot), /requires a Katana-Artist/)
+    await assert.rejects(other.apply('soloDelay', { 2: 800 }, snapshot), /does not support/)
+    await assert.rejects(other.applySettings('powerControl', { 0: 2 }, settings.powerControl), /does not support/)
+    assert.ok(!amp.sent.some((message) => message.slice(8, 12).join(',') === '96,0,15,26'
+      || message.slice(8, 12).join(',') === '0,0,0,47'))
+  } finally {
+    other.close()
   }
 })
 

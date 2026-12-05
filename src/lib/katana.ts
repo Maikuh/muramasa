@@ -10,7 +10,7 @@ import {
 import type { BypassBlock, LiveBlock, Parameter, Patch, Region, SystemSection, SystemSettings } from './mkii.ts'
 import { backupSettingSections, backupSettingTitles, backupSystemLayout } from './amp-backup.ts'
 import type { BackupRestore, BackupSystemImage } from './amp-backup.ts'
-import { gafcPatchLayout, isPatchImage, patchImageLayout, patchImageName } from './patch-image.ts'
+import { gafcPatchLayout, isPatchImage, patchImageLayout, patchImageName, soloDelayLayout } from './patch-image.ts'
 import type { PatchImage } from './patch-image.ts'
 
 const editorMode = [0x7f, 0, 0, 1] as const
@@ -22,7 +22,8 @@ const patchStatusStart = 848
 const patchStatusEnd = 866
 const parameterWriteIntervalMs = 25
 const patchWriteChunkSize = 128
-const fullPatchLayout = [...patchImageLayout, ...gafcPatchLayout]
+const patchLayoutWithGafc = [...patchImageLayout, ...gafcPatchLayout]
+const artistPatchLayout = [...patchLayoutWithGafc, soloDelayLayout]
 const midiPermissionMessage = 'Allow MIDI with SysEx for this site, then try again. In Firefox, approve the site permission add-on if prompted.'
 
 export function usbUnavailableReason() {
@@ -86,7 +87,8 @@ export class KatanaSession {
   }
 
   private get patchLayout() {
-    return this.model.gaFc ? fullPatchLayout : patchImageLayout
+    if (this.model.artistControls) return artistPatchLayout
+    return this.model.gaFc ? patchLayoutWithGafc : patchImageLayout
   }
 
   private constructor(
@@ -225,7 +227,7 @@ export class KatanaSession {
 
   private async readBlock(block: LiveBlock) {
     const region: Region = regions[block]
-    if (block === 'loop' && !this.model.effectsLoop) return new Uint8Array(region.length)
+    if (!supportsPatchField(this.model, block, bypassOffset)) return new Uint8Array(region.length)
     if (region.spans) {
       const spans = region.spans.filter(([offset]) => supportsPatchField(this.model, block, offset))
       return this.readRegion({ ...region, spans }, patchAddress)
@@ -269,12 +271,13 @@ export class KatanaSession {
       usbAudio: await this.readRegion(systemRegions.usbAudio, systemAddress),
       midi: await this.readSystemRegion('midi'),
       gafc: await this.readSystemRegion('gafc'),
+      powerControl: await this.readSystemRegion('powerControl'),
     }))
   }
 
   private readSystemRegion(section: SystemSection) {
     const region = systemRegions[section]
-    if (section === 'gafc' && !this.model.gaFc) return Promise.resolve(new Uint8Array())
+    if (!systemFields(section, this.model).length) return Promise.resolve(new Uint8Array())
     const length = section === 'midi' && !this.model.gaFc ? basicMidiLength : region.length
     return this.readRegion({ ...region, length }, systemAddress)
   }
@@ -341,6 +344,7 @@ export class KatanaSession {
       const system = {} as BackupSystemImage
       for (const { key, base, size } of backupSystemLayout) {
         if (key === 'GafcSetting' && !this.model.gaFc) continue
+        if (key === 'SysPwrAdj' && !this.model.artistControls) continue
         const length = key === 'Midi' && !this.model.gaFc ? basicMidiLength : size
         system[key] = Array.from(await this.read(systemAddress(base), length))
       }
@@ -484,7 +488,7 @@ export class KatanaSession {
 
   private async writePatchImage(image: PatchImage, current: PatchImage, slot?: number, guard?: () => Promise<void>) {
     const [name, ...regions] = this.patchLayout
-    // Older files have no expanded GA-FC data. Keep the target's existing values in those regions.
+    // Keep the target's existing values for regions omitted by older files.
     const changes = [...regions, name].map((region) => ({
       ...region,
       bytes: [...(image[region.key] ?? current[region.key]!)],
@@ -578,7 +582,9 @@ export class KatanaSession {
   }
 
   private async writeBlockEnabled(block: BypassBlock, enabled: boolean, expected: Snapshot): Promise<Snapshot> {
-    if (!supportsPatchField(this.model, block, bypassOffset)) throw new Error('This Katana does not have an effects loop.')
+    if (!supportsPatchField(this.model, block, bypassOffset)) {
+      throw new Error(block === 'loop' ? 'This Katana does not have an effects loop.' : 'Solo Delay requires a Katana-Artist MkII.')
+    }
     const { base, fields: [field] } = regions[block]
     const address = patchAddress(base + bypassOffset)
     const value = Number(enabled)

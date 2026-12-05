@@ -45,6 +45,7 @@
   let restoreSource = $state.raw<RestoreSource>()
   let restoreNames = $state.raw<string[]>([])
   let backupStatus = $state('')
+  let backupSelection = 0
   const restoreSettings = $derived(availableBackupSettings(restoreSource, model))
   const selected = $derived(sets.find(({ id }) => id === setId) ?? sets[0])
   const selection = $derived(selected?.patches.filter(({ id }) => checked.includes(id)).map(({ id }) => id) ?? [])
@@ -244,18 +245,23 @@
 
   async function selectBackup(input: HTMLInputElement) {
     const file = input.files?.[0]
+    const selection = ++backupSelection
     if (!file) return
     input.value = ''
     backup = undefined
+    backupStatus = `Reading ${file.name}…`
     try {
       const text = await file.text()
+      if (selection !== backupSelection) return
       const data = /\.alb$/i.test(file.name) ? decodeAmpBackup(text) : {
         patches: decodeMemoryBackup(text).map((image, index) => ({ slot: index + 1, image })),
       }
       backup = { name: file.name, ...data }
       backupStatus = `Loaded ${file.name}. Review the restore before writing.`
     } catch (error) {
-      backupStatus = error instanceof Error ? error.message : 'Could not open the backup.'
+      if (selection === backupSelection) {
+        backupStatus = error instanceof Error ? error.message : 'Could not open the backup.'
+      }
     }
   }
 

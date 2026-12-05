@@ -34,5 +34,6 @@ const offline: Plugin = {
 
 export default defineConfig({
   base: './',
+  build: { license: { fileName: 'dependency-licenses.txt' } },
   plugins: [svelte(), offline],
 })

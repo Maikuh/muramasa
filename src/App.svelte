@@ -1,5 +1,7 @@
 <script lang="ts">
   import { onDestroy, onMount } from 'svelte'
+  import licenseUrl from '../LICENSE.txt?url'
+  import noticesUrl from '../THIRD_PARTY_NOTICES.txt?url&no-inline'
   import { version } from '../package.json'
   import { backupSettingTitles } from './lib/amp-backup.ts'
   import type { BackupRestore } from './lib/amp-backup.ts'
@@ -25,6 +27,9 @@
   import type { BlockId, Tone } from './lib/tones.ts'
 
   const usbSetupKey = 'muramasa.usb-setup-acknowledged.v1'
+  const repositoryUrl = 'https://github.com/Maikuh/muramasa'
+  const sourceTag = import.meta.env.VITE_SOURCE_TAG
+  const sourceUrl = sourceTag ? `${repositoryUrl}/tree/${encodeURIComponent(sourceTag)}` : repositoryUrl
 
   let library = $state(loadLibrary())
   let drafts = $state<Record<string, Tone>>({})
@@ -34,6 +39,7 @@
   let page = $state<'editor' | 'library' | 'settings'>('editor')
   let search = $state('')
   let saveDialog: HTMLDialogElement
+  let licenseDialog: HTMLDialogElement
   let usbDialog: HTMLDialogElement
   let saveName = $state('')
   let saveError = $state('')
@@ -679,14 +685,34 @@
     <span>{page === 'settings' ? 'Global settings over USB'
       : showLive ? 'Temporary patch over USB' : 'Demo editing · No audio processing'}</span>
     {#if offlineReady}<span>Offline ready</span>{/if}
+    <button class="footer-license" type="button" onclick={() => licenseDialog.showModal()}>License &amp; source</button>
     <div class="footer-links">
       <span>Made by <a href="https://github.com/Maikuh" target="_blank" rel="noopener noreferrer"
         aria-label="Maikuh on GitHub (opens in a new tab)">Maikuh</a></span>
-      <a class="footer-github" href="https://github.com/Maikuh/muramasa" target="_blank" rel="noopener noreferrer"
+      <a class="footer-github" href={repositoryUrl} target="_blank" rel="noopener noreferrer"
         aria-label="Muramasa repository on GitHub (opens in a new tab)" title="View Muramasa on GitHub"></a>
     </div>
   </footer>
 </div>
+
+<dialog bind:this={licenseDialog} class="license-dialog" aria-labelledby="license-heading">
+  <h2 id="license-heading">License &amp; source</h2>
+  <p>Copyright © 2026 Miguel Araujo.</p>
+  <p>You may share and modify Muramasa under the GNU General Public License, version 3 or later. Muramasa comes without warranty.</p>
+  <ul>
+    <li><a href={licenseUrl} target="_blank" rel="noopener noreferrer">Read the GPL license</a></li>
+    <li><a href={sourceUrl} target="_blank" rel="noopener noreferrer">
+      {sourceTag ? 'Source for this release' : 'Source repository'}
+    </a></li>
+    <li><a href={noticesUrl} target="_blank" rel="noopener noreferrer">GitHub mark notice</a></li>
+    {#if import.meta.env.PROD}
+      <li><a href="./dependency-licenses.txt" target="_blank" rel="noopener noreferrer">Bundled dependency licenses</a></li>
+    {/if}
+  </ul>
+  <div class="page-actions">
+    <button class="button" type="button" onclick={() => licenseDialog.close()}>Close</button>
+  </div>
+</dialog>
 
 <dialog class="usb-dialog" bind:this={usbDialog} aria-labelledby="usb-heading">
   <h2 id="usb-heading">Connect your Katana</h2>

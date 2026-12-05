@@ -76,3 +76,7 @@ To try the production build locally, run `bun run build` and then `bun run previ
 ## Contributing
 
 See [CONTRIBUTING.md](CONTRIBUTING.md) for development checks, hardware reports, and the release process.
+
+## License
+
+Copyright © 2026 Miguel Araujo. Muramasa is licensed under the [GNU General Public License, version 3 or later](LICENSE.txt) and comes without warranty. See [third-party notices](THIRD_PARTY_NOTICES.txt) for the GitHub mark. The editor’s **License & source** panel links to the source for its release and the notices for bundled dependencies.

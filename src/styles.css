@@ -438,6 +438,8 @@ select {
   font-size: .76rem;
 }
 .footer-links { display: flex; align-items: center; gap: 8px; margin-inline-start: auto; }
+.footer-license { min-block-size: 32px; padding: 4px 0; border: 0; background: none; color: var(--bright); }
+.footer-license:hover { color: var(--accent); }
 .footer-links a { color: var(--bright); }
 .footer-links a:hover { color: var(--accent); }
 .footer-github {
@@ -461,6 +463,10 @@ dialog { width: min(calc(100vw - 32px), 410px); background: var(--surface); colo
 dialog::backdrop { background: #0e1012b8; }
 dialog h2 { font-size: 1.35rem; margin-bottom: 17px; }
 dialog .page-actions { margin-top: 17px; }
+.license-dialog p { color: var(--muted); line-height: 1.5; margin-block-end: 10px; }
+.license-dialog ul { display: grid; gap: 6px; padding-inline-start: 1.2em; list-style: disc; }
+.license-dialog a { color: var(--bright); }
+.license-dialog a:hover { color: var(--accent); }
 .usb-dialog p { color: var(--muted); line-height: 1.5; }
 .usb-dialog p + p { margin-top: 10px; }
 

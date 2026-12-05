@@ -15,6 +15,12 @@ Open the printed localhost URL. Demo mode includes four editable tones, the seve
 
 For USB editing, use desktop Chrome, Edge, or Firefox on localhost or HTTPS. Connect the powered Katana over USB, close other amp editors, then select **Connect USB** and allow MIDI with System Exclusive (SysEx) access. Firefox may prompt for a site permission add-on. Safari and iOS can use the demo editor and browser library. Install the BOSS driver if required for your OS. [Web MIDI support](https://developer.mozilla.org/en-US/docs/Web/API/Navigator/requestMIDIAccess#browser_compatibility) · [Firefox site permission add-ons](https://support.mozilla.org/en-US/kb/site-permission-add-ons) · [BOSS Katana-100 MkII downloads](https://www.boss.info/us/products/katana-100_mk2/downloads/)
 
+## Install and use offline
+
+Open the production site once while online and wait for **Offline ready** in the footer. Use the browser’s install option when available. Chrome and Edge offer it from the address bar or browser menu. You can also reopen the cached site in a regular tab. The editor and local preset library work offline once cached. USB editing also works offline after you grant MIDI access. The footer shows the current app version.
+
+For a local production preview, run `bun run build` followed by `bun run preview`. Open the preview once while it is running so the browser can cache it. Keep using the same browser profile and URL when working offline.
+
 ## USB editor
 
 - **Amp channels** in the sidebar recalls Panel and all eight named memories on the Katana-100 MkII. Recall uses the amp’s default MIDI Program Change assignments and replaces the temporary patch. Set the MIDI receive channel in **Recall settings** if the amp uses a channel other than 1.
@@ -30,7 +36,7 @@ USB mode requires Katana identity family `33 03` and protocol byte `08`. The fir
 
 ## Stack
 
-Svelte 5, TypeScript, Vite, and native form controls with CSS. The build is a static site. Web MIDI talks directly to the OS MIDI port, and the browser stores the local preset library. The address map, Roland frame codec, patch parsing, and MIDI queue use plain TypeScript in `src/lib/`. [Svelte TypeScript guide](https://svelte.dev/docs/svelte/typescript) · [Vite static deployment guide](https://vite.dev/guide/static-deploy)
+Svelte 5, TypeScript, Vite, and native form controls with CSS. The build is a static site with a service worker for offline use. Web MIDI talks directly to the OS MIDI port, and the browser stores the local preset library. The address map, Roland frame codec, patch parsing, and MIDI queue use plain TypeScript in `src/lib/`. [Svelte TypeScript guide](https://svelte.dev/docs/svelte/typescript) · [Vite static deployment guide](https://vite.dev/guide/static-deploy)
 
 ```sh
 bun run check

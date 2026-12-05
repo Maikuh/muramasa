@@ -1,5 +1,6 @@
 <script lang="ts">
-  import { onDestroy } from 'svelte'
+  import { onDestroy, onMount } from 'svelte'
+  import { version } from '../package.json'
   import AmpChannels from './AmpChannels.svelte'
   import AmpSettings from './AmpSettings.svelte'
   import ChainTile from './ChainTile.svelte'
@@ -31,6 +32,7 @@
   let usbBusy = $state(false)
   let usbNeedsRead = $state(false)
   let connectedBefore = false
+  let offlineReady = $state(false)
   let pendingModel = $state.raw<{ block: LiveBlock; value: number }>()
   let tempo = $state<TempoSettings>({ bpm: 120, divisions: { delay1: 1, delay2: 0.75 } })
   let snapshot = $state<Snapshot>()
@@ -299,6 +301,15 @@
   }
 
   onDestroy(endSession)
+
+  onMount(() => {
+    if (!import.meta.env.PROD || !window.isSecureContext || !('serviceWorker' in navigator)) return
+    const workerUrl = new URL('service-worker.js', document.baseURI)
+    void navigator.serviceWorker.register(workerUrl)
+      .then(() => navigator.serviceWorker.ready)
+      .then((registration) => { offlineReady = registration.scope === new URL('./', workerUrl).href })
+      .catch(() => { offlineReady = false })
+  })
 </script>
 
 <svelte:window onpagehide={disconnect} />
@@ -509,8 +520,12 @@
       {/if}
     </main>
   </div>
-  <footer class="footer"><span>Muramasa</span><span>{page === 'settings' ? 'Global settings over USB'
-    : showLive ? 'Temporary patch over USB' : 'Demo editing · No audio processing'}</span></footer>
+  <footer class="footer">
+    <span>Muramasa v{version}</span>
+    <span>{page === 'settings' ? 'Global settings over USB'
+      : showLive ? 'Temporary patch over USB' : 'Demo editing · No audio processing'}</span>
+    {#if offlineReady}<span>Offline ready</span>{/if}
+  </footer>
 </div>
 
 <dialog class="usb-dialog" bind:this={usbDialog} aria-labelledby="usb-heading">

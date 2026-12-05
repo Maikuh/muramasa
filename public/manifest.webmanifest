@@ -1,0 +1,15 @@
+{
+  "id": "/muramasa",
+  "name": "Muramasa – Editor for BOSS Katana",
+  "short_name": "Muramasa",
+  "description": "Edit BOSS Katana MkII tones and save presets from your browser.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "theme_color": "#151719",
+  "background_color": "#151719",
+  "icons": [
+    { "src": "app-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "app-512.png", "sizes": "512x512", "type": "image/png" }
+  ]
+}

@@ -382,7 +382,7 @@ select {
 .library-list button span { overflow-wrap: anywhere; }
 .library-list button span:not(:first-child), .library-list .empty { color: var(--muted); font-size: .875rem; }
 .library-list .empty { padding: 14px 10px; }
-.footer { display: flex; gap: 12px; justify-content: space-between; padding: 12px 28px; border-top: 1px solid var(--border); color: var(--muted); font-size: .76rem; }
+.footer { display: flex; flex-wrap: wrap; gap: 6px 12px; justify-content: space-between; padding: 12px 28px; border-top: 1px solid var(--border); color: var(--muted); font-size: .76rem; }
 
 dialog { width: min(calc(100vw - 32px), 410px); background: var(--surface); color: var(--bright); border: 1px solid #535a59; border-radius: 8px; padding: 22px; }
 dialog::backdrop { background: #0e1012b8; }

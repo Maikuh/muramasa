@@ -61,6 +61,7 @@ USB patch edits affect the temporary patch. Recalling another channel can replac
 
 ## Save, share, and back up tones
 
+- Select a stored channel such as **A1** in the editor. Under **Stored A1**, use **Export .tsl** to download that memory, **Import .tsl** to choose a patch and confirm replacing the memory, or **Rename** to change its stored name. Switch away and back to hear an imported patch.
 - In **Library → Amp Live Sets**, create a set and capture the current patch, a stored channel, or all stored channels for your model. Capturing a stored channel leaves the current patch selected.
 - Use **Try on amp** to hear a Live Set tone in the temporary patch. Use **Write to amp** to choose and overwrite a stored channel.
 - Import Katana MkII and original Katana `.tsl` files. Muramasa converts original Katana tones to MkII when you import them and exports in MkII format. Tone Studio reads up to 15 patches per file. Import a Tone Studio `.alb` backup to recover its tones into a Live Set.

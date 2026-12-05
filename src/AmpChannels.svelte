@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { channels } from './lib/katana-model.ts'
+  import { channels, memoryChannelLabel } from './lib/katana-model.ts'
   import type { KatanaModel } from './lib/katana-model.ts'
 
   interface Props {
@@ -27,12 +27,12 @@
     {#each banks as bank (bank.label)}
       <div class="channel-bank" role="group" aria-label={`Bank ${bank.label}`}>
         <span class="bank-label" aria-hidden="true">Bank {bank.label}</span>
-        {#each bank.slots as slot, index (slot)}
+        {#each bank.slots as slot (slot)}
           <button class="channel-button" class:chosen={active === slot}
             aria-label={names[slot] ? `${channels[slot]}: ${names[slot]}` : channels[slot]}
             aria-current={active === slot ? 'true' : undefined} aria-disabled={busy}
             onclick={() => { if (!busy) onrecall(slot, midiChannel || undefined) }}>
-            <strong>{bank.label}{index + 1}</strong>
+            <strong>{memoryChannelLabel(slot)}</strong>
             <span title={names[slot]}>{names[slot] || 'Memory'}</span>
           </button>
         {/each}
@@ -44,7 +44,7 @@
       <summary>Recall settings</summary>
       <label>Send MIDI on
         <select bind:value={midiChannel} disabled={busy}>
-          <option value={0}>Amp’s receive channel</option>
+          <option value={0}>Amp’s channel</option>
           {#each Array.from({ length: 16 }, (_, index) => index + 1) as channel (channel)}
             <option value={channel}>{channel}</option>
           {/each}

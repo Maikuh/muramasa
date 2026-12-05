@@ -10,7 +10,7 @@ import {
 import type { BypassBlock, LiveBlock, Parameter, Patch, Region, SystemSection, SystemSettings } from './mkii.ts'
 import { backupSettingSections, backupSettingTitles, backupSystemLayout } from './amp-backup.ts'
 import type { BackupRestore, BackupSystemImage } from './amp-backup.ts'
-import { gafcPatchLayout, isPatchImage, patchImageLayout, patchImageName, soloDelayLayout } from './patch-image.ts'
+import { gafcPatchLayout, isPatchImage, patchImageLayout, patchImageName, patchNameBytes, soloDelayLayout } from './patch-image.ts'
 import type { PatchImage } from './patch-image.ts'
 
 const editorMode = [0x7f, 0, 0, 1] as const
@@ -449,6 +449,24 @@ export class KatanaSession {
   async writeMemory(slot: number, image: PatchImage, expectedName: string) {
     if (!this.model.memorySlots.includes(slot)) throw new Error('Select a stored channel on this Katana.')
     return this.enqueue(() => this.writeStoredPatch(slot, image, expectedName))
+  }
+
+  async renameMemory(slot: number, name: string, expectedName: string) {
+    if (!this.model.memorySlots.includes(slot)) throw new Error('Select a stored channel on this Katana.')
+    const bytes = patchNameBytes(name)
+    return this.enqueue(async () => {
+      const address = this.patchImageAddress(0, slot)
+      const current = await this.read(address, bytes.length)
+      if ((patchName(current) || channels[slot]) !== expectedName) {
+        throw new Error('The destination changed on the amp. Reload its name before renaming.')
+      }
+      if (current.every((byte, index) => byte === bytes[index])) return
+      await this.sendParameter(address, bytes)
+      const verified = await this.read(address, bytes.length)
+      if (verified.some((byte, index) => byte !== bytes[index])) {
+        throw new Error('The amp returned a different patch name.')
+      }
+    })
   }
 
   previewPatch(image: PatchImage, expectedSlot: number) {

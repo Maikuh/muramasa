@@ -3,6 +3,10 @@ export const channels = [
   'Bank B · CH 1', 'Bank B · CH 2', 'Bank B · CH 3', 'Bank B · CH 4',
 ] as const
 
+export function memoryChannelLabel(slot: number) {
+  return slot < 5 ? `A${slot}` : `B${slot - 4}`
+}
+
 export interface KatanaModel {
   readonly name: string
   readonly backupName: string

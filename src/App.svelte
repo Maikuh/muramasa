@@ -5,6 +5,7 @@
   import type { BackupRestore } from './lib/amp-backup.ts'
   import AmpChannels from './AmpChannels.svelte'
   import AmpSettings from './AmpSettings.svelte'
+  import ChannelPatchActions from './ChannelPatchActions.svelte'
   import ChainTile from './ChainTile.svelte'
   import KnobControl from './KnobControl.svelte'
   import LiveEditor from './LiveEditor.svelte'
@@ -275,6 +276,14 @@
     }
   }
 
+  async function writeMemory(slot: number, image: PatchImage, expectedName: string) {
+    await runMemoryOperation((device) => device.writeMemory(slot, image, expectedName), true)
+  }
+
+  async function renameMemory(slot: number, name: string, expectedName: string) {
+    await runMemoryOperation((device) => device.renameMemory(slot, name, expectedName), true)
+  }
+
   function restoreBackup(backup: BackupRestore, names: string[], progress: (message: string) => void) {
     return runMemoryOperation(async (device) => {
       try {
@@ -537,7 +546,7 @@
         </div>
         <LiveSets model={session?.model} busy={usbBusy} names={channelNames}
           oncapture={(slot) => runMemoryOperation((device) => device.capturePatch(slot))}
-          onwrite={async (slot, image, name) => { await runMemoryOperation((device) => device.writeMemory(slot, image, name), true) }}
+          onwrite={writeMemory}
           onpreview={previewPatch}
           onbackup={(progress) => runMemoryOperation((device) => device.captureMemories(progress))}
           onampbackup={(progress) => runMemoryOperation((device) => device.captureAmpBackup(progress))}
@@ -566,6 +575,14 @@
             title="Reload the amp’s current patch and clear staged edits">Refresh patch</button>
         </div>
         {#if snapshot && session}
+          {#if snapshot.slot > 0 && !usbNeedsRead}
+            {#key snapshot.slot}
+              <ChannelPatchActions slot={snapshot.slot} name={channelNames[snapshot.slot] || snapshot.channel}
+                busy={usbBusy} onstatus={(message) => { usbStatus = message }}
+                oncapture={(slot) => runMemoryOperation((device) => device.capturePatch(slot))}
+                onwrite={writeMemory} onrename={renameMemory} />
+            {/key}
+          {/if}
           <LiveEditor model={session.model} {snapshot} {pendingModel} busy={usbBusy || usbNeedsRead} draft={liveDraft}
             bind:tempo onstage={stage} onmodel={changeModel} onapply={applyLive} ontoggle={toggleLive} oncolor={changeColor} />
         {/if}

@@ -334,10 +334,10 @@ select {
 .sidebar .channel-button[aria-disabled='true']:not(.toggling-bypass *) { opacity: .6; }
 .channel-button strong { flex: none; width: 1.65em; font-size: .8rem; }
 .channel-button span { min-width: 0; color: var(--muted); font-size: .78rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.recall-settings { color: var(--muted); font-size: .75rem; margin: 6px 0 0 11px; }
+.recall-settings { color: var(--muted); font-size: .75rem; margin-block-start: 6px; }
 .recall-settings summary { cursor: pointer; padding: 5px 0; }
 .recall-settings label { display: grid; gap: 5px; padding: 4px 0; }
-.recall-settings select { width: 64px; }
+.recall-settings select { inline-size: min(100%, 190px); font-size: .875rem; }
 
 .demo-pattern { display: flex; align-items: center; gap: 8px; color: var(--muted); font-size: .82rem; }
 .demo-chain { grid-template-columns: repeat(8, minmax(0, 1fr)); }
@@ -407,6 +407,19 @@ select {
 .live-set-actions { display: flex; flex-wrap: wrap; align-items: end; gap: 10px; }
 .live-set-actions .type-select { flex: 1 1 160px; min-inline-size: 0; }
 .live-set-actions .type-select :is(input, select) { inline-size: 100%; }
+.channel-patch-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 18px;
+  margin-block-end: 24px;
+  padding-block: 12px;
+  border-block: 1px solid var(--line);
+}
+.channel-patch-actions h2 { font-size: .9rem; font-weight: 650; }
+.channel-patch-actions .page-actions { justify-content: start; max-inline-size: 100%; }
+.channel-patch-dialog form { display: grid; gap: 12px; }
+.channel-patch-dialog .page-actions { margin-top: 5px; }
 .patch-selection { accent-color: var(--accent); align-self: center; }
 .restore-preview { display: grid; gap: 7px; padding-block: 12px 0; font-size: 0.875rem; list-style: none; }
 .restore-settings { margin-block-start: 12px; }
@@ -474,7 +487,6 @@ dialog .page-actions { margin-top: 17px; }
   .bank-label { padding-inline: 0; }
   .sidebar .channel-button { gap: 5px; min-height: 31px; padding-inline: 3px; }
   .sidebar .panel-channel { padding-inline: 10px; }
-  .recall-settings { margin-inline-start: 0; }
   .sidebar ul { display: flex; flex-wrap: wrap; gap: 4px; }
   main { padding-top: 12px; }
 }
@@ -489,6 +501,7 @@ dialog .page-actions { margin-top: 17px; }
   main { padding: 10px 15px 24px; }
   .editor-status { block-size: 3.75em; }
   .page-heading { align-items: start; flex-direction: column; gap: 10px; margin-bottom: 21px; }
+  .channel-patch-actions .button { padding-inline: 9px; }
   .chain { grid-template-columns: repeat(4, minmax(0, 1fr)); }
   .chain li:nth-child(4n)::after { display: none; }
   .live-chain li:nth-child(6):not(:last-child)::after { display: block; }

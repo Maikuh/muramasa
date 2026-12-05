@@ -1,6 +1,7 @@
 <script lang="ts">
   import { backupSettingSections, backupSettingTitles, decodeAmpBackup, encodeAmpBackup } from './lib/amp-backup.ts'
   import type { AmpBackupImage, BackupRestore } from './lib/amp-backup.ts'
+  import { download } from './lib/download.ts'
   import { channels, hasSlot } from './lib/katana-model.ts'
   import type { KatanaModel } from './lib/katana-model.ts'
   import { libraryId, loadLiveSets, saveLiveSets } from './lib/live-sets.ts'
@@ -214,15 +215,6 @@
     } catch (error) {
       status = error instanceof Error ? error.message : 'Could not import the Live Set.'
     }
-  }
-
-  function download(contents: string, filename: string) {
-    const link = document.createElement('a')
-    const url = URL.createObjectURL(new Blob([contents], { type: 'application/json' }))
-    link.href = url
-    link.download = filename
-    link.click()
-    window.setTimeout(() => URL.revokeObjectURL(url), 1000)
   }
 
   function downloadTsl() {

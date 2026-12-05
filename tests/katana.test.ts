@@ -811,6 +811,32 @@ test('writing a captured patch targets one memory and verifies its data without 
   }
 })
 
+test('renaming an active memory changes only its stored name and verifies the write', async () => {
+  const { amp } = mockAmp()
+  const device = await KatanaSession.connect(() => {})
+  try {
+    const original = await device.capturePatch(5)
+    const start = amp.sent.length
+    await assert.rejects(device.renameMemory(0, 'Lead', 'Panel'), /stored channel/)
+    await assert.rejects(device.renameMemory(5, 'Léád', 'Stored patch 5'), /printable ASCII/)
+    await assert.rejects(device.renameMemory(5, 'Lead', 'Previous name'), /destination changed/)
+    await device.renameMemory(5, 'Lead', 'Stored patch 5')
+    const renamed = renamePatchImage(original, 'Lead')
+    assert.deepEqual(await device.capturePatch(5), renamed)
+    assert.equal((await device.snapshot()).name, 'Current patch 5')
+    assert.equal(amp.channel, 5)
+    assert.deepEqual(amp.sent.slice(start).filter((message) => message[7] === 0x12), [
+      setData(0, [0x10, 5, 0, 0], renamed.PatchName),
+    ])
+
+    amp.holdWrites = true
+    await assert.rejects(device.renameMemory(5, 'Unchanged', 'Lead'), /different patch name/)
+    assert.deepEqual(await device.capturePatch(5), renamed)
+  } finally {
+    device.close()
+  }
+})
+
 test('Tone Studio files preserve patch bytes and unknown fields when round-tripped', async () => {
   mockAmp()
   const device = await KatanaSession.connect(() => {})

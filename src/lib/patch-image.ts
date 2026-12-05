@@ -58,11 +58,15 @@ export function patchImageName(image: PatchImage) {
   return String.fromCharCode(...image.PatchName).replace(/[\x00-\x1f\x7f]/g, '').trim()
 }
 
-export function renamePatchImage(image: PatchImage, name: string): PatchImage {
+export function patchNameBytes(name: string) {
   if (!/^[\x20-\x7e]{1,16}$/.test(name) || !name.trim()) {
     throw new Error('Use 1–16 printable ASCII characters for the patch name.')
   }
-  return { ...image, PatchName: Array.from(name.padEnd(16), (character) => character.charCodeAt(0)) }
+  return Array.from(name.padEnd(16), (character) => character.charCodeAt(0))
+}
+
+export function renamePatchImage(image: PatchImage, name: string): PatchImage {
+  return { ...image, PatchName: patchNameBytes(name) }
 }
 
 const backupFormat = 'muramasa-katana-mkii-memories'

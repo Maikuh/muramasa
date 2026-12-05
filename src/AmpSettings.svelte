@@ -15,6 +15,9 @@
   const sections = [
     { id: 'globalEq', title: 'Global EQ' },
     { id: 'lineOut', title: 'Line Out' },
+    { id: 'powerAmpIn', title: 'Power Amp In' },
+    { id: 'usbAudio', title: 'USB Audio' },
+    { id: 'midi', title: 'MIDI' },
   ] as const
 
   function valueFor(section: SystemSection, field: Parameter) {
@@ -36,6 +39,7 @@
           && (offset < preset + 2 || (offset >= preset + 13) === graphic)),
       ]
     }
+    if (section !== 'lineOut') return fields
     const custom = stagedByte(section, systemOffsets.customSwitch) === 1
     const memory = micPresetBases[stagedByte(section, systemOffsets.customPreset)]
     return [

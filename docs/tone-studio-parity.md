@@ -4,6 +4,8 @@ This comparison covers the Katana-100 MkII. Muramasa’s hardware-tested target 
 
 **Available** means Muramasa supports the listed workflow. **Partial** means it covers some controls or steps. **Missing** means that workflow needs Tone Studio.
 
+See the [ordered implementation plan](parity-plan.md) for the implementation order and verification status.
+
 ## Live editing
 
 | Feature | BOSS Tone Studio | Muramasa | Current coverage |
@@ -12,27 +14,27 @@ This comparison covers the Katana-100 MkII. Muramasa’s hardware-tested target 
 | Stock amp voices | Five voices and their variations | Available | All ten voices with gain, volume, bass, middle, treble, and presence |
 | Cabinet resonance and contour | Resonance and three editable Contour presets | Available | Vintage, Modern, and Deep with Contour type and frequency shift |
 | Noise suppressor | Bypass, threshold, and release | Available | Immediate bypass and editable threshold and release |
-| Signal chain | Firmware chain patterns and block positions | Available | Seven patterns with EQ 1, Pedal FX, and FX loop positions |
+| Signal chain | Firmware chain patterns and block positions | Available | Seven patterns with EQ 1, EQ 2, Pedal FX, and FX loop positions |
 | Effect colors | Choose and assign three colors per effect | Available | Green, Red, and Orange model assignments. Delay 2 and Reverb share the selector and layer settings |
 | Booster | Model selection and booster parameters | Available | Drive, Bottom, Tone, Solo, effect level, and direct mix |
-| Mod and FX | Algorithm selection and per-algorithm parameters | Partial | Model selection and bypass. Parameter knobs for a subset, including Chorus, Phaser, Compressor, and Tremolo |
-| Delay 1 and Delay 2 | Delay types and type-specific parameters | Partial | All eight types with time, feedback, effect level, and direct mix. Remaining type-specific controls are pending |
-| Reverb | Reverb types and detailed parameters | Partial | Type, time, pre-delay, density, effect level, and direct mix. Remaining parameters are pending |
-| Patch EQ 1 and EQ 2 | Edit both patch EQs | Partial | EQ 1 placement and bypass. Dedicated EQ parameters and EQ 2 are pending |
-| Pedal FX | Edit pedal effects and their parameters | Partial | Placement and bypass. Dedicated Pedal FX controls are pending |
-| Send/return loop | Placement, mode, and levels | Partial | Placement and bypass. Mode and levels are pending |
-| Amp solo and assignments | Solo, Solo EQ, and control assignments | Missing | Amp solo and assignment editing are pending. Booster Solo is available in its own block |
-| Sync after amp-side changes | Connected editor refreshes its current state | Partial | **Refresh patch** rereads the current patch on demand |
+| Mod and FX | Algorithm selection and per-algorithm parameters | Available | 31 models and their individual controls on both blocks, including custom Harmonist scales and the shared key |
+| Delay 1 and Delay 2 | Delay types and type-specific parameters | Available | All eight types with high cut, Pan tap time, modulation rate and depth, and SDE-3000 settings where applicable |
+| Reverb | Reverb types and detailed parameters | Available | Includes low cut, high cut, and Spring Color |
+| Patch EQ 1 and EQ 2 | Edit both patch EQs | Available | Independent placement, bypass, parametric EQ, and graphic EQ in half-decibel steps |
+| Pedal FX | Edit pedal effects and their parameters | Available | Pedal Wah, Pedal Bend, and Wah 95E with model-specific controls |
+| Send/return loop | Placement, mode, and levels | Available | Placement, bypass, Series or Parallel mode, and independent send and return levels |
+| Amp Solo | Solo, Solo level, and Solo EQ | Available | Independent Solo switch, level, and three-band EQ |
+| Sync after amp-side changes | Connected editor refreshes its current state | Available | Refreshes from patch and channel messages the amp reports, preserves unrelated staged edits, and flags conflicting edits |
 
 ## Memories and library
 
 | Feature | BOSS Tone Studio | Muramasa | Current coverage |
 | --- | --- | --- | --- |
-| Write amp memories | Write and name stored tones | Missing | USB patch edits target the temporary patch |
-| Capture and organize amp tones | Import from the amp and organize Live Sets | Missing | Muramasa’s local library saves demo tones in the browser |
-| Transfer `.tsl` files | Import and export Live Sets | Missing | File import and export are pending |
-| Back up and restore amp memories | Import the amp’s tones as a Live Set and restore them | Missing | Bulk backup and restore are pending |
-| Tone Exchange | Browse and import shared tones | Missing | Tone Exchange integration is pending |
+| Write amp memories | Write and name stored tones | Available | Capture or import a patch, name it, and confirm the destination. Muramasa reads back the written data |
+| Capture and organize amp tones | Import from the amp and organize Live Sets | Available | Capture the current patch, one stored patch, or all eight. Rename and reorder sets, and organize patches individually or in batches. Audition directly in the temporary patch |
+| Transfer `.tsl` files | Import and export Live Sets, including import from original Katana models | Partial | Imports MkII revisions 0000–0002 and exports revision 0002. Original Katana conversion remains open |
+| Back up and restore amp memories | Import the amp’s tones as a Live Set and restore them | Available | Eight-slot JSON backup or restore from an eight-patch Live Set, with a destination preview and per-slot verification |
+| Tone Exchange | Browse and import shared tones | Partial | Opens the official catalog and imports downloaded MkII Live Sets. Direct in-app browsing and downloading remain open |
 
 ## Amp-wide settings
 
@@ -40,9 +42,9 @@ This comparison covers the Katana-100 MkII. Muramasa’s hardware-tested target 
 | --- | --- | --- | --- |
 | Global EQ | Global preset selection, EQ type, and position | Available | Three colors, parametric or ten-band graphic EQ, and input, output, Line Out, or speaker placement |
 | Line Out | Air Feel and custom mic settings | Available | Rec, Live, and Blend, plus two custom mic memories |
-| USB audio and MIDI configuration | USB audio routing and MIDI settings | Missing | **Recall settings** chooses the channel Muramasa sends on. It leaves the amp’s MIDI settings alone |
-| Power Amp In filtering | Power Amp In system settings | Missing | Power Amp In editing is pending |
-| Footswitch and expression configuration | GA-FC, footswitch, and expression controls | Missing | Assignment editing is pending |
+| USB audio and MIDI configuration | USB audio routing and MIDI settings | Available | USB levels, routing and loopback, MIDI receive channel, CC assignments, and memory program numbers |
+| Power Amp In filtering | Power Amp In system settings | Available | High-pass slope and frequency with input gain |
+| Knob, footswitch, and expression assignments | Panel knob, rear jack, and GA-FC controls | Available for v2.00 | Effect knob targets, footswitch and expression assignments, and per-effect heel and toe limits. GA-FC EX requires v2.0.1 or newer |
 
 ## Muramasa extras
 

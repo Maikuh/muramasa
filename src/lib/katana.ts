@@ -1,16 +1,22 @@
 import { identityRequest, katanaIdentity, parseData, requestData, setData, unpack7 } from './sysex.ts'
 import type { Address } from './sysex.ts'
 import {
-  algorithmParameters, bypassOffset, liveBlocks, modelOffset, parameterBytes, parameters, parameterValue,
+  algorithmParameters, bypassOffset, expressionRangeAssignment, liveBlocks, midiProgramOffset, modelOffset,
+  parameterBytes, parameters, parameterValue,
   patchAddress, regions, systemAddress, systemRegions,
 } from './mkii.ts'
 import type { BypassBlock, LiveBlock, Parameter, Patch, Region, SystemSection, SystemSettings } from './mkii.ts'
+import { isPatchImage, patchImageLayout, patchImageName } from './patch-image.ts'
+import type { PatchImage } from './patch-image.ts'
 
 const editorMode = [0x7f, 0, 0, 1] as const
 const protocolVersion = [0x7f, 0, 0, 0] as const
 const channelAddress = [0, 1, 0, 0] as const
 const nameAddress = [0x60, 0, 0, 0] as const
+const patchStatusStart = 848
+const patchStatusEnd = 866
 const parameterWriteIntervalMs = 25
+const patchWriteChunkSize = 128
 const midiPermissionMessage = 'Allow MIDI with SysEx for this site, then try again. In Firefox, approve the site permission add-on if prompted.'
 
 export function usbUnavailableReason() {
@@ -36,6 +42,8 @@ export interface Snapshot {
   patch: Patch
 }
 
+type PatchChanged = (offset: number | undefined, data: Uint8Array) => void
+
 function patchName(bytes: Uint8Array) {
   return String.fromCharCode(...bytes).replace(/[\x00-\x1f\x7f]/g, '').trim()
 }
@@ -58,13 +66,14 @@ export class KatanaSession {
   private readonly input: MIDIInput
   private readonly output: MIDIOutput
   private readonly disconnected: () => void
+  private readonly patchChanged?: PatchChanged
   private device?: number
   private editorEnabled = false
   private closed = false
   private queue = Promise.resolve()
   private lastParameterWrite = -Infinity
   private pending?: {
-    receive: (message: Uint8Array) => void
+    receive: (message: Uint8Array) => boolean
     reject: (error: Error) => void
   }
 
@@ -73,16 +82,18 @@ export class KatanaSession {
     input: MIDIInput,
     output: MIDIOutput,
     disconnected: () => void,
+    patchChanged?: PatchChanged,
   ) {
     this.access = access
     this.input = input
     this.output = output
     this.disconnected = disconnected
+    this.patchChanged = patchChanged
     input.addEventListener('midimessage', this.onMessage)
     access.addEventListener('statechange', this.onStateChange)
   }
 
-  static async connect(disconnected: () => void) {
+  static async connect(disconnected: () => void, patchChanged?: PatchChanged) {
     const unavailable = usbUnavailableReason()
     if (unavailable) throw new Error(unavailable)
 
@@ -105,7 +116,7 @@ export class KatanaSession {
     }
     const [input] = inputs
     const [output] = outputs
-    const session = new KatanaSession(access, input, output, disconnected)
+    const session = new KatanaSession(access, input, output, disconnected, patchChanged)
 
     try {
       await input.open()
@@ -125,7 +136,16 @@ export class KatanaSession {
   }
 
   private onMessage = (event: MIDIMessageEvent) => {
-    if (event.data) this.pending?.receive(event.data)
+    const message = event.data
+    if (!message || this.pending?.receive(message) || this.device === undefined || !this.patchChanged) return
+    const address = [message[8], message[9], message[10], message[11]] as const
+    const offset = address[2] * 128 + address[3]
+    const livePatch = address[0] === 0x60 && address[1] === 0
+      && (offset < patchStatusStart || offset >= patchStatusEnd)
+    const currentChannel = channelAddress.every((byte, index) => address[index] === byte)
+    if ((!livePatch && !currentChannel) || message.length <= 14) return
+    const data = parseData(message, this.device, address, message.length - 14)
+    if (data) this.patchChanged(currentChannel ? undefined : offset, data)
   }
 
   private onStateChange = () => {
@@ -157,10 +177,11 @@ export class KatanaSession {
         reject: fail,
         receive: (data) => {
           const response = match(data)
-          if (response === undefined) return
+          if (response === undefined) return false
           clearTimeout(timer)
           this.pending = undefined
           resolve(response)
+          return true
         },
       }
       try {
@@ -187,17 +208,27 @@ export class KatanaSession {
   }
 
   private async readBlock(block: LiveBlock) {
-    if (block === 'cabinet') return this.readRegion(regions.cabinet, patchAddress)
-    const { base, length } = regions[block]
+    const region: Region = regions[block]
+    if (region.spans) return this.readRegion(region, patchAddress)
+    const { base, length } = region
     const header = await this.read(patchAddress(base), length)
     const details = algorithmParameters(block, header)
     if (!details.length) return header
 
-    const start = Math.min(...details.map(({ offset }) => offset))
-    const end = Math.max(...details.map(({ offset, width = 1 }) => offset + width))
-    const bytes = new Uint8Array(end)
+    const spans: { start: number; end: number }[] = []
+    for (const { offset, width = 1 } of [...details].sort((first, second) => first.offset - second.offset)) {
+      const end = offset + width
+      if (end <= length) continue
+      const last = spans.at(-1)
+      if (last && offset <= last.end + 8) last.end = Math.max(last.end, end)
+      else spans.push({ start: Math.max(length, offset), end })
+    }
+    if (!spans.length) return header
+    const bytes = new Uint8Array(spans.at(-1)!.end)
     bytes.set(header)
-    bytes.set(await this.read(patchAddress(base + start), end - start), start)
+    for (const { start, end } of spans) {
+      bytes.set(await this.read(patchAddress(base + start), end - start), start)
+    }
     return bytes
   }
 
@@ -214,18 +245,25 @@ export class KatanaSession {
     return this.enqueue(async () => ({
       globalEq: await this.readRegion(systemRegions.globalEq, systemAddress),
       lineOut: await this.readRegion(systemRegions.lineOut, systemAddress),
+      powerAmpIn: await this.readRegion(systemRegions.powerAmpIn, systemAddress),
+      usbAudio: await this.readRegion(systemRegions.usbAudio, systemAddress),
+      midi: await this.readRegion(systemRegions.midi, systemAddress),
     }))
   }
 
-  private async writeParameter(address: Address, field: Parameter, bytes: number[], value: number, slot?: number) {
+  private async sendParameter(address: Address, bytes: number[], slot?: number) {
     const wait = this.lastParameterWrite + parameterWriteIntervalMs - performance.now()
     if (wait > 0) await new Promise<void>((resolve) => setTimeout(resolve, Math.ceil(wait)))
     if (this.closed) throw new Error('The Katana disconnected.')
     if (slot !== undefined) await this.requireChannel(slot)
     this.output.send(setData(this.device!, address, bytes))
     this.lastParameterWrite = performance.now()
+  }
+
+  private async writeParameter(address: Address, field: Parameter, bytes: number[], value: number, slot?: number) {
+    await this.sendParameter(address, bytes, slot)
     const reply = await this.read(address, bytes.length)
-    if (unpack7(reply) - (field.bias ?? 0) !== value) {
+    if (parameterValue(reply, { ...field, offset: 0 }) !== value) {
       throw new Error('The amp returned a different value.')
     }
   }
@@ -253,13 +291,134 @@ export class KatanaSession {
   }
 
   channelNames() {
+    return this.enqueue(() => this.readChannelNames())
+  }
+
+  private async readChannelNames() {
+    const names = ['Panel']
+    for (let slot = 1; slot < channels.length; slot++) {
+      names.push(patchName(await this.read([0x10, slot, 0, 0], 16)) || channels[slot])
+    }
+    return names
+  }
+
+  captureMemories(onRead: (slot: number) => void) {
     return this.enqueue(async () => {
-      const names = ['Panel']
+      const memories: PatchImage[] = []
       for (let slot = 1; slot < channels.length; slot++) {
-        names.push(patchName(await this.read([0x10, slot, 0, 0], 16)) || channels[slot])
+        memories.push(await this.readPatchImage(slot))
+        onRead(slot)
       }
-      return names
+      return memories
     })
+  }
+
+  restoreMemories(memories: PatchImage[], expectedNames: string[], onWrite: (slot: number) => void) {
+    return this.enqueue(async () => {
+      if (memories.length !== channels.length - 1 || !Array.from(memories).every(isPatchImage)) {
+        throw new Error('The backup must contain all eight MkII amp memories.')
+      }
+      const currentNames = await this.readChannelNames()
+      if (currentNames.some((name, slot) => slot > 0 && name !== expectedNames[slot])) {
+        throw new Error('An amp memory has changed since confirmation. Refresh the channel names and confirm again.')
+      }
+      for (let slot = 1; slot < channels.length; slot++) {
+        try {
+          await this.writeStoredPatch(slot, memories[slot - 1], expectedNames[slot])
+        } catch (error) {
+          const reason = error instanceof Error ? error.message : 'The amp write failed.'
+          const finished = slot === 1 ? 'No earlier slots were written.' : `${slot - 1} earlier slots were verified.`
+          throw new Error(`Restore stopped at ${channels[slot]}. ${finished} ${reason}`, { cause: error })
+        }
+        onWrite(slot)
+      }
+    })
+  }
+
+  capturePatch(slot?: number) {
+    return this.enqueue(async () => {
+      if (slot !== undefined && (!Number.isInteger(slot) || slot < 1 || slot >= channels.length)) {
+        throw new Error('Select one of the eight stored amp channels.')
+      }
+      if (slot !== undefined) return this.readPatchImage(slot)
+      const active = await this.readChannel()
+      const first = await this.readPatchImage()
+      const current = await this.readPatchImage()
+      await this.requireChannel(active)
+      if (patchImageLayout.some(({ key }) => first[key].some((byte, index) => byte !== current[key][index]))) {
+        throw new Error('The current patch changed during capture. Leave the amp controls steady and try again.')
+      }
+      return current
+    })
+  }
+
+  writeMemory(slot: number, image: PatchImage, expectedName: string) {
+    return this.enqueue(() => this.writeStoredPatch(slot, image, expectedName))
+  }
+
+  previewPatch(image: PatchImage, expectedSlot: number) {
+    return this.enqueue(async () => {
+      if (!isPatchImage(image)) throw new Error('Choose a valid MkII patch.')
+      await this.requireChannel(expectedSlot)
+      const current = await this.readPatchImage()
+      try {
+        await this.writePatchImage(image, current, undefined, () => this.requireChannel(expectedSlot))
+        return await this.readSnapshot()
+      } catch (error) {
+        throw new Error('The preview did not finish. Refresh the current patch to see which changes took effect.', { cause: error })
+      }
+    })
+  }
+
+  private async writeStoredPatch(slot: number, image: PatchImage, expectedName: string) {
+    if (!Number.isInteger(slot) || slot < 1 || slot >= channels.length || !isPatchImage(image)) {
+      throw new Error('Select a valid MkII patch and one of the eight stored amp channels.')
+    }
+    const current = await this.readPatchImage(slot)
+    if ((patchImageName(current) || channels[slot]) !== expectedName) {
+      throw new Error('The destination changed on the amp. Reload its name before writing.')
+    }
+    try {
+      return await this.writePatchImage(image, current, slot)
+    } catch (error) {
+      throw new Error('The amp write may be incomplete. Capture and inspect the destination before writing again.', { cause: error })
+    }
+  }
+
+  private patchImageAddress(base: number, slot?: number): Address {
+    const temporary = patchAddress(base)
+    return slot === undefined ? temporary : [0x10, slot, temporary[2], temporary[3]]
+  }
+
+  private async writePatchImage(image: PatchImage, current: PatchImage, slot?: number, guard?: () => Promise<void>) {
+    const desired = Object.fromEntries(patchImageLayout.map(({ key }) => [key, [...image[key]]])) as PatchImage
+    // Write the name last so a partial write cannot appear under the new name.
+    for (const { key, base, size } of [...patchImageLayout.slice(1), patchImageLayout[0]]) {
+      for (let start = 0; start < size; start += patchWriteChunkSize) {
+        const bytes = desired[key].slice(start, start + patchWriteChunkSize)
+        if (bytes.every((byte, index) => byte === current[key][start + index])) continue
+        if (guard) await guard()
+        const address = this.patchImageAddress(base + start, slot)
+        await this.sendParameter(address, bytes)
+        const readback = await this.read(address, bytes.length)
+        if (readback.some((byte, index) => byte !== bytes[index])) throw new Error('The patch returned different data.')
+      }
+    }
+    if (guard) await guard()
+    const verified = await this.readPatchImage(slot)
+    if (patchImageLayout.some(({ key }) => verified[key].some((byte, index) => byte !== desired[key][index]))) {
+      throw new Error('The patch changed during readback.')
+    }
+    if (guard) await guard()
+    return verified
+  }
+
+  private async readPatchImage(slot?: number) {
+    const image = {} as PatchImage
+    for (const { key, base, size } of patchImageLayout) {
+      image[key] = Array.from(await this.read(this.patchImageAddress(base, slot), size))
+    }
+    return image
   }
 
   snapshot() {
@@ -275,19 +434,24 @@ export class KatanaSession {
     return { slot, name: name || channels[slot], channel: channels[slot], patch }
   }
 
-  recall(slot: number, midiChannel = 1) {
+  recall(slot: number, midiChannel?: number) {
     return this.enqueue(() => this.recallChannel(slot, midiChannel))
   }
 
-  private async recallChannel(slot: number, midiChannel: number) {
+  private async recallChannel(slot: number, midiChannel?: number) {
     if (!Number.isInteger(slot) || slot < 0 || slot >= channels.length
-      || !Number.isInteger(midiChannel) || midiChannel < 1 || midiChannel > 16) {
+      || (midiChannel !== undefined && (!Number.isInteger(midiChannel) || midiChannel < 1 || midiChannel > 16))) {
       throw new RangeError('Unknown Katana slot or MIDI channel.')
     }
     if (await this.readChannel() === slot) return this.readSnapshot()
 
-    const program = slot === 0 ? 4 : slot <= 4 ? slot - 1 : slot
-    this.output.send([0xc0 | (midiChannel - 1), program])
+    const midi = await this.readRegion(systemRegions.midi, systemAddress)
+    const programs = midi.subarray(midiProgramOffset, midiProgramOffset + channels.length)
+    const program = programs[slot]
+    if (programs.indexOf(program) !== programs.lastIndexOf(program)) {
+      throw new Error('Several amp memories share this MIDI program. Assign each memory a distinct program in Amp settings.')
+    }
+    this.output.send([0xc0 | (midiChannel === undefined ? midi[0] : midiChannel - 1), program])
     const retryUntil = performance.now() + 1800
     let confirmed = false
     for (let attempt = 0; attempt < 8 && performance.now() < retryUntil; attempt++) {
@@ -342,13 +506,19 @@ export class KatanaSession {
     if (typeOffset !== undefined && edits.length > 1 && edits.some(({ field }) => field.offset === typeOffset)) {
       throw new Error('Apply the effect type before changing its parameters.')
     }
+    if (block === 'assignments' && edits.some(({ field }) => {
+      const selector = expressionRangeAssignment(field.offset)
+      return selector !== undefined && edits.some(({ field: other }) => other.offset === selector)
+    })) throw new Error('Apply the pedal parameter before adjusting its heel and toe values.')
 
     let sent = 0
     try {
       for (const { field, value, bytes } of edits) {
         await this.requireChannel(expected.slot)
         const current = await this.readBlock(block)
+        const assignment = block === 'assignments' ? expressionRangeAssignment(field.offset) : undefined
         if ((typeOffset !== undefined && current[typeOffset] !== previous[typeOffset])
+          || (assignment !== undefined && current[assignment] !== previous[assignment])
           || parameterValue(current, field) !== parameterValue(previous, field)) {
           throw new Error('The patch changed on the amp. Read the patch again.')
         }

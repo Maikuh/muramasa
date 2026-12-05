@@ -4,12 +4,13 @@
     value: number
     min: number
     max: number
+    step?: number
     unit?: string
     disabled?: boolean
     onupdate: (value: number) => void
   }
 
-  let { label, value, min, max, unit, disabled = false, onupdate }: Props = $props()
+  let { label, value, min, max, step = 1, unit, disabled = false, onupdate }: Props = $props()
   const id = $props.id()
   let drag: { pointer: number; x: number; y: number; value: number } | undefined
   const fraction = $derived((value - min) / (max - min))
@@ -27,8 +28,7 @@
     if (!drag || drag.pointer !== event.pointerId || disabled) return
     const travel = event.pointerType === 'touch' ? event.clientX - drag.x : drag.y - event.clientY
     const sensitivity = event.shiftKey ? 1800 : 180
-    const next = Math.round(drag.value + travel * (max - min) / sensitivity)
-    onupdate(Math.max(min, Math.min(max, next)))
+    onupdate(quantize(drag.value + travel * (max - min) / sensitivity))
   }
 
   function stop(event: PointerEvent) {
@@ -37,9 +37,14 @@
 
   function enter(input: HTMLInputElement) {
     const entered = input.valueAsNumber
-    const next = Number.isFinite(entered) ? Math.max(min, Math.min(max, Math.round(entered))) : value
+    const next = Number.isFinite(entered) ? quantize(entered) : value
     input.value = String(next)
     if (next !== value) onupdate(next)
+  }
+
+  function quantize(value: number) {
+    const next = min + Math.round((value - min) / step) * step
+    return Math.max(min, Math.min(max, next))
   }
 </script>
 
@@ -53,6 +58,7 @@
       type="range"
       {min}
       {max}
+      {step}
       {value}
       {disabled}
       aria-valuetext={unit ? `${value} ${unit}` : undefined}
@@ -63,7 +69,7 @@
     />
   </div>
   <span class="knob-value">
-    <input type="number" {min} {max} {value} {disabled} aria-label={`${label} value${unit ? ` in ${unit}` : ''}`}
+    <input type="number" {min} {max} {step} {value} {disabled} aria-label={`${label} value${unit ? ` in ${unit}` : ''}`}
       onchange={(event) => enter(event.currentTarget)}
       onblur={(event) => enter(event.currentTarget)}
       onkeydown={(event) => { if (event.key === 'Enter') event.currentTarget.blur() }} />

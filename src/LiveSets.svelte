@@ -1,0 +1,497 @@
+<script lang="ts">
+  import { channels } from './lib/katana.ts'
+  import { libraryId, loadLiveSets, saveLiveSets } from './lib/live-sets.ts'
+  import type { LiveSet } from './lib/live-sets.ts'
+  import { decodeMemoryBackup, encodeMemoryBackup, patchImageName, renamePatchImage } from './lib/patch-image.ts'
+  import type { PatchImage } from './lib/patch-image.ts'
+  import { exportTsl, importTsl } from './lib/tsl.ts'
+
+  interface Props {
+    connected: boolean
+    busy: boolean
+    names: string[]
+    oncapture: (slot?: number) => Promise<PatchImage>
+    onwrite: (slot: number, image: PatchImage, expectedName: string) => Promise<void>
+    onpreview: (image: PatchImage) => void
+    onbackup: (progress: (slot: number) => void) => Promise<PatchImage[]>
+    onrestore: (memories: PatchImage[], names: string[], progress: (slot: number) => void) => Promise<void>
+  }
+
+  let { connected, busy, names, oncapture, onwrite, onpreview, onbackup, onrestore }: Props = $props()
+  let sets = $state(loadLiveSets())
+  let setId = $state('')
+  let setName = $state('')
+  let origin = $state(0)
+  let checked = $state<string[]>([])
+  let status = $state('')
+  let removeDialog: HTMLDialogElement
+  let removal = $state<{ setId: string; patchIds?: string[]; name: string }>()
+  let previewDialog: HTMLDialogElement
+  let previewImage = $state.raw<PatchImage>()
+  let writeDialog: HTMLDialogElement
+  let writeImage = $state<PatchImage>()
+  let destination = $state(0)
+  let restoreDialog: HTMLDialogElement
+  type RestoreSource = { name: string; memories: PatchImage[] }
+  let backup = $state.raw<RestoreSource>()
+  let restoreSource = $state.raw<RestoreSource>()
+  let restoreNames = $state.raw<string[]>([])
+  let backupStatus = $state('')
+  const selected = $derived(sets.find(({ id }) => id === setId) ?? sets[0])
+  const selection = $derived(selected?.patches.filter(({ id }) => checked.includes(id)).map(({ id }) => id) ?? [])
+
+  function persist(next: LiveSet[], message: string) {
+    try {
+      saveLiveSets(next)
+      sets = next
+      status = message
+      return true
+    } catch {
+      status = 'The browser could not save these Live Set changes.'
+      return false
+    }
+  }
+
+  function createSet(event: SubmitEvent) {
+    event.preventDefault()
+    const name = setName.trim()
+    if (!name) return
+    const set = { id: libraryId(), name, patches: [] }
+    if (persist([...sets, set], `Created ${name}.`)) {
+      setId = set.id
+      setName = ''
+    }
+  }
+
+  async function capture() {
+    if (!selected || !connected || busy) return
+    const target = selected.id
+    status = 'Reading the patch from the amp…'
+    try {
+      const images = origin === -1 ? await onbackup((slot) => {
+        status = `Read ${slot} of 8 amp memories…`
+      }) : [await oncapture(origin || undefined)]
+      const patches = images.map((image) => ({ id: libraryId(), image }))
+      const message = images.length === 1 ? `Captured ${patchImageName(images[0]) || 'the patch'}.` : 'Captured all eight amp memories.'
+      persist(sets.map((set) => set.id === target
+        ? { ...set, patches: [...set.patches, ...patches] } : set), message)
+    } catch (error) {
+      status = error instanceof Error ? error.message : 'Could not capture the patch.'
+    }
+  }
+
+  function rename(patchId: string, name: string) {
+    if (!selected) return
+    const target = selected
+    try {
+      persist(sets.map((set) => set.id === target.id ? {
+        ...set, patches: set.patches.map((patch) =>
+          patch.id === patchId ? { ...patch, image: renamePatchImage(patch.image, name.trim()) } : patch),
+      } : set), 'Renamed the captured patch.')
+    } catch (error) {
+      status = error instanceof Error ? error.message : 'Could not rename the patch.'
+    }
+  }
+
+  function renameSet(name: string) {
+    const target = selected
+    if (!target || !name.trim()) return
+    persist(sets.map((set) => set.id === target.id ? { ...set, name: name.trim() } : set), 'Renamed the Live Set.')
+  }
+
+  function moveSet(direction: number) {
+    const index = sets.findIndex(({ id }) => id === selected?.id)
+    const destination = index + direction
+    if (index < 0 || destination < 0 || destination >= sets.length) return
+    const next = [...sets]
+    const [set] = next.splice(index, 1)
+    next.splice(destination, 0, set)
+    if (persist(next, 'Reordered the Live Sets.')) setId = set.id
+  }
+
+  function movePatch(patchId: string, position: number) {
+    const target = selected
+    if (!target) return
+    const patches = [...target.patches]
+    const index = patches.findIndex(({ id }) => id === patchId)
+    if (index < 0 || position < 0 || position >= patches.length) return
+    const [patch] = patches.splice(index, 1)
+    patches.splice(position, 0, patch)
+    persist(sets.map((set) => set.id === target.id ? { ...set, patches } : set), 'Reordered the Live Set.')
+  }
+
+  function transfer(patchIds: string[], destination: string, copy: boolean) {
+    if (!selected || !destination || !sets.some(({ id }) => id === destination)) return
+    const source = selected.id
+    const patches = selected.patches.filter(({ id }) => patchIds.includes(id))
+    if (!patches.length) return
+    const transferred = copy ? patches.map((patch) => ({ ...patch, id: libraryId() })) : patches
+    if (persist(sets.map((set) => {
+      if (set.id === destination) return { ...set, patches: [...set.patches, ...transferred] }
+      return set.id === source && !copy ? {
+        ...set, patches: set.patches.filter(({ id }) => !patchIds.includes(id)),
+      } : set
+    }), `${copy ? 'Copied' : 'Moved'} ${patches.length} ${patches.length === 1 ? 'patch' : 'patches'}.`)) {
+      clearSelection(patchIds)
+    }
+  }
+
+  function clearSelection(patchIds: string[]) {
+    checked = checked.filter((id) => !patchIds.includes(id))
+  }
+
+  function confirmRemove(name: string, patchIds?: string[]) {
+    if (!selected || busy) return
+    removal = { setId: selected.id, patchIds, name }
+    removeDialog.showModal()
+  }
+
+  function remove(event: SubmitEvent) {
+    event.preventDefault()
+    if (!removal) return
+    const { setId, patchIds, name } = removal
+    const next = patchIds ? sets.map((set) => set.id === setId ? {
+      ...set, patches: set.patches.filter(({ id }) => !patchIds.includes(id)),
+    } : set) : sets.filter(({ id }) => id !== setId)
+    if (persist(next, `Removed ${name}.`)) {
+      clearSelection(patchIds ?? selection)
+      removeDialog.close()
+    }
+  }
+
+  function confirmPreview(image: PatchImage) {
+    if (!connected || busy) return
+    previewImage = image
+    previewDialog.showModal()
+  }
+
+  function preview(event: SubmitEvent) {
+    event.preventDefault()
+    if (!connected || busy || !previewImage) return
+    previewDialog.close()
+    onpreview(previewImage)
+  }
+
+  function confirmDestination(image: PatchImage) {
+    if (!connected || busy) return
+    writeImage = image
+    destination = 0
+    writeDialog.showModal()
+  }
+
+  async function write(event: SubmitEvent) {
+    event.preventDefault()
+    if (!writeImage || !destination || !connected || busy) return
+    const slot = destination
+    const image = writeImage
+    writeDialog.close()
+    status = `Writing ${channels[slot]}…`
+    try {
+      await onwrite(slot, image, names[slot] || channels[slot])
+      status = `Wrote and verified ${patchImageName(image) || 'the patch'} in ${channels[slot]}.`
+    } catch (error) {
+      status = error instanceof Error ? error.message : 'Could not write the patch.'
+    }
+  }
+
+  async function importFile(input: HTMLInputElement) {
+    const file = input.files?.[0]
+    if (!file) return
+    input.value = ''
+    try {
+      const set = importTsl(await file.text(), file.name.replace(/\.tsl$/i, ''))
+      if (persist([...sets, set], `Imported ${set.patches.length} patches into ${set.name}.`)) setId = set.id
+    } catch (error) {
+      status = error instanceof Error ? error.message : 'Could not import the Live Set.'
+    }
+  }
+
+  function download(contents: string, filename: string) {
+    const link = document.createElement('a')
+    const url = URL.createObjectURL(new Blob([contents], { type: 'application/json' }))
+    link.href = url
+    link.download = filename
+    link.click()
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000)
+  }
+
+  function downloadTsl() {
+    if (!selected) return
+    try {
+      download(exportTsl(selected), `${selected.name.replace(/[^\w .-]/g, '_')}.tsl`)
+    } catch (error) {
+      status = error instanceof Error ? error.message : 'Could not export the Live Set.'
+    }
+  }
+
+  async function backUp() {
+    if (!connected || busy) return
+    backupStatus = 'Reading amp memories…'
+    try {
+      const memories = await onbackup((slot) => { backupStatus = `Read ${slot} of 8 amp memories…` })
+      download(encodeMemoryBackup(memories), `muramasa-backup-${new Date().toISOString().slice(0, 10)}.json`)
+      backupStatus = 'Downloaded a backup of all eight amp memories.'
+    } catch (error) {
+      backupStatus = error instanceof Error ? error.message : 'Could not back up the amp memories.'
+    }
+  }
+
+  async function selectBackup(input: HTMLInputElement) {
+    const file = input.files?.[0]
+    if (!file) return
+    input.value = ''
+    backup = undefined
+    try {
+      backup = { name: file.name, memories: decodeMemoryBackup(await file.text()) }
+      backupStatus = `Loaded ${file.name}. Review the restore before writing.`
+    } catch (error) {
+      backupStatus = error instanceof Error ? error.message : 'Could not open the backup.'
+    }
+  }
+
+  function confirmRestore(source: RestoreSource | undefined) {
+    if (!source || !connected || busy) return
+    restoreSource = source
+    restoreNames = channels.map((channel, slot) => names[slot] || channel)
+    restoreDialog.showModal()
+  }
+
+  async function restore(event: SubmitEvent) {
+    event.preventDefault()
+    if (!restoreSource || !connected || busy) return
+    restoreDialog.close()
+    backupStatus = 'Checking restore destinations…'
+    try {
+      await onrestore(restoreSource.memories, restoreNames, (slot) => {
+        backupStatus = `Verified ${slot} of 8 amp memories…`
+      })
+      backupStatus = 'Restored and verified all eight amp memories.'
+    } catch (error) {
+      backupStatus = error instanceof Error ? error.message : 'Could not restore the amp memories.'
+    }
+  }
+</script>
+
+<section class="inspector live-sets" aria-labelledby="live-sets-title">
+  <div class="inspector-head">
+    <h2 id="live-sets-title">Amp Live Sets</h2>
+  </div>
+  <div class="inspector-body">
+    <form class="live-set-actions" onsubmit={createSet}>
+      <label class="type-select">
+        <span>New Live Set name</span>
+        <input name="set-name" type="text" bind:value={setName} required maxlength="64" />
+      </label>
+      <button class="button" type="submit">Create set</button>
+    </form>
+    <div class="live-set-actions">
+      <label class="type-select">
+        <span>Import Tone Studio Live Set</span>
+        <input type="file" accept=".tsl" onchange={(event) => void importFile(event.currentTarget)} />
+      </label>
+      <a class="button" href="https://bosstoneexchange.com/liveset/" target="_blank" rel="noopener noreferrer">Browse BOSS Tone Exchange</a>
+      {#if selected?.patches.length}
+        <button class="button" type="button" onclick={downloadTsl}>Export .tsl</button>
+      {/if}
+    </div>
+    {#if selected}
+      <div class="live-set-actions">
+        <label class="type-select">
+          <span>Live Set</span>
+          <select value={selected.id} onchange={(event) => { setId = event.currentTarget.value; checked = [] }}>
+            {#each sets as set (set.id)}<option value={set.id}>{set.name}</option>{/each}
+          </select>
+        </label>
+        <label class="type-select">
+          <span>Live Set name</span>
+          <input type="text" value={selected.name} required maxlength="64"
+            onchange={(event) => renameSet(event.currentTarget.value)} />
+        </label>
+        <label class="type-select">
+          <span>Live Set actions</span>
+          <select value="" disabled={busy} onchange={(event) => {
+            const select = event.currentTarget
+            const action = select.value
+            select.value = ''
+            if (action === 'remove') confirmRemove(selected.name)
+            else if (action === 'restore') confirmRestore({ name: selected.name, memories: selected.patches.map(({ image }) => image) })
+            else if (action) moveSet(Number(action))
+          }}>
+            <option value="">Choose an action</option>
+            {#if sets[0]?.id !== selected.id}<option value="-1">Move set up</option>{/if}
+            {#if sets.at(-1)?.id !== selected.id}<option value="1">Move set down</option>{/if}
+            {#if connected && selected.patches.length === 8}<option value="restore">Review all eight for restore</option>{/if}
+            <option value="remove">Remove set</option>
+          </select>
+        </label>
+      </div>
+      <div class="live-set-actions">
+        <label class="type-select">
+          <span>Capture source</span>
+          <select bind:value={origin} disabled={!connected || busy}>
+            <option value={0}>Current patch</option>
+            <option value={-1}>All eight stored channels</option>
+            {#each channels.slice(1) as channel, index (channel)}
+              <option value={index + 1}>{names[index + 1] ? `${channel} · ${names[index + 1]}` : channel}</option>
+            {/each}
+          </select>
+        </label>
+        <button class="button" type="button" disabled={!connected || busy} onclick={() => void capture()}>Capture patch</button>
+      </div>
+      {#if selected.patches.length}
+        {#if selection.length}
+          <label class="type-select">
+            <span>{selection.length} selected</span>
+            <select value="" disabled={busy} onchange={(event) => {
+              const select = event.currentTarget
+              const [action, target] = select.value.split(':')
+              select.value = ''
+              if (action === 'remove') confirmRemove(`${selection.length} selected ${selection.length === 1 ? 'patch' : 'patches'}`, selection)
+              else if (action === 'clear') checked = []
+              else if (target) transfer(selection, target, action === 'copy')
+            }}>
+              <option value="">Choose an action for the selection</option>
+              <optgroup label="Copy to Live Set">
+                {#each sets as set (set.id)}<option value={`copy:${set.id}`}>{set.name}</option>{/each}
+              </optgroup>
+              {#if sets.length > 1}
+                <optgroup label="Move to Live Set">
+                  {#each sets as set (set.id)}
+                    {#if set.id !== selected.id}<option value={`move:${set.id}`}>{set.name}</option>{/if}
+                  {/each}
+                </optgroup>
+              {/if}
+              <option value="remove">Remove selected patches</option>
+              <option value="clear">Clear selection</option>
+            </select>
+          </label>
+        {/if}
+        <ul class="captured-patches" aria-label="Captured patches">
+          {#each selected.patches as patch, index (patch.id)}
+            {@const name = patchImageName(patch.image) || 'Untitled'}
+            <li class="live-set-actions">
+              {#if selected.patches.length > 1}
+                <input class="patch-selection" type="checkbox" bind:group={checked} value={patch.id}
+                  aria-label={`Select ${name}`} disabled={busy} />
+              {/if}
+              <label class="type-select">
+                <span>Patch name</span>
+                <input type="text" value={name} maxlength="16" onchange={(event) => rename(patch.id, event.currentTarget.value)} />
+              </label>
+              <label class="type-select">
+                <span>Patch actions</span>
+                <select value="" aria-label={`Actions for ${name}`} disabled={busy} onchange={(event) => {
+                  const select = event.currentTarget
+                  const [action, target] = select.value.split(':')
+                  select.value = ''
+                  if (action === 'position') movePatch(patch.id, Number(target))
+                  else if (action === 'remove') confirmRemove(name, [patch.id])
+                  else if (target) transfer([patch.id], target, action === 'copy')
+                }}>
+                  <option value="">Choose an action</option>
+                  {#if index > 0}<option value={`position:${index - 1}`}>Move up</option>{/if}
+                  {#if index < selected.patches.length - 1}<option value={`position:${index + 1}`}>Move down</option>{/if}
+                  <optgroup label="Copy to Live Set">
+                    {#each sets as set (set.id)}<option value={`copy:${set.id}`}>{set.name}</option>{/each}
+                  </optgroup>
+                  {#if sets.length > 1}
+                    <optgroup label="Move to Live Set">
+                      {#each sets as set (set.id)}
+                        {#if set.id !== selected.id}<option value={`move:${set.id}`}>{set.name}</option>{/if}
+                      {/each}
+                    </optgroup>
+                  {/if}
+                  <option value="remove">Remove patch</option>
+                </select>
+              </label>
+              <button class="button" type="button" disabled={!connected || busy}
+                aria-label={`Try ${name} on amp`} onclick={() => confirmPreview(patch.image)}>Try on amp</button>
+              <button class="button" type="button" disabled={!connected || busy}
+                aria-label={`Write ${name} to amp`} onclick={() => confirmDestination(patch.image)}>Write to amp</button>
+            </li>
+          {/each}
+        </ul>
+      {:else}
+        <p class="page-meta">This Live Set is empty.</p>
+      {/if}
+    {/if}
+    {#if status}<p class="page-meta" role="status">{status}</p>{/if}
+  </div>
+</section>
+
+<section class="inspector live-sets" aria-labelledby="memories-title">
+  <div class="inspector-head"><h2 id="memories-title">Amp memory backup</h2></div>
+  <div class="inspector-body">
+    <div class="live-set-actions">
+      <button class="button" type="button" disabled={!connected || busy} onclick={() => void backUp()}>Download backup</button>
+      <label class="type-select">
+        <span>Open a Muramasa backup</span>
+        <input type="file" accept=".json" onchange={(event) => void selectBackup(event.currentTarget)} />
+      </label>
+      {#if backup}
+        <button class="button" type="button" disabled={!connected || busy} onclick={() => confirmRestore(backup)}>Review restore</button>
+      {/if}
+    </div>
+    {#if backupStatus}<p class="page-meta" role="status">{backupStatus}</p>{/if}
+  </div>
+</section>
+
+<dialog bind:this={restoreDialog} aria-labelledby="restore-title">
+  <h2 id="restore-title">Restore all eight amp memories</h2>
+  <form onsubmit={restore}>
+    <p class="hint">This overwrites every stored channel with the matching tone from {restoreSource?.name}.</p>
+    <ol class="restore-preview">
+      {#each restoreSource?.memories ?? [] as image, index (index)}
+        <li><strong>{channels[index + 1]}</strong> · {restoreNames[index + 1]} → {patchImageName(image) || 'Untitled'}</li>
+      {/each}
+    </ol>
+    <div class="page-actions">
+      <button class="button" type="button" onclick={() => restoreDialog.close()}>Cancel</button>
+      <button class="button primary" type="submit" disabled={busy || !connected}>Overwrite all eight memories</button>
+    </div>
+  </form>
+</dialog>
+
+<dialog bind:this={removeDialog} aria-labelledby="remove-title">
+  <h2 id="remove-title">{removal?.patchIds ? (removal.patchIds.length === 1 ? 'Remove patch' : 'Remove patches') : 'Remove Live Set'}</h2>
+  <form onsubmit={remove}>
+    <p class="hint">Remove {removal?.name}{removal?.patchIds ? ' from this Live Set' : ' and its patches from this browser'}?</p>
+    <div class="page-actions">
+      <button class="button" type="button" onclick={() => removeDialog.close()}>Cancel</button>
+      <button class="button primary" type="submit">Remove</button>
+    </div>
+  </form>
+</dialog>
+
+<dialog bind:this={previewDialog} aria-labelledby="preview-patch-title">
+  <h2 id="preview-patch-title">Try tone on amp</h2>
+  <form onsubmit={preview}>
+    <p class="hint">Load {previewImage ? patchImageName(previewImage) || 'this tone' : 'this tone'} into the temporary patch? This replaces the current sound and any unsaved edits.</p>
+    <div class="page-actions">
+      <button class="button" type="button" onclick={() => previewDialog.close()}>Cancel</button>
+      <button class="button primary" type="submit" disabled={busy || !connected}>Load temporary patch</button>
+    </div>
+  </form>
+</dialog>
+
+<dialog bind:this={writeDialog} aria-labelledby="write-patch-title">
+  <h2 id="write-patch-title">Write patch to amp</h2>
+  <form onsubmit={write}>
+    <label class="type-select">
+      <span>Destination for {writeImage ? patchImageName(writeImage) || 'this patch' : 'this patch'}</span>
+      <select name="destination" bind:value={destination} required>
+        <option value={0} disabled>Choose an amp channel</option>
+        {#each channels.slice(1) as channel, index (channel)}
+          <option value={index + 1}>{channel} · {names[index + 1] || 'Memory'}</option>
+        {/each}
+      </select>
+    </label>
+    {#if destination}
+      <p class="hint">This replaces {names[destination] || 'the stored tone'} in {channels[destination]}.</p>
+    {/if}
+    <div class="page-actions">
+      <button class="button" type="button" onclick={() => writeDialog.close()}>Cancel</button>
+      <button class="button primary" type="submit" disabled={!destination || busy || !connected}>Overwrite memory</button>
+    </div>
+  </form>
+</dialog>

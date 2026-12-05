@@ -6,12 +6,16 @@
   import ChainTile from './ChainTile.svelte'
   import KnobControl from './KnobControl.svelte'
   import LiveEditor from './LiveEditor.svelte'
+  import LiveSets from './LiveSets.svelte'
   import PowerButton from './PowerButton.svelte'
   import TempoPanel from './TempoPanel.svelte'
   import { KatanaSession, usbUnavailableReason } from './lib/katana.ts'
   import type { Snapshot } from './lib/katana.ts'
-  import { bypassOffset, effectColorBlocks, modelOffset, regions, signalChain } from './lib/mkii.ts'
+  import { libraryId } from './lib/live-sets.ts'
+  import { bypassOffset, effectColorBlocks, expressionAssignmentLimits, liveBlocks, modelOffset, parameters,
+    parameterValue, regions, signalChain } from './lib/mkii.ts'
   import type { BypassBlock, LiveBlock, SystemSection, SystemSettings } from './lib/mkii.ts'
+  import type { PatchImage } from './lib/patch-image.ts'
   import type { TempoSettings } from './lib/tempo.ts'
   import { blocks, blockIds, defaultNoise, factoryTones, loadLibrary, saveLibrary } from './lib/tones.ts'
   import type { BlockId, Tone } from './lib/tones.ts'
@@ -45,6 +49,7 @@
   let channelNames = $state<string[]>([])
   let showLive = $state(false)
   let session = $state<KatanaSession>()
+  let patchSyncTimer: number | undefined
   const usbUnavailable = usbUnavailableReason()
   const ownTone = $derived(library.find((item) => item.id === selected))
   const original = $derived(ownTone ?? factoryTones.find((item) => item.id === selected) ?? factoryTones[0])
@@ -100,8 +105,7 @@
       return
     }
     try {
-      const id = crypto.randomUUID?.() ?? Array.from(crypto.getRandomValues(new Uint8Array(16)),
-        (byte) => byte.toString(16).padStart(2, '0')).join('')
+      const id = libraryId()
       const copy: Tone = { ...tone, name, id }
       const next = [...library, copy]
       saveLibrary(next)
@@ -131,6 +135,8 @@
   }
 
   function endSession() {
+    window.clearTimeout(patchSyncTimer)
+    patchSyncTimer = undefined
     session?.close()
     session = undefined
     snapshot = undefined
@@ -176,6 +182,8 @@
         if (!connected || session !== connected) return
         endSession()
         usbStatus = 'The USB connection ended. Reconnect the Katana to continue.'
+      }, (offset, data) => {
+        if (connected && session === connected) schedulePatchSync(connected, offset, data)
       })
       session = connected
       snapshot = await connected.snapshot()
@@ -247,7 +255,75 @@
     })
   }
 
-  function recall(slot: number, midiChannel: number) {
+  async function runMemoryOperation<T>(operation: (device: KatanaSession) => Promise<T>, refreshNames = false) {
+    const device = session
+    if (!device || usbBusy) throw new Error('Connect the Katana and wait for other USB operations to finish.')
+    usbBusy = true
+    try {
+      return await operation(device)
+    } finally {
+      try {
+        if (refreshNames && session === device) channelNames = await device.channelNames()
+      } catch {
+        // Keep the result of the write even if refreshing the sidebar fails.
+      } finally {
+        usbBusy = false
+      }
+    }
+  }
+
+  function previewPatch(image: PatchImage) {
+    const expected = snapshot
+    if (!session || !expected || usbBusy) return
+    showLive = true
+    page = 'editor'
+    void runUsb(async (device) => {
+      snapshot = await device.previewPatch(image, expected.slot)
+      liveDraft = {}
+      usbStatus = 'Loaded the Live Set tone into the temporary patch.'
+    })
+  }
+
+  function schedulePatchSync(device: KatanaSession, offset: number | undefined, data: Uint8Array) {
+    if (usbBusy || usbNeedsRead || patchSyncTimer !== undefined || !snapshot) return
+    if (offset !== undefined && offset >= 16 && data.length === 1) {
+      const patch = snapshot.patch
+      const changed = liveBlocks.some((block) => {
+        const relativeOffset = offset - regions[block].base
+        if (relativeOffset < 0 || relativeOffset >= patch[block].length) return false
+        return data[0] !== patch[block][relativeOffset] && parameters(block, patch[block]).some(
+          (field) => relativeOffset >= field.offset && relativeOffset < field.offset + (field.width ?? 1),
+        )
+      })
+      if (!changed) return
+    }
+    patchSyncTimer = window.setTimeout(() => {
+      patchSyncTimer = undefined
+      const previous = snapshot
+      if (session !== device || !previous || usbNeedsRead) return
+      void runUsb(async () => {
+        const current = await device.snapshot()
+        const channelChanged = current.slot !== previous.slot
+        const draftBlocks = Object.keys(liveDraft) as LiveBlock[]
+        if (draftBlocks.some((block) => {
+          if (channelChanged) return true
+          const before = previous.patch[block]
+          const after = current.patch[block]
+          const type = modelOffset(block)
+          return (type !== undefined && before[type] !== after[type]) || parameters(block, before).some(
+            (field) => Object.hasOwn(liveDraft[block]!, field.offset)
+              && parameterValue(before, field) !== parameterValue(after, field),
+          )
+        })) {
+          throw new Error('The amp changed while edits were staged. Refresh patch to discard the staged edits and reload.')
+        }
+        snapshot = current
+        if (channelChanged) usbStatus = `Recalled ${current.channel} on the amp.`
+      })
+    }, 180)
+  }
+
+  function recall(slot: number, midiChannel?: number) {
     if (!session || usbBusy) return
     showLive = true
     page = 'editor'
@@ -261,7 +337,11 @@
 
   function stage(block: LiveBlock, offset: number, value: number) {
     if (usbNeedsRead || usbBusy) return
-    liveDraft[block] = { ...liveDraft[block], [offset]: value }
+    const next = { ...liveDraft[block], [offset]: value }
+    if (block === 'assignments') {
+      for (const limit of expressionAssignmentLimits(offset) ?? []) delete next[limit]
+    }
+    liveDraft[block] = next
     usbStatus = ''
   }
 
@@ -429,13 +509,20 @@
         <div class="page-heading">
           <div>
             <h1>Library</h1>
-            <p class="page-meta">Demo tones and presets saved in this browser.</p>
+            <p class="page-meta">Amp Live Sets, backups, and demo presets.</p>
           </div>
           <label class="search-field">
             <span>Search presets</span>
             <input type="search" bind:value={search} placeholder="Find a preset" />
           </label>
         </div>
+        <LiveSets connected={!!session} busy={usbBusy} names={channelNames}
+          oncapture={(slot) => runMemoryOperation((device) => device.capturePatch(slot))}
+          onwrite={async (slot, image, name) => { await runMemoryOperation((device) => device.writeMemory(slot, image, name), true) }}
+          onpreview={previewPatch}
+          onbackup={(progress) => runMemoryOperation((device) => device.captureMemories(progress))}
+          onrestore={(memories, names, progress) =>
+            runMemoryOperation((device) => device.restoreMemories(memories, names, progress), true)} />
         <ul class="library-list" role="list">
           {#each filtered as item (item.id)}
             <li>

@@ -1,0 +1,70 @@
+// Katana MkII v2.00 patch regions in linear, seven-bit MIDI address order.
+// Panel positions and LED status are transient and are excluded from stored tones.
+export const patchImageLayout = [
+  { key: 'PatchName', base: 0, size: 16 },
+  { key: 'Patch_0', base: 16, size: 72 },
+  { key: 'Eq(2)', base: 96, size: 24 },
+  { key: 'Fx(1)', base: 128, size: 225 },
+  { key: 'Fx(2)', base: 384, size: 225 },
+  { key: 'Delay(1)', base: 640, size: 26 },
+  { key: 'Delay(2)', base: 672, size: 26 },
+  { key: 'Patch_1', base: 704, size: 91 },
+  { key: 'Patch_2', base: 800, size: 36 },
+  { key: 'KnobAsgn', base: 896, size: 34 },
+  { key: 'ExpPedalAsgn', base: 1024, size: 34 },
+  { key: 'ExpPedalAsgnMinMax', base: 1072, size: 78 },
+  { key: 'GafcExp1Asgn', base: 1152, size: 34 },
+  { key: 'GafcExp1AsgnMinMax', base: 1200, size: 78 },
+  { key: 'GafcExp2Asgn', base: 1280, size: 34 },
+  { key: 'GafcExp2AsgnMinMax', base: 1328, size: 78 },
+  { key: 'FsAsgn', base: 1928, size: 2 },
+  { key: 'Patch_Mk2V2', base: 1936, size: 10 },
+  { key: 'Contour(1)', base: 1968, size: 2 },
+  { key: 'Contour(2)', base: 1976, size: 2 },
+  { key: 'Contour(3)', base: 1984, size: 2 },
+] as const
+
+type PatchRegion = typeof patchImageLayout[number]['key']
+export type PatchImage = Record<PatchRegion, number[]>
+
+export function isPatchImage(value: unknown): value is PatchImage {
+  if (!value || typeof value !== 'object') return false
+  const image = value as Partial<PatchImage>
+  return patchImageLayout.every(({ key, size }) => {
+    const bytes = image[key]
+    return Array.isArray(bytes) && bytes.length === size
+      && Array.from(bytes).every((byte) => Number.isInteger(byte) && byte >= 0 && byte < 128)
+  })
+}
+
+export function patchImageName(image: PatchImage) {
+  return String.fromCharCode(...image.PatchName).replace(/[\x00-\x1f\x7f]/g, '').trim()
+}
+
+export function renamePatchImage(image: PatchImage, name: string): PatchImage {
+  if (!/^[\x20-\x7e]{1,16}$/.test(name) || !name.trim()) {
+    throw new Error('Use 1–16 printable ASCII characters for the patch name.')
+  }
+  return { ...image, PatchName: Array.from(name.padEnd(16), (character) => character.charCodeAt(0)) }
+}
+
+const backupFormat = 'muramasa-katana-mkii-memories'
+
+export function encodeMemoryBackup(memories: PatchImage[]): string {
+  return JSON.stringify({ format: backupFormat, version: 1, memories })
+}
+
+export function decodeMemoryBackup(text: string): PatchImage[] {
+  const message = 'Choose a Muramasa MkII backup containing all eight amp memories.'
+  let backup: { format?: unknown; version?: unknown; memories?: unknown } | undefined
+  try {
+    backup = JSON.parse(text.replace(/^\uFEFF/, ''))
+  } catch {
+    throw new Error(message)
+  }
+  if (backup?.format !== backupFormat || backup.version !== 1 || !Array.isArray(backup.memories)
+    || backup.memories.length !== 8 || !backup.memories.every(isPatchImage)) {
+    throw new Error(message)
+  }
+  return backup.memories
+}

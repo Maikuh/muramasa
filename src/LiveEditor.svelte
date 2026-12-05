@@ -4,10 +4,13 @@
   import ParameterControls from './ParameterControls.svelte'
   import PowerButton from './PowerButton.svelte'
   import TempoPanel from './TempoPanel.svelte'
+  import { expressionInputs, panelKnobTargets } from './lib/assignments.ts'
   import type { Snapshot } from './lib/katana.ts'
   import {
     bypassOffset, cabinetOffsets, canMoveChainBlock, contourBases, delayTimeOffset, effectColorLayout, effectColors,
-    hasEffectColors, modelOffset, moveChainBlock, parameterValue, parameters, signalChain,
+    eq2PositionOffset, expressionLimitFields, footswitchOffset,
+    hasEffectColors, modelOffset, moveChainBlock, panelKnobOffset, parameterValue, parameters, signalChain,
+    visibleModulationFields,
   } from './lib/mkii.ts'
   import type { BypassBlock, ChainNode, LiveBlock, Parameter } from './lib/mkii.ts'
   import { blocks } from './lib/tones.ts'
@@ -27,32 +30,47 @@
     oncolor: (offset: number, value: number) => void
   }
 
-  const routingNodes = {
+  const utilityNodes = {
     eq: { label: 'EQ 1', short: 'EQ 1', symbol: '≡' },
+    eq2: { label: 'EQ 2', short: 'EQ 2', symbol: '≡' },
     pedal: { label: 'Pedal FX', short: 'Pedal FX', symbol: '∠' },
     loop: { label: 'Effects loop', short: 'Loop', symbol: '↻' },
   }
 
   let { snapshot, busy, pendingModel, draft, tempo = $bindable(), onstage, onmodel, onapply, ontoggle, oncolor }: Props = $props()
-  let selected = $state<BlockId | 'ns' | 'routing' | 'cabinet'>('amp')
-  let routingNode = $state<keyof typeof routingNodes>()
+  let selected = $state<ChainNode | 'routing' | 'cabinet' | 'solo' | 'assignments'>('amp')
+  let assignmentEffect = $state(0)
+  let assignmentInput = $state(0)
   let dragged = $state<BlockId>()
   const routing = $derived(Array.from(snapshot.patch.routing, (value, index) => draft.routing?.[index] ?? value))
-  const chain = $derived(signalChain(routing))
+  const eq2Position = $derived(draft.eq2?.[eq2PositionOffset] ?? snapshot.patch.eq2[eq2PositionOffset])
+  const chain = $derived(signalChain(routing, eq2Position))
   const fields = $derived(parameters(selected, snapshot.patch[selected]))
   const inspectedBlock = $derived(
-    selected === 'routing' ? routingNode : selected === 'amp' || selected === 'cabinet' ? undefined : selected,
+    selected === 'routing' || selected === 'amp' || selected === 'cabinet' || selected === 'assignments'
+      ? undefined : selected,
   )
   const inspectorTitle = $derived(selected === 'ns' ? 'Noise suppressor'
-    : selected === 'routing' ? (routingNode ? routingNodes[routingNode].label : 'Routing')
-    : selected === 'cabinet' ? 'Cabinet and contour' : blocks[selected].label)
+    : selected === 'routing' ? 'Routing'
+    : selected === 'cabinet' ? 'Cabinet and contour'
+    : selected === 'solo' ? 'Amp solo'
+    : selected === 'assignments' ? 'Control assignments'
+    : isUtility(selected) ? utilityNodes[selected].label : blocks[selected].label)
   const contourBase = $derived(contourBases[
     draft.cabinet?.[cabinetOffsets.contourPreset] ?? snapshot.patch.cabinet[cabinetOffsets.contourPreset]
   ])
-  const visibleFields = $derived(selected === 'cabinet'
-    ? [cabinetOffsets.resonance, cabinetOffsets.contourSwitch, cabinetOffsets.contourPreset, contourBase, contourBase + 1]
-      .flatMap((offset) => fields.filter((field) => field.offset === offset))
-    : inspectedBlock && selected !== 'routing' ? fields.filter((field) => field.offset !== bypassOffset) : fields)
+  const visibleFields = $derived.by(() => {
+    if (selected === 'cabinet') {
+      return [cabinetOffsets.resonance, cabinetOffsets.contourSwitch, cabinetOffsets.contourPreset, contourBase, contourBase + 1]
+        .flatMap((offset) => fields.filter((field) => field.offset === offset))
+    }
+    const active = inspectedBlock ? fields.filter((field) => field.offset !== bypassOffset) : fields
+    if (selected === 'assignments') return active.filter(({ offset }) => offset < 5 || offset >= footswitchOffset)
+    if (selected === 'mod' || selected === 'fx') {
+      return visibleModulationFields(selected, snapshot.patch[selected], active, draft[selected])
+    }
+    return active
+  })
   const typeOffset = $derived(modelOffset(selected))
   const pending = $derived(fields.some((field) => field.offset !== typeOffset
     && valueFor(field) !== parameterValue(snapshot.patch[selected], field)))
@@ -63,20 +81,35 @@
     ),
   ))
   const delay = $derived(selected === 'delay1' || selected === 'delay2' ? selected : undefined)
+  const assignmentControls = $derived.by(() => {
+    if (selected !== 'assignments') return []
+    const input = expressionInputs[assignmentInput - 1]
+    const offset = (input?.parameter ?? panelKnobOffset) + assignmentEffect
+    const assignment = fields.filter((field) => field.offset === offset)
+    const bytes = snapshot.patch.assignments
+    if (input && assignment[0] && valueFor(assignment[0]) === bytes[offset]) {
+      assignment.push(...expressionLimitFields(bytes, input, assignmentEffect))
+    }
+    return assignment
+  })
 
   function valueFor(field: Parameter) {
     if (pendingModel?.block === selected && field.offset === typeOffset) return pendingModel.value
     return draft[selected]?.[field.offset] ?? parameterValue(snapshot.patch[selected], field)
   }
 
-  function isRouting(node: ChainNode): node is keyof typeof routingNodes {
-    return node === 'eq' || node === 'pedal' || node === 'loop'
+  function isUtility(node: ChainNode): node is keyof typeof utilityNodes {
+    return Object.hasOwn(utilityNodes, node)
   }
 
   function describe(id: ChainNode) {
     const bytes = snapshot.patch[id]
     const enabled = bytes[bypassOffset] === 1
-    if (isRouting(id)) return { ...routingNodes[id], ...effectState(enabled, 'On') }
+    if (isUtility(id)) {
+      const mode = parameters(id, bytes).find((field) => field.offset === 1)
+      const name = mode?.options?.find((option) => option.value === bytes[1])?.label ?? 'On'
+      return { ...utilityNodes[id], ...effectState(enabled, name) }
+    }
     if (id === 'ns') {
       return { label: 'Noise suppressor', short: 'NS', symbol: '⊣', ...effectState(enabled, 'Noise gate') }
     }
@@ -89,11 +122,6 @@
 
   function effectState(enabled: boolean, name: string) {
     return { enabled, state: enabled ? name : 'Bypassed' }
-  }
-
-  function choose(node: ChainNode) {
-    routingNode = isRouting(node) ? node : undefined
-    selected = isRouting(node) ? 'routing' : node
   }
 
   function startDrag(event: DragEvent, node: ChainNode) {
@@ -119,7 +147,6 @@
 
   function chooseRouting() {
     selected = 'routing'
-    routingNode = undefined
   }
 </script>
 
@@ -131,18 +158,22 @@
       <button class="button" class:current={selected === 'routing'} aria-pressed={selected === 'routing'}
         onclick={chooseRouting}>Edit routing{#if routingPending}<span class="staged-dot" aria-label="Edits staged"></span>{/if}</button>
       <button class="button" class:current={selected === 'cabinet'} aria-pressed={selected === 'cabinet'}
-        onclick={() => { selected = 'cabinet'; routingNode = undefined }}>
+        onclick={() => { selected = 'cabinet' }}>
         Cabinet{#if cabinetPending}<span class="staged-dot" aria-label="Edits staged"></span>{/if}
       </button>
+      <button class="button" class:current={selected === 'solo'} aria-pressed={selected === 'solo'}
+        onclick={() => { selected = 'solo' }}>Solo</button>
+      <button class="button" class:current={selected === 'assignments'} aria-pressed={selected === 'assignments'}
+        onclick={() => { selected = 'assignments' }}>Assignments</button>
     </div>
   </div>
   {#if chain.length}
     <ol class="chain live-chain" class:reordering={!!dragged} role="list">
       {#each chain as node (node)}
         {@const item = describe(node)}
-        <ChainTile {...item} selected={selected === node || routingNode === node} {busy}
+        <ChainTile {...item} selected={selected === node} {busy}
           color={hasEffectColors(node) ? effectColors[snapshot.patch.colors[effectColorLayout[node].selector]] : undefined}
-          onselect={() => choose(node)} ontoggle={node === 'amp' ? undefined : () => ontoggle(node)}
+          onselect={() => { selected = node }} ontoggle={node === 'amp' ? undefined : () => ontoggle(node)}
           drag={{
             movable: canMoveChainBlock(routing, node),
             active: dragged === node,
@@ -183,6 +214,29 @@
         if (offset === typeOffset) onmodel(selected, value)
         else onstage(selected, offset, value)
       }} />
+    {#if selected === 'assignments'}
+      <div class="parameter-selects">
+        <label class="type-select">
+          <span>Control to configure</span>
+          <select bind:value={assignmentInput} disabled={busy}>
+            <option value={0}>Panel knob</option>
+            {#each expressionInputs as input, index (input.label)}
+              <option value={index + 1}>{input.label}</option>
+            {/each}
+          </select>
+        </label>
+        <label class="type-select">
+          <span>Effect</span>
+          <select bind:value={assignmentEffect} disabled={busy}>
+            {#each panelKnobTargets as target, index (target.label)}
+              <option value={index}>{target.label}</option>
+            {/each}
+          </select>
+        </label>
+      </div>
+      <ParameterControls fields={assignmentControls} {valueFor} disabled={busy}
+        onupdate={(offset, value) => onstage('assignments', offset, value)} />
+    {/if}
   </div>
   {#if delay}
     {@const target = delay}

@@ -10,7 +10,9 @@ Open the [GitHub Pages editor](https://maikuh.github.io/muramasa/) for tagged re
 - Edit the signal chain, switch blocks on and off, and set Green, Red, and Orange effect assignments.
 - Shape your tone with the stock amp voices, 21 Sneaky Amps, cabinet resonance and contour, and a noise suppressor.
 - Tap a BPM and choose independent note divisions for **Delay 1 and Delay 2** across all eight delay types.
-- Edit **Global EQ** and **Line Out** settings that apply across amp channels.
+- Edit both patch EQs, Amp Solo, the effects loop, Pedal FX, and expression and footswitch assignments.
+- Configure **Global EQ**, **Line Out**, **Power Amp In**, USB audio, and MIDI in Amp settings.
+- Organize amp tones into Live Sets, exchange MkII `.tsl` files, and back up or restore all eight stored memories.
 - Try four editable demo tones, save copies in the browser library, and install the production app for offline use.
 
 See the [Tone Studio feature comparison](docs/tone-studio-parity.md) for coverage and gaps.
@@ -45,13 +47,20 @@ Open the localhost URL printed in the terminal. To try the editor without hardwa
 
 1. Connect the powered Katana over USB and close BOSS Tone Studio or any other amp editor.
 2. Select **Connect USB** and grant MIDI with System Exclusive (SysEx) access when your browser asks. Firefox may also ask you to approve a site permission add-on.
-3. Choose **Panel** or a memory in **Amp channels**. Use **Recall settings** if the amp listens on a MIDI channel other than 1.
+3. Choose **Panel** or a memory in **Amp channels**. Muramasa follows the amp’s MIDI receive channel and program assignments by default.
 4. Select a block to edit it. Model changes, effect color changes, and power buttons take effect immediately. Knob and routing changes are staged until you select **Apply edits**.
-5. After a panel or footswitch change, select **Refresh patch** to reload the current amp settings for that patch. Recall and refresh both clear staged edits.
+5. The editor refreshes the patch when the amp reports a change. If a change conflicts with staged edits, use **Refresh patch** to discard those edits and reload.
 
 Hover over a block or focus it with the keyboard to reveal its power button. On touchscreens the button stays visible. In **Edit routing**, drag blocks marked with a grip or choose a pattern from the menu. For tempo, open either delay, select **Stage time**, then **Apply edits**.
 
-USB patch edits affect the temporary patch. Recalling another channel can replace those edits. Use Tone Studio to write amp memories or back them up. **Amp settings** applies Global EQ and Line Out changes across all channels.
+USB patch edits affect the temporary patch. Recalling another channel can replace those edits.
+
+## Save, share, and back up tones
+
+- In **Library → Amp Live Sets**, create a set and capture the current patch, a stored channel, or all eight channels. Capturing a stored channel leaves the current patch selected.
+- Use **Try on amp** to hear a Live Set tone in the temporary patch. Use **Write to amp** to choose and overwrite a stored channel.
+- Import or export Katana MkII `.tsl` files. Tone Studio reads up to 15 patches per file. Use **Browse BOSS Tone Exchange** to find MkII Live Sets and import the downloaded files.
+- Under **Amp memory backup**, download a backup of all eight stored channels. To restore, open that backup or choose **Review all eight for restore** from an eight-patch Live Set. Review the destination list before confirming. The backup contains channel tones. Use **Amp settings** to manage amp-wide settings.
 
 ## Install and use offline
 

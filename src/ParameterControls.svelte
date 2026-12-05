@@ -46,7 +46,7 @@
 {#if knobs.length}
   <div class="control-grid">
     {#each knobs as field (field.offset)}
-      <KnobControl label={field.label} min={field.min} max={field.max} unit={field.unit}
+      <KnobControl label={field.label} min={field.min} max={field.max} step={field.step} unit={field.unit}
         value={Math.max(field.min, Math.min(field.max, valueFor(field)))} {disabled}
         onupdate={(value) => onupdate(field.offset, value)} />
     {/each}

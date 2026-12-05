@@ -38,7 +38,6 @@ See the [ordered implementation plan](parity-plan.md) for the implementation ord
 | Transfer `.tsl` files | Import and export Live Sets, including import from original Katana models | Available | Imports MkII revisions 0000–0002, converts original Katana 1.0.0 Live Sets to MkII, and exports MkII revision 0002 |
 | Back up and restore amp memories | Import the amp’s tones as a Live Set and restore them | Available | Eight-slot restore from an eight-patch Live Set or a Muramasa JSON backup, with a destination preview and per-slot verification |
 | All Data Backup | Export and restore Panel, stored tones, and amp-wide settings in an `.alb` file | Available for v2.00 | Download a Tone Studio-compatible backup, review and restore its slots and supported amp-wide settings, or recover its tones into a Live Set |
-| Tone Exchange | Browse and import shared tones | Partial | Opens the official catalog and imports downloaded MkII Live Sets. Direct in-app browsing and downloading remain open |
 
 ## Amp-wide settings
 

@@ -321,7 +321,6 @@
         <span>Import Tone Studio file</span>
         <input type="file" accept=".tsl,.alb" onchange={(event) => void importFile(event.currentTarget)} />
       </label>
-      <a class="button" href="https://bosstoneexchange.com/liveset/" target="_blank" rel="noopener noreferrer">Browse BOSS Tone Exchange</a>
       {#if selected?.patches.length}
         <button class="button" type="button" onclick={downloadTsl}>Export .tsl</button>
       {/if}

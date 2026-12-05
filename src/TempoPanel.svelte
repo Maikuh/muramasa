@@ -5,14 +5,13 @@
   interface Props {
     delay: DelayId
     live: boolean
-    available?: boolean
     disabled?: boolean
     bpm: number | undefined
     division: number
     onuse: (time: number) => void
   }
 
-  let { delay, live, available = true, disabled = false, bpm = $bindable(), division = $bindable(), onuse }: Props = $props()
+  let { delay, live, disabled = false, bpm = $bindable(), division = $bindable(), onuse }: Props = $props()
   let lastTap = 0
   let intervals: number[] = []
   const valid = $derived(bpm !== undefined && bpm >= MIN_BPM && bpm <= MAX_BPM && Number.isInteger(bpm))
@@ -52,7 +51,7 @@
     </div>
     <div class="tempo-action">
       <span class="tempo-result">{time ?? '—'} <small>ms</small></span>
-      <button class="button" disabled={time === undefined || time > MAX_DELAY || !available || disabled}
+      <button class="button" disabled={time === undefined || time > MAX_DELAY || disabled}
         aria-label={`${live ? 'Stage time' : 'Use time'} for ${delayName}`}
         onclick={() => time !== undefined && onuse(time)}>{live ? 'Stage time' : 'Use time'}</button>
     </div>
@@ -61,7 +60,5 @@
     <small class="hint">Enter a whole number from {MIN_BPM} to {MAX_BPM}.</small>
   {:else if time !== undefined && time > MAX_DELAY}
     <small class="hint">Exceeds the {MAX_DELAY} ms delay limit.</small>
-  {:else if !available}
-    <small class="hint">Select Digital to use tempo on this delay.</small>
   {/if}
 </section>

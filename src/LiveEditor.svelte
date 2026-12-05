@@ -5,7 +5,7 @@
   import TempoPanel from './TempoPanel.svelte'
   import type { Snapshot } from './lib/katana.ts'
   import {
-    bypassOffset, cabinetOffsets, canMoveChainBlock, contourBases,
+    bypassOffset, cabinetOffsets, canMoveChainBlock, contourBases, delayTimeOffset,
     modelOffset, moveChainBlock, parameterValue, parameters, signalChain,
   } from './lib/mkii.ts'
   import type { BypassBlock, ChainNode, LiveBlock, Parameter } from './lib/mkii.ts'
@@ -61,7 +61,6 @@
     ),
   ))
   const delay = $derived(selected === 'delay1' || selected === 'delay2' ? selected : undefined)
-  const digital = $derived(delay !== undefined && snapshot.patch[delay][1] === 0)
 
   function valueFor(field: Parameter) {
     if (pendingModel?.block === selected && field.offset === typeOffset) return pendingModel.value
@@ -182,6 +181,6 @@
   {#if delay}
     {@const target = delay}
     <TempoPanel delay={target} live={true} bind:bpm={tempo.bpm} bind:division={tempo.divisions[target]}
-      disabled={busy} available={digital} onuse={(time) => onstage(target, 2, time)} />
+      disabled={busy} onuse={(time) => onstage(target, delayTimeOffset, time)} />
   {/if}
 </section>

@@ -1,6 +1,7 @@
 import type { Address } from './sysex.ts'
 import { pack7, unpack7 } from './sysex.ts'
 import type { BlockId } from './tones.ts'
+import { MAX_DELAY, MIN_DELAY } from './tempo.ts'
 
 export type ChainNode = BlockId | 'ns' | 'eq' | 'pedal' | 'loop'
 export type BypassBlock = Exclude<ChainNode, 'amp'>
@@ -60,10 +61,12 @@ const delayTypes = options([
   'Digital', 'Pan', 'Stereo', '', '', '', 'Reverse', 'Analog', 'Tape Echo', 'Modulate', 'SDE-3000',
 ])
 const effectFields = [enabled, menu('Effect type', 1, modTypes)]
+export const delayTimeOffset = 2
 const delayFields = [
-  enabled, menu('Effect type', 1, delayTypes), dial('Feedback', 4), dial('Effect level', 6, 120), dial('Direct mix', 7),
+  enabled, menu('Effect type', 1, delayTypes),
+  { label: 'Delay time', offset: delayTimeOffset, min: MIN_DELAY, max: MAX_DELAY, width: 2, unit: 'ms' },
+  dial('Feedback', 4), dial('Effect level', 6, 120), dial('Direct mix', 7),
 ]
-const digitalTime: Parameter = { label: 'Delay time', offset: 2, min: 1, max: 2000, width: 2, unit: 'ms' }
 const signedDial = (label: string, offset: number): Parameter => ({ label, offset, min: -50, max: 50, bias: 50 })
 const switchOptions = options(['Off', 'On'])
 
@@ -206,9 +209,6 @@ export function algorithmParameters(block: LiveBlock, bytes: Uint8Array): Parame
 }
 
 export function parameters(block: LiveBlock, bytes: Uint8Array): Parameter[] {
-  if (block === 'delay1' || block === 'delay2') {
-    return bytes[1] === 0 ? [...delayFields.slice(0, 2), digitalTime, ...delayFields.slice(2)] : delayFields
-  }
   return [...regions[block].fields, ...algorithmParameters(block, bytes)]
 }
 

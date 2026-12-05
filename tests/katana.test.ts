@@ -187,6 +187,24 @@ test('USB patch reads and writes amplifier, both digital delays, and algorithm-s
   assert.deepEqual(amp.sent.at(-1), setData(0, [0x7f, 0, 0, 1], [0]))
 })
 
+test('both delay blocks expose the same tempo time field for every supported model', async () => {
+  const { writes } = mockAmp()
+  const device = await KatanaSession.connect(() => {})
+  try {
+    let patch = await device.snapshot()
+    for (const block of ['delay1', 'delay2'] as const) {
+      for (const model of [0, 1, 2, 6, 7, 8, 9, 10]) {
+        patch = await device.apply(block, { 1: model }, patch)
+        patch = await device.apply(block, { 2: 375 + model }, patch)
+        const wireAddress = block === 'delay1' ? delay1 : delay2
+        assert.deepEqual(writes().at(-1), setData(0, wireAddress, pack7(375 + model, 2)))
+      }
+    }
+  } finally {
+    device.close()
+  }
+})
+
 test('USB preflight distinguishes insecure pages, missing Web MIDI and denied SysEx', async () => {
   let requested = false
   Object.defineProperty(globalThis, 'window', { configurable: true, value: { isSecureContext: false } })

@@ -1,0 +1,208 @@
+import { expect, test } from '@playwright/test'
+import type { Page } from '@playwright/test'
+
+const liveSetsKey = 'muramasa.live-sets.v1'
+const demoKey = 'tone-relay.library.v1'
+
+async function openLibrary(page: Page) {
+  await page.getByRole('button', { name: 'Library', exact: true }).click()
+}
+
+async function createSet(page: Page, name: string) {
+  await page.getByLabel('New Live Set name').fill(name)
+  await page.getByRole('button', { name: 'Create set' }).click()
+}
+
+test('rejects a stale save from another tab and preserves both sets after retry', async ({ page, context }) => {
+  const other = await context.newPage()
+  await page.goto('/')
+  await other.goto('/')
+  await openLibrary(page)
+  await openLibrary(other)
+
+  await createSet(page, 'First tab')
+  await expect(page.getByRole('status').filter({ hasText: 'Created First tab.' })).toBeVisible()
+  await createSet(other, 'Second tab')
+  await expect(other.getByText(/Another tab changed this library/)).toBeVisible()
+  await other.getByRole('button', { name: 'Create set' }).click()
+  await expect(other.getByText('Created Second tab.')).toBeVisible()
+  expect(await page.evaluate((key) => JSON.parse(localStorage.getItem(key)!), liveSetsKey))
+    .toMatchObject([{ name: 'First tab' }, { name: 'Second tab' }])
+})
+
+test('preserves unreadable storage until the user explicitly recovers', async ({ page }) => {
+  const original = JSON.stringify([{ id: 'good', name: 'Readable set', patches: [] }, { id: 'broken' }])
+  await page.goto('/')
+  await page.evaluate(({ key, original }) => localStorage.setItem(key, original), { key: liveSetsKey, original })
+  await openLibrary(page)
+  await expect(page.getByText(/Amp Live Sets contains unreadable data/)).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Download original data' })).toBeVisible()
+  await createSet(page, 'New set')
+  await expect(page.getByText(/recover unreadable saved data before saving/)).toBeVisible()
+  expect(await page.evaluate((key) => localStorage.getItem(key), liveSetsKey)).toBe(original)
+  page.once('dialog', (dialog) => dialog.accept())
+  await page.getByRole('button', { name: 'Keep readable entries' }).click()
+  await expect(page.getByText('Kept the readable Live Sets.')).toBeVisible()
+  expect(await page.evaluate((key) => JSON.parse(localStorage.getItem(key)!), liveSetsKey))
+    .toMatchObject([{ id: 'good', name: 'Readable set', patches: [] }])
+})
+
+test('rejects a stale demo preset save and keeps the draft name available for retry', async ({ page, context }) => {
+  const other = await context.newPage()
+  await page.goto('/')
+  await other.goto('/')
+  for (const [tab, name] of [[page, 'First preset'], [other, 'Second preset']] as const) {
+    await tab.getByRole('button', { name: 'Save a copy' }).click()
+    await tab.getByLabel('Preset name').fill(name)
+    await tab.getByRole('button', { name: 'Save preset' }).click()
+    if (tab === page) await expect(tab.getByText('Saved “First preset” in this browser.')).toBeVisible()
+  }
+  await expect(other.getByText(/Another tab changed this library/)).toBeVisible()
+  await expect(other.getByLabel('Preset name')).toHaveValue('Second preset')
+  await other.getByRole('button', { name: 'Save preset' }).click()
+  await expect(other.getByRole('dialog', { name: 'Save a copy' })).toBeHidden()
+  expect(await page.evaluate((key) => JSON.parse(localStorage.getItem(key)!), demoKey))
+    .toMatchObject([{ name: 'First preset' }, { name: 'Second preset' }])
+})
+
+const backup = JSON.stringify({
+  device: 'KATANA MkII', formatRev: '0003', userPatch: [], system: { 'System%SysEqSel': ['00'] },
+})
+
+test('keeps the latest backup when an earlier read finishes last', async ({ page }) => {
+  await page.goto('/')
+  await openLibrary(page)
+  await page.evaluate((backupText) => {
+    const read = File.prototype.text
+    let finishEarlier: () => void
+    File.prototype.text = function () {
+      if (this.name !== 'earlier.alb') return read.call(this)
+      return new Promise((resolve) => { finishEarlier = () => resolve(backupText) })
+    }
+    document.addEventListener('finish-earlier-backup', () => finishEarlier(), { once: true })
+  }, backup)
+
+  const input = page.getByLabel('Open an amp backup')
+  await input.setInputFiles({ name: 'earlier.alb', mimeType: 'application/json', buffer: Buffer.from(backup) })
+  await expect(page.getByText('Reading earlier.alb…')).toBeVisible()
+  await input.setInputFiles({ name: 'latest.alb', mimeType: 'application/json', buffer: Buffer.from(backup) })
+  await expect(page.getByText(/Loaded latest.alb/)).toBeVisible()
+  await page.evaluate(async () => {
+    document.dispatchEvent(new Event('finish-earlier-backup'))
+    await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()))
+  })
+  await expect(page.getByText(/Loaded latest.alb/)).toBeVisible()
+})
+
+test('rejects an oversized backup before reading it', async ({ page }) => {
+  await page.goto('/')
+  await openLibrary(page)
+  await page.evaluate(() => {
+    File.prototype.text = () => { throw new Error('The oversized file was read.') }
+  })
+  await page.getByLabel('Open an amp backup').setInputFiles({
+    name: 'large.alb', mimeType: 'application/json', buffer: Buffer.alloc(2 * 1024 * 1024 + 1),
+  })
+  await expect(page.getByText(/no larger than 2 MiB/)).toBeVisible()
+})
+
+function installAmp() {
+  class Port extends EventTarget {
+    name = 'KATANA'
+    state = 'connected'
+    async open() { return this }
+    async close() { return this }
+  }
+
+  localStorage.setItem('muramasa.usb-setup-acknowledged.v1', 'true')
+  let slot = 5
+  let holdFirstSystemRead = true
+  let failNameRefresh = false
+  const storedNames = new Map<number, number[]>()
+  const input = new Port()
+  const emit = (bytes: number[]) => queueMicrotask(() => {
+    input.dispatchEvent(new MessageEvent('midimessage', { data: Uint8Array.from(bytes) }))
+  })
+  function reply(address: number[], data: number[]) {
+    const body = [...address, ...data]
+    const checksum = (128 - body.reduce((sum, byte) => sum + byte, 0) % 128) % 128
+    emit([0xf0, 0x41, 0, 0, 0, 0, 0x33, 0x12, ...body, checksum, 0xf7])
+  }
+  const output = Object.assign(new Port(), {
+    send(bytes: number[]) {
+      if (bytes[1] === 0x7e) {
+        emit([0xf0, 0x7e, 0, 6, 2, 0x41, 0x33, 3, 0, 0, 0x06, 0, 0, 0, 0xf7])
+        return
+      }
+      const address = bytes.slice(8, 12)
+      const [high, middle, low, offset] = address
+      if (bytes[7] === 0x12 && high === 0x10 && low === 0 && offset === 0) {
+        storedNames.set(middle, bytes.slice(12, -2))
+        failNameRefresh = true
+        return
+      }
+      if (bytes[7] !== 0x11) return
+      if (high === 0x10 && middle === 1 && failNameRefresh) {
+        failNameRefresh = false
+        return
+      }
+      const size = bytes.slice(12, -2).reduce((number, byte) => number * 128 + byte, 0)
+      let data = Array<number>(size).fill(0)
+      if (high === 0x7f) data = [8]
+      else if (high === 0 && middle === 1) data = [0, slot]
+      else if ((high === 0x60 || high === 0x10) && low === 0 && offset === 0 && size === 16) {
+        const name = high === 0x60 ? `Current patch ${slot}` : `Stored patch ${middle}`
+        data = (high === 0x10 ? storedNames.get(middle) : undefined)
+          ?? Array.from(name.padEnd(16), (letter) => letter.charCodeAt(0))
+      }
+      if (high === 0 && middle === 0 && holdFirstSystemRead) {
+        holdFirstSystemRead = false
+        document.addEventListener('release-backup', () => reply(address, data), { once: true })
+        return
+      }
+      reply(address, data)
+    },
+  })
+  const access = Object.assign(new EventTarget(), {
+    sysexEnabled: true,
+    inputs: new Map([['editor', input]]),
+    outputs: new Map([['editor', output]]),
+  })
+  Object.defineProperty(navigator, 'requestMIDIAccess', { value: async () => access })
+  document.addEventListener('change-amp-channel', () => {
+    slot = 6
+    reply([0, 1, 0, 0], [0, slot])
+  })
+}
+
+test('refreshes the live patch after a channel notification during backup', async ({ page }) => {
+  await page.addInitScript(installAmp)
+  await page.goto('/')
+  await page.getByRole('button', { name: 'Connect USB', exact: true }).click()
+  await expect(page.getByRole('heading', { name: 'Current patch 5' })).toBeVisible()
+  await openLibrary(page)
+  await page.getByRole('button', { name: 'Download backup' }).click()
+  await expect(page.getByText('Reading amp-wide settings…')).toBeVisible()
+  await page.evaluate(() => {
+    document.dispatchEvent(new Event('change-amp-channel'))
+    document.dispatchEvent(new Event('release-backup'))
+  })
+  await expect(page.getByText(/Downloaded an amp backup/)).toBeVisible()
+  await page.getByRole('button', { name: 'Editor', exact: true }).click()
+  await expect(page.getByRole('heading', { name: 'Current patch 6' })).toBeVisible()
+})
+
+test('keeps a verified rename when channel-name refresh fails and offers retry', async ({ page }) => {
+  await page.addInitScript(installAmp)
+  await page.goto('/')
+  await page.getByRole('button', { name: 'Connect USB', exact: true }).click()
+  await expect(page.getByRole('heading', { name: 'Current patch 5' })).toBeVisible()
+  await page.getByRole('button', { name: 'Rename', exact: true }).click()
+  await page.getByLabel('Patch name', { exact: true }).fill('New stored name')
+  await page.getByRole('button', { name: 'Save name' }).click()
+  await expect(page.getByText(/Renamed stored .* to “New stored name”/)).toBeVisible()
+  await expect(page.getByText('Could not refresh stored channel names.')).toBeVisible()
+  await page.getByRole('button', { name: 'Retry channel names' }).click()
+  await expect(page.getByRole('button', { name: /New stored name/ })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Retry channel names' })).toBeHidden()
+})

@@ -144,7 +144,10 @@
     return error instanceof Error ? error.message : 'The Katana connection failed.'
   }
 
+  let patchSyncPending = false
+
   function endSession() {
+    patchSyncPending = false
     window.clearTimeout(patchSyncTimer)
     patchSyncTimer = undefined
     session?.close()
@@ -193,7 +196,7 @@
         endSession()
         usbStatus = 'The USB connection ended. Reconnect the Katana to continue.'
       }, (offset, data) => {
-        if (connected && session === connected) schedulePatchSync(connected, offset, data)
+        if (connected && session === connected) schedulePatchSync(offset, data)
       })
       session = connected
       snapshot = await connected.snapshot()
@@ -206,22 +209,24 @@
       usbStatus = errorText(error)
     } finally {
       usbBusy = false
+      queuePatchSync()
     }
   }
 
-  async function runUsb(action: (device: KatanaSession) => Promise<void>, scope: 'patch' | 'settings' = 'patch') {
+  async function runUsb(action: (device: KatanaSession) => Promise<void>, scope: 'patch' | 'settings' | 'sync' = 'patch') {
     if (!session || usbBusy) return
     usbBusy = true
-    usbStatus = ''
+    if (scope !== 'sync') usbStatus = ''
     try {
       await action(session)
       if (scope === 'patch') usbNeedsRead = false
     } catch (error) {
-      if (scope === 'patch') usbNeedsRead = !!session
-      else settings = undefined
+      if (scope === 'settings') settings = undefined
+      else usbNeedsRead = !!session
       usbStatus = errorText(error)
     } finally {
       usbBusy = false
+      queuePatchSync()
     }
   }
 
@@ -278,6 +283,7 @@
         // Keep the result of the write even if refreshing the sidebar fails.
       } finally {
         usbBusy = false
+        queuePatchSync()
       }
     }
   }
@@ -318,9 +324,9 @@
     })
   }
 
-  function schedulePatchSync(device: KatanaSession, offset: number | undefined, data: Uint8Array) {
-    if (usbBusy || usbNeedsRead || patchSyncTimer !== undefined || !snapshot) return
-    if (offset !== undefined && offset >= 16 && data.length === 1) {
+  function schedulePatchSync(offset: number | undefined, data: Uint8Array) {
+    if (usbNeedsRead) return
+    if (!usbBusy && snapshot && offset !== undefined && offset >= 16 && data.length === 1) {
       const patch = snapshot.patch
       const changed = liveBlocks.some((block) => {
         const relativeOffset = offset - regions[block].base
@@ -331,10 +337,18 @@
       })
       if (!changed) return
     }
+    patchSyncPending = true
+    queuePatchSync()
+  }
+
+  function queuePatchSync() {
+    const device = session
+    if (!device || !patchSyncPending || usbBusy || usbNeedsRead || patchSyncTimer !== undefined || !snapshot) return
     patchSyncTimer = window.setTimeout(() => {
       patchSyncTimer = undefined
       const previous = snapshot
-      if (session !== device || !previous || usbNeedsRead) return
+      if (session !== device || !previous || usbNeedsRead || usbBusy) return
+      patchSyncPending = false
       void runUsb(async () => {
         const current = await device.snapshot()
         const channelChanged = current.slot !== previous.slot
@@ -353,7 +367,7 @@
         }
         snapshot = current
         if (channelChanged) usbStatus = `Recalled ${current.channel} on the amp.`
-      })
+      }, 'sync')
     }, 180)
   }
 

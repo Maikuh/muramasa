@@ -4,7 +4,7 @@
   import type { LiveSet } from './lib/live-sets.ts'
   import { decodeMemoryBackup, encodeMemoryBackup, patchImageName, renamePatchImage } from './lib/patch-image.ts'
   import type { PatchImage } from './lib/patch-image.ts'
-  import { exportTsl, importTsl } from './lib/tsl.ts'
+  import { exportTsl, importToneStudioBackup, importTsl } from './lib/tsl.ts'
 
   interface Props {
     connected: boolean
@@ -199,7 +199,8 @@
     if (!file) return
     input.value = ''
     try {
-      const set = importTsl(await file.text(), file.name.replace(/\.tsl$/i, ''))
+      const importer = /\.alb$/i.test(file.name) ? importToneStudioBackup : importTsl
+      const set = importer(await file.text(), file.name.replace(/\.(tsl|alb)$/i, ''))
       if (persist([...sets, set], `Imported ${set.patches.length} patches into ${set.name}.`)) setId = set.id
     } catch (error) {
       status = error instanceof Error ? error.message : 'Could not import the Live Set.'
@@ -286,8 +287,8 @@
     </form>
     <div class="live-set-actions">
       <label class="type-select">
-        <span>Import Tone Studio Live Set</span>
-        <input type="file" accept=".tsl" onchange={(event) => void importFile(event.currentTarget)} />
+        <span>Import Tone Studio file</span>
+        <input type="file" accept=".tsl,.alb" onchange={(event) => void importFile(event.currentTarget)} />
       </label>
       <a class="button" href="https://bosstoneexchange.com/liveset/" target="_blank" rel="noopener noreferrer">Browse BOSS Tone Exchange</a>
       {#if selected?.patches.length}

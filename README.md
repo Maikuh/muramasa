@@ -59,7 +59,7 @@ USB patch edits affect the temporary patch. Recalling another channel can replac
 
 - In **Library → Amp Live Sets**, create a set and capture the current patch, a stored channel, or all eight channels. Capturing a stored channel leaves the current patch selected.
 - Use **Try on amp** to hear a Live Set tone in the temporary patch. Use **Write to amp** to choose and overwrite a stored channel.
-- Import Katana MkII and original Katana `.tsl` files. Muramasa converts original Katana tones to MkII when you import them and exports in MkII format. Tone Studio reads up to 15 patches per file. Use **Browse BOSS Tone Exchange** to find MkII Live Sets and import the downloaded files.
+- Import Katana MkII and original Katana `.tsl` files. Muramasa converts original Katana tones to MkII when you import them and exports in MkII format. Tone Studio reads up to 15 patches per file. Import a Tone Studio `.alb` backup to recover its tones into a Live Set. Use **Browse BOSS Tone Exchange** to find MkII Live Sets and import the downloaded files.
 - Under **Amp memory backup**, download a backup of all eight stored channels. To restore, open that backup or choose **Review all eight for restore** from an eight-patch Live Set. Review the destination list before confirming. The backup contains channel tones. Use **Amp settings** to manage amp-wide settings.
 
 ## Install and use offline

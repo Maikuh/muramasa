@@ -11,7 +11,7 @@ import {
 import type { BypassBlock } from '../src/lib/mkii.ts'
 import { factoryTones, loadLibrary, saveLibrary } from '../src/lib/tones.ts'
 import { decodeMemoryBackup, encodeMemoryBackup, isPatchImage, patchImageName, renamePatchImage } from '../src/lib/patch-image.ts'
-import { exportTsl, importTsl } from '../src/lib/tsl.ts'
+import { exportTsl, importToneStudioBackup, importTsl } from '../src/lib/tsl.ts'
 
 const delay1 = [0x60, 0, 5, 2] as const
 const delay2 = [0x60, 0, 5, 0x22] as const
@@ -840,6 +840,28 @@ test('converts original Katana tones with MkII defaults and moves the active wah
   assert.throws(() => importTsl(JSON.stringify({
     ...source, patchList: [{ params: { preamp_a_gain: 'anything' } }],
   }), ''), /invalid preamp_a_gain/)
+})
+
+test('recovers tones from a Tone Studio backup and skips empty memory entries', () => {
+  const name = (text: string) => Array.from(text.padEnd(16), (char) => char.charCodeAt(0).toString(16))
+  const backup = {
+    device: 'KATANA MkII', formatRev: '0003',
+    system: { 'System%System': ['32'] },
+    userPatch: [
+      { 'UserPatch%PatchName': name('Panel'), 'UserPatch%Patch_0': ['01', '0B'] },
+      null,
+      { 'UserPatch%PatchName': name('Second tone') },
+    ],
+  }
+  const set = importToneStudioBackup(JSON.stringify(backup), 'User backup')
+  assert.equal(set.name, 'User backup')
+  assert.deepEqual(set.patches.map(({ image }) => patchImageName(image)), ['Panel', 'Second tone'])
+  assert.deepEqual(set.patches[0].image.Patch_0.slice(0, 4), [1, 11, 50, 60])
+  assert.deepEqual(set.patches[1].image['Contour(1)'], [0, 50])
+  assert.ok(!exportTsl(set).includes('System%System'))
+  assert.throws(() => importToneStudioBackup(JSON.stringify({ ...backup, userPatch: [null] }), ''), /contains no tones/)
+  assert.throws(() => importToneStudioBackup(JSON.stringify({ ...backup, userPatch: [false] }), ''), /invalid PatchName/)
+  assert.throws(() => importToneStudioBackup(JSON.stringify({ ...backup, device: 'OTHER' }), ''), /Katana MkII/)
 })
 
 test('memory backup restores each slot in order and stops after an unverified slot', async () => {

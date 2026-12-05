@@ -27,6 +27,7 @@ Use simulated MIDI for validation of addresses, bounds, stale state, and readbac
 
 | Effort | Work | Completion check |
 | --- | --- | --- |
+| Medium | All Data Backup and restore | Recovering tones from MkII `.alb` files is implemented. Verify amp-wide setting backup, `.alb` export, and full restore |
 | Medium | Bench verification for stored writes, restore, and the remaining controls | Use a backed-up test memory and verify persistence after a power cycle. Test the relevant footswitch and expression hardware |
 | Large | Expand firmware and model coverage | Test v2.0.1 and newer features on the relevant amp and controller, including GA-FC EX and Artist-only controls |
 | External dependency | Direct Tone Exchange integration | Verify a supported catalog and download integration and test it through the same MkII importer |

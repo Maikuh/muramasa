@@ -51,19 +51,11 @@ ul, ol { padding: 0; margin: 0; list-style: none; }
   letter-spacing: -.035em;
 }
 .brand-mark {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 2px;
+  flex: none;
   width: 28px;
   height: 28px;
-  background: var(--accent);
-  color: #242917;
-  border-radius: 6px;
+  background: url('/brand-mark.svg') center / contain no-repeat;
 }
-.brand-mark i { width: 2px; height: 8px; background: currentColor; transform: skewX(-16deg); }
-.brand-mark i:nth-child(2) { height: 15px; }
-.brand-mark i:nth-child(3) { height: 11px; }
 
 .topnav, .connection { display: flex; align-items: stretch; gap: 22px; }
 .topnav button {

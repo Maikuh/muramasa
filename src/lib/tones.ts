@@ -112,6 +112,7 @@ export const factoryTones: Tone[] = [
 
 export const defaultNoise = { enabled: false, threshold: 5, release: 50 }
 
+// Keep the original storage key so existing presets survive the rename.
 const libraryKey = 'tone-relay.library.v1'
 
 function isTone(value: unknown): value is Tone {

@@ -3,7 +3,7 @@
   "configVersion": 0,
   "workspaces": {
     "": {
-      "name": "tone-relay",
+      "name": "muramasa",
       "devDependencies": {
         "@sveltejs/vite-plugin-svelte": "7.3.3",
         "svelte": "5.60.2",

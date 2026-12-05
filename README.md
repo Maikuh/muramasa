@@ -1,4 +1,4 @@
-# Tone Relay
+# Muramasa – Editor for BOSS Katana
 
 A browser-based editor for BOSS Katana amplifiers. The first release targets the Katana MkII v2.00 editor protocol, with the Katana-100 MkII as the first bench target.
 

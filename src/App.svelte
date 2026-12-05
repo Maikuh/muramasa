@@ -243,12 +243,12 @@
 
 <div class="app">
   <header class="topbar">
-    <button class="brand" aria-label="Tone Relay editor" onclick={() => { page = 'editor' }}>
-      <span class="brand-mark" aria-hidden="true"><i></i><i></i><i></i></span>
-      <span>Tone Relay</span>
+    <button class="brand" aria-label="Muramasa editor" onclick={() => { page = 'editor' }}>
+      <span class="brand-mark" aria-hidden="true"></span>
+      <span>Muramasa</span>
     </button>
 
-    <nav class="topnav" aria-label="Tone Relay">
+    <nav class="topnav" aria-label="Muramasa">
       <button aria-current={page === 'editor' ? 'page' : undefined} onclick={() => { page = 'editor' }}>Editor</button>
       <button aria-current={page === 'library' ? 'page' : undefined} onclick={() => { page = 'library' }}>Library</button>
     </nav>
@@ -440,7 +440,7 @@
       {/if}
     </main>
   </div>
-  <footer class="footer"><span>Tone Relay</span><span>{showLive ? 'Temporary patch over USB' : 'Demo editing · No audio processing'}</span></footer>
+  <footer class="footer"><span>Muramasa</span><span>{showLive ? 'Temporary patch over USB' : 'Demo editing · No audio processing'}</span></footer>
 </div>
 
 <dialog bind:this={saveDialog} aria-labelledby="save-heading">

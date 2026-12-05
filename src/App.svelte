@@ -662,6 +662,12 @@
     <span>{page === 'settings' ? 'Global settings over USB'
       : showLive ? 'Temporary patch over USB' : 'Demo editing · No audio processing'}</span>
     {#if offlineReady}<span>Offline ready</span>{/if}
+    <div class="footer-links">
+      <span>Made by <a href="https://github.com/Maikuh" target="_blank" rel="noopener noreferrer"
+        aria-label="Maikuh on GitHub (opens in a new tab)">Maikuh</a></span>
+      <a class="footer-github" href="https://github.com/Maikuh/muramasa" target="_blank" rel="noopener noreferrer"
+        aria-label="Muramasa repository on GitHub (opens in a new tab)" title="View Muramasa on GitHub"></a>
+    </div>
   </footer>
 </div>
 

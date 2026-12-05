@@ -413,7 +413,36 @@ select {
 .backup-dialog:modal, .backup-dialog::backdrop { overscroll-behavior: contain; }
 .backup-dialog::backdrop { overflow: hidden; }
 .captured-patches > li { padding-block-start: 12px; border-block-start: 1px solid var(--border); }
-.footer { display: flex; flex-wrap: wrap; gap: 6px 12px; justify-content: space-between; padding: 12px 28px; border-top: 1px solid var(--border); color: var(--muted); font-size: .76rem; }
+.footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px 16px;
+  padding: 12px 28px;
+  border-top: 1px solid var(--border);
+  color: var(--muted);
+  font-size: .76rem;
+}
+.footer-links { display: flex; align-items: center; gap: 8px; margin-inline-start: auto; }
+.footer-links a { color: var(--bright); }
+.footer-links a:hover { color: var(--accent); }
+.footer-github {
+  display: inline-grid;
+  place-items: center;
+  inline-size: 32px;
+  block-size: 32px;
+  border-radius: 6px;
+}
+.footer-links .footer-github:hover { color: var(--bright); background: var(--surface); }
+.footer-github::before {
+  content: "";
+  inline-size: 16px;
+  block-size: 16px;
+  background: currentColor;
+  mask: url('./assets/github-mark.svg') center / contain no-repeat;
+  forced-color-adjust: none;
+}
 
 dialog { width: min(calc(100vw - 32px), 410px); background: var(--surface); color: var(--bright); border: 1px solid #535a59; border-radius: 8px; padding: 22px; }
 dialog::backdrop { background: #0e1012b8; }

@@ -56,7 +56,8 @@ function mockAmp() {
     channel: 5, version: 8, holdWrites: false, rejectRecall: false,
     droppedRecallReads: [] as string[], sent: [] as number[][], sentAt: [] as number[],
   }
-  const liveMemory = new Uint8Array(810)
+  const liveMemory = new Uint8Array(1986)
+  const systemMemory = new Uint8Array(155)
   liveMemory.set([0, 11, 50, 50, 50, 0, 50, 60, 0], 0x10)
   liveMemory.set([8, 38, 10, 56, 48, 62, 42, 64], 0x21)
   liveMemory.set([1, 29], 128)
@@ -68,6 +69,17 @@ function mockAmp() {
   liveMemory.set([1, 4, 29, 0, 0, 14, 8, 8, 38, 100], 704)
   liveMemory.set([1, 37, 0], 742)
   liveMemory.set([1, 0, 1, 0], 800)
+  liveMemory[835] = 1
+  liveMemory.set([1, 50], 1968)
+  liveMemory.set([2, 50], 1976)
+  liveMemory.set([3, 50], 1984)
+  systemMemory[0x29] = 1
+  for (const base of [0x30, 0x50, 0x70]) {
+    systemMemory.set([0, 1, 4, 20, 12, 2, 18, 23, 1, 20, 20, 14, 20], base)
+    systemMemory.fill(24, base + 13, base + 24)
+  }
+  systemMemory.set([2, 3, 4], 0x92)
+  systemMemory.set([2, 4, 6], 0x98)
 
   const input = new Port()
   const output = new Port()
@@ -108,6 +120,7 @@ function mockAmp() {
       let data: number[] | undefined
       if (high === 0x7f) data = [amp.version]
       else if (high === 0 && middle === 1) data = [0, amp.channel]
+      else if (high === 0 && middle === 0) data = Array.from(systemMemory.slice(linear, linear + size))
       else if (high === 0x10) data = encodedName(`Stored patch ${middle}`)
       else if (high === 0x60 && linear === 0) data = encodedName(`Current patch ${amp.channel}`)
       else if (high === 0x60) data = Array.from(liveMemory.slice(linear, linear + size))
@@ -115,6 +128,8 @@ function mockAmp() {
       reply(setData(0, address, data))
     } else if (high === 0x60 && !amp.holdWrites) {
       liveMemory.set(payload, linear)
+    } else if (high === 0 && middle === 0 && !amp.holdWrites) {
+      systemMemory.set(payload, linear)
     }
   }
 
@@ -134,7 +149,7 @@ function mockAmp() {
   Object.defineProperty(globalThis, 'window', { configurable: true, value: { isSecureContext: true } })
 
   return {
-    amp, liveMemory,
+    amp, liveMemory, systemMemory,
     writes: () => amp.sent.filter((message) => message[7] === 0x12 && message[8] === 0x60),
     unplug() {
       input.state = 'disconnected'
@@ -272,6 +287,59 @@ test('USB edits noise suppressor and chain fields at the bench-verified addresse
     ])
   } finally {
     session.close()
+  }
+})
+
+test('Sneaky Amp and cabinet edits target the temporary patch and preserve inactive contour presets', async () => {
+  const { writes } = mockAmp()
+  const device = await KatanaSession.connect(() => {})
+  try {
+    let patch = await device.snapshot()
+    patch = await device.apply('amp', { 0: 18 }, patch)
+    patch = await device.apply('cabinet', { 0: 1, 1: 1, 45: 2, 1186: 0, 1187: -12 }, patch)
+    assert.equal(patch.patch.amp[0], 18)
+    assert.deepEqual(Array.from(patch.patch.cabinet.slice(1186, 1188)), [0, 38])
+    assert.equal(patch.patch.cabinet[1179], 50)
+    assert.equal(patch.patch.cabinet[1195], 50)
+    assert.deepEqual(writes(), [
+      setData(0, [0x60, 0, 0, 0x21], [18]),
+      setData(0, [0x60, 0, 0x0f, 0x38], [0]), setData(0, [0x60, 0, 0x0f, 0x39], [38]),
+      setData(0, [0x60, 0, 6, 0x43], [2]), setData(0, [0x60, 0, 6, 0x17], [1]),
+      setData(0, [0x60, 0, 6, 0x16], [1]),
+    ])
+    await assert.rejects(device.apply('amp', { 0: 26 }, patch), /Unsupported amp type/)
+  } finally {
+    device.close()
+  }
+})
+
+test('Global EQ and Line Out verify system writes independently of channels and reject stale settings', async () => {
+  const { amp, writes, systemMemory } = mockAmp()
+  const device = await KatanaSession.connect(() => {})
+  try {
+    const settings = await device.settings()
+    const start = amp.sent.length
+    amp.channel = 7
+    const eq = await device.applySettings('globalEq', { 0x10: 1, 0x2e: 1, 0x50: 1, 0x5d: -6 }, settings.globalEq)
+    assert.equal(eq[0x5d], 18)
+    assert.equal(eq[0x3d], 24)
+    const lineOut = await device.applySettings('lineOut', { 0x90: 1, 0x91: 1, 0x98: 4, 0x99: 10 }, settings.lineOut)
+    assert.deepEqual([...lineOut.subarray(0x98)], [4, 10, 6])
+    assert.equal(amp.sent.slice(start).some((msg) => msg[9] !== 0 || msg[8] !== 0), false)
+    assert.equal(writes().length, 0)
+    assert.deepEqual(amp.sent.slice(start).filter((msg) => msg[7] === 0x12), [
+      setData(0, [0, 0, 0, 0x50], [1]), setData(0, [0, 0, 0, 0x5d], [18]),
+      setData(0, [0, 0, 0, 0x2e], [1]), setData(0, [0, 0, 0, 0x10], [1]),
+      setData(0, [0, 0, 1, 0x18], [4]), setData(0, [0, 0, 1, 0x19], [10]),
+      setData(0, [0, 0, 1, 0x11], [1]), setData(0, [0, 0, 1, 0x10], [1]),
+    ])
+    systemMemory[0x29] = 2
+    const before = amp.sent.filter((msg) => msg[7] === 0x12).length
+    await assert.rejects(device.applySettings('lineOut', { 0x92: 1 }, lineOut), /settings changed/)
+    await assert.rejects(device.applySettings('globalEq', { 0x29: 1 }, eq), /support that control/)
+    assert.equal(amp.sent.filter((msg) => msg[7] === 0x12).length, before)
+  } finally {
+    device.close()
   }
 })
 

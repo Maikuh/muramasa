@@ -19,11 +19,13 @@ For USB editing, use desktop Chrome, Edge, or Firefox on localhost or HTTPS. Con
 
 - **Amp channels** in the sidebar recalls Panel and all eight named memories on the Katana-100 MkII. Recall uses the amp’s default MIDI Program Change assignments and replaces the temporary patch. Set the MIDI receive channel in **Recall settings** if the amp uses a channel other than 1.
 - **Signal chain** shows the current block order and bypass state. Use **Edit routing** to pick from seven firmware-supported patterns and change the positions of EQ 1, Pedal FX and the effects loop. A grip marks each block that can move in the current pattern. Drag a marked block onto a highlighted position. The pattern selector provides the same editing path on keyboard and touch.
-- **Noise suppressor** exposes bypass, threshold and release. The amplifier exposes the ten stock amp voices and its tone controls. Booster and Reverb have type, bypass and common controls. Mod and FX offer algorithm selection and bypass, with parameter knobs for supported algorithms such as Chorus, Phaser, Compressor and Tremolo.
+- **Noise suppressor** exposes bypass, threshold and release. The **Amp type** menu groups the ten stock voices and twenty-one Sneaky Amps. Booster and Reverb have type, bypass and common controls. Mod and FX offer algorithm selection and bypass, with parameter knobs for supported algorithms such as Chorus, Phaser, Compressor and Tremolo.
+- **Cabinet** controls the temporary patch’s Vintage, Modern or Deep resonance and its three Contour presets. Each Contour preset has a type and frequency shift.
 - **Delay 1 and Delay 2** expose type, bypass, feedback, effect level and direct mix. Tempo controls appear inside the selected Delay 1 or Delay 2 block. Delay time editing and note-division tempo apply to Digital. At 120 BPM, a quarter note yields 500 ms and a dotted eighth yields 375 ms.
 - **Read patch** refreshes the live state after a panel or footswitch change. Selecting an amp or effect model writes it immediately and reloads the block’s parameters. Knob drags stage changes locally. **Apply edits** sends those changes and verifies them by reading them back. The MIDI session runs operations in order and spaces parameter writes by at least 25 ms. Recall and Read patch discard staged browser edits.
+- **Amp settings** edits Global EQ and Line Out for every channel and Panel. Global EQ has Green, Red and Orange presets, each with parametric or ten-band graphic EQ and selectable placement. Line Out offers Rec, Live and Blend Air Feel and two custom mic memories. **Apply edits** writes the selected section to the amp. **Read settings** refreshes both sections and clears their staged edits.
 
-USB mode requires Katana identity family `33 03` and protocol byte `08`. The first hardware target is the Katana-100 MkII. Writes are limited to the editor handshake and temporary patch parameters. Stored channel writes are outside this release. Tempo calculations apply on demand.
+USB mode requires Katana identity family `33 03` and protocol byte `08`. The first hardware target is the Katana-100 MkII. The editor writes temporary patch parameters and the amp-wide settings named above. Tempo calculations apply on demand.
 
 ## Stack
 
@@ -35,17 +37,17 @@ bun test
 bun run build
 ```
 
-The tests cover known SysEx packets, all nine recall targets, routing and noise suppressor edits, algorithm-specific controls, stale channels, failed readback, disconnect, and tempo conversion. The production site builds to `dist/`.
+The tests cover known SysEx packets, all nine recall targets, patch and amp-wide edits, algorithm-specific controls, stale state, failed readback, disconnect, and tempo conversion. The production site builds to `dist/`.
 
 ## Tone Studio parity
 
 | Area | First release | Work remaining |
 | --- | --- | --- |
-| Editor | Rotary controls, seven chain patterns, EQ 1/Pedal FX/loop placement, noise suppressor, core amp and effects controls | Remaining algorithm parameters, dedicated EQ and Pedal FX settings, loop levels and mode, solo, assignments, automatic panel sync |
+| Editor | Rotary controls, seven chain patterns, EQ 1/Pedal FX/loop placement, noise suppressor, cabinet resonance and contour, core amp and effects controls | Remaining algorithm parameters, dedicated patch EQ and Pedal FX settings, loop levels and mode, solo, assignments, automatic panel sync |
 | Amp memories | Read and recall Panel and all eight Katana-100 MkII channels | Channel writes, per-model bank layout, protected backup and restore |
 | Librarian | Local demo presets, save and search | Tone Studio `.tsl` import/export, Live Sets, round-trip fixtures, amp-to-library capture, Tone Exchange workflow |
-| System | USB connection, protocol check, disconnect | USB audio settings, MIDI, line out, global EQ, footswitch and expression controls |
-| Beyond Tone Studio | Tap BPM and independent delay divisions | BPM across preset recalls, A/B comparison and undo, setlists and stage view |
+| System | USB connection, protocol check, disconnect, Global EQ, Line Out | USB audio settings, MIDI, Power Amp In filter, footswitch and expression controls |
+| Beyond Tone Studio | Sneaky Amps, tap BPM and independent delay divisions | BPM across preset recalls, A/B comparison and undo, setlists and stage view |
 
 The initial target is MkII v2.00. Gen 3 has a different identity, model header and address map. MkI also needs independent address and hardware checks. Use the [BOSS MkII Tone Studio manual](https://static.roland.com/assets/media/pdf/BTS_KTN-Mk2_eng07_W.pdf) as the parity checklist and verify each model on hardware before listing it as supported.
 

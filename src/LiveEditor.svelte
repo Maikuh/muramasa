@@ -1,8 +1,11 @@
 <script lang="ts">
-  import KnobControl from './KnobControl.svelte'
+  import ParameterControls from './ParameterControls.svelte'
   import TempoPanel from './TempoPanel.svelte'
   import type { Snapshot } from './lib/katana.ts'
-  import { canMoveChainBlock, modelOffset, moveChainBlock, parameterValue, parameters, signalChain } from './lib/mkii.ts'
+  import {
+    cabinetOffsets, canMoveChainBlock, contourBases,
+    modelOffset, moveChainBlock, parameterValue, parameters, signalChain,
+  } from './lib/mkii.ts'
   import type { ChainNode, LiveBlock, Parameter } from './lib/mkii.ts'
   import { blocks } from './lib/tones.ts'
   import type { BlockId } from './lib/tones.ts'
@@ -26,12 +29,22 @@
   const routing = $derived(Array.from(snapshot.patch.routing, (value, index) => draft.routing?.[index] ?? value))
   const chain = $derived(signalChain(routing))
   const fields = $derived(parameters(selected, snapshot.patch[selected]))
-  const selects = $derived(fields.filter((field) => field.options))
-  const knobs = $derived(fields.filter((field) => !field.options))
+  const contourBase = $derived(contourBases[
+    draft.cabinet?.[cabinetOffsets.contourPreset] ?? snapshot.patch.cabinet[cabinetOffsets.contourPreset]
+  ])
+  const visibleFields = $derived(selected === 'cabinet'
+    ? [cabinetOffsets.resonance, cabinetOffsets.contourSwitch, cabinetOffsets.contourPreset, contourBase, contourBase + 1]
+      .flatMap((offset) => fields.filter((field) => field.offset === offset))
+    : fields)
   const typeOffset = $derived(modelOffset(selected))
   const pending = $derived(fields.some((field) => field.offset !== typeOffset
     && valueFor(field) !== parameterValue(snapshot.patch[selected], field)))
   const routingPending = $derived(routing.some((value, index) => snapshot.patch.routing[index] !== value))
+  const cabinetPending = $derived(Object.entries(draft.cabinet ?? {}).some(
+    ([offset, value]) => parameters('cabinet', snapshot.patch.cabinet).some(
+      (field) => field.offset === Number(offset) && value !== parameterValue(snapshot.patch.cabinet, field),
+    ),
+  ))
   const delay = $derived(selected === 'delay1' || selected === 'delay2' ? selected : undefined)
   const digital = $derived(delay !== undefined && snapshot.patch[delay][1] === 0)
 
@@ -110,6 +123,10 @@
       <span class="drag-help" id="drag-help"><span aria-hidden="true">⠿</span> Drag marked blocks</span>
       <button class="button" class:current={selected === 'routing'} aria-pressed={selected === 'routing'}
         onclick={chooseRouting}>Edit routing{#if routingPending}<span class="staged-dot" aria-label="Edits staged"></span>{/if}</button>
+      <button class="button" class:current={selected === 'cabinet'} aria-pressed={selected === 'cabinet'}
+        onclick={() => { selected = 'cabinet'; routingNode = undefined }}>
+        Cabinet{#if cabinetPending}<span class="staged-dot" aria-label="Edits staged"></span>{/if}
+      </button>
     </div>
   </div>
   {#if chain.length}
@@ -151,48 +168,19 @@
     <div>
       <p class="eyebrow">Temporary patch</p>
       <h2 id="usb-title">
-        {selected === 'ns' ? 'Noise suppressor' : selected === 'routing' ? 'Routing' : blocks[selected].label}
+        {selected === 'ns' ? 'Noise suppressor' : selected === 'routing' ? 'Routing'
+          : selected === 'cabinet' ? 'Cabinet and contour' : blocks[selected].label}
       </h2>
     </div>
     <button class="button primary" onclick={() => onapply(selected)} disabled={busy || !pending}>Apply edits</button>
   </div>
   <div class="inspector-body">
-    {#if selects.length}
-      <div class="parameter-selects">
-        {#each selects as field (field.offset)}
-          {@const value = valueFor(field)}
-          {@const isType = field.offset === typeOffset}
-          <label class="type-select">
-            <span>{field.label}</span>
-            <select {value} disabled={busy && (!isType || pendingModel?.block !== selected)}
-              onchange={(event) => {
-                const next = Number(event.currentTarget.value)
-                if (isType) onmodel(selected, next)
-                else onstage(selected, field.offset, next)
-              }}>
-              {#if !field.options!.some((option) => option.value === value)}
-                <option value={value} disabled>Type {value}</option>
-              {/if}
-              {#each field.options! as option (option.value)}
-                <option value={option.value}>{option.label}</option>
-              {/each}
-            </select>
-          </label>
-        {/each}
-      </div>
-    {/if}
-    {#if knobs.length}
-      <div class="control-grid">
-        {#each knobs as field (field.offset)}
-          <KnobControl label={field.label} min={field.min} max={field.max} unit={field.unit}
-            value={Math.max(field.min, Math.min(field.max, valueFor(field)))} disabled={busy}
-            onupdate={(value) => onstage(selected, field.offset, value)} />
-        {/each}
-      </div>
-    {/if}
-    {#if (selected === 'mod' || selected === 'fx') && knobs.length === 0}
-      <p class="hint">This algorithm currently exposes type and bypass.</p>
-    {/if}
+    <ParameterControls fields={visibleFields} {valueFor} disabled={busy}
+      queuedOffset={pendingModel?.block === selected ? typeOffset : undefined}
+      onupdate={(offset, value) => {
+        if (offset === typeOffset) onmodel(selected, value)
+        else onstage(selected, offset, value)
+      }} />
   </div>
   {#if delay}
     {@const target = delay}

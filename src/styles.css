@@ -190,6 +190,8 @@ h1 { font-size: clamp(2rem, 4vw, 3.1rem); font-weight: 660; letter-spacing: -.06
 .inspector-head { display: flex; justify-content: space-between; align-items: center; padding: 17px 20px; border-bottom: 1px solid var(--border); }
 .inspector-head h2 { margin-top: 4px; letter-spacing: -.035em; font-size: 1.52rem; font-weight: 650; }
 .inspector-body { padding: 17px 20px 20px; }
+.settings-sections { display: grid; gap: 18px; }
+.settings-sections .inspector-head h2 { margin-top: 0; }
 .type-select, .search-field { display: grid; gap: 6px; font-size: .875rem; }
 .type-select span, .search-field span { color: var(--muted); }
 .type-select select { max-width: 248px; }

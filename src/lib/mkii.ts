@@ -2,11 +2,12 @@ import type { Address } from './sysex.ts'
 import { pack7, unpack7 } from './sysex.ts'
 import type { BlockId } from './tones.ts'
 
-export type LiveBlock = BlockId | 'ns' | 'routing'
+export type LiveBlock = BlockId | 'ns' | 'routing' | 'cabinet'
 
 interface Option {
   value: number
   label: string
+  group?: string
 }
 
 export interface Parameter {
@@ -33,6 +34,12 @@ const ampVoices: Option[] = [
   { label: 'Crunch variation', value: 30 }, { label: 'Lead variation', value: 31 },
   { label: 'Brown variation', value: 32 },
 ]
+const sneakyAmps = options([
+  'Natural Clean', '', 'Combo Crunch', 'Stack Crunch', 'HiGain Stack', 'Power Drive',
+  'Extreme Lead', 'Core Metal', '', 'Clean Twin', 'Pro Crunch', '', 'Deluxe Crunch',
+  'VO Drive', 'VO Lead', 'Match Drive', 'BG Lead', 'BG Drive', 'MS1959 I', 'MS1959 I+II',
+  'R-Fier Vintage', 'R-Fier Modern', 'T-Amp Lead', '', '', 'Custom',
+])
 const boostTypes = options([
   'Mid Boost', 'Clean Boost', 'Treble Boost', 'Crunch OD', 'Natural OD', 'Warm OD', 'Fat DS', '',
   'Metal DS', 'Octave Fuzz', 'Blues Drive', 'Overdrive', 'T-Scream', 'Turbo OD', 'Distortion', 'Rat',
@@ -54,11 +61,29 @@ const delayFields = [
 ]
 const digitalTime: Parameter = { label: 'Delay time', offset: 2, min: 1, max: 2000, width: 2, unit: 'ms' }
 const signedDial = (label: string, offset: number): Parameter => ({ label, offset, min: -50, max: 50, bias: 50 })
+const switchOptions = options(['Off', 'On'])
+
+export interface Region {
+  base: number
+  length: number
+  fields: Parameter[]
+  spans?: ReadonlyArray<readonly [offset: number, length: number]>
+}
+
+export const cabinetOffsets = { contourSwitch: 0, contourPreset: 1, resonance: 45 } as const
+export const contourBases = [1178, 1186, 1194] as const
+const contourFields = contourBases.flatMap((offset) => [
+  menu('Contour type', offset, options(['Type 1', 'Type 2', 'Type 3', 'Type 4'])),
+  signedDial('Frequency shift', offset + 1),
+])
 
 // The offsets below are linear within the MkII patch buffer. MIDI uses base 128 on the wire.
 export const regions = {
   amp: { base: 0x21, length: 8, fields: [
-    menu('Amp type', 0, ampVoices), dial('Gain', 1, 120), dial('Volume', 7),
+    menu('Amp type', 0, [
+      ...ampVoices.map((option) => ({ ...option, group: 'Stock' })),
+      ...sneakyAmps.map((option) => ({ ...option, group: 'Sneaky Amps' })),
+    ]), dial('Gain', 1, 120), dial('Volume', 7),
     dial('Bass', 3), dial('Middle', 4), dial('Treble', 5), dial('Presence', 6),
   ] },
   boost: { base: 0x10, length: 9, fields: [
@@ -85,10 +110,74 @@ export const regions = {
     menu('EQ 1 position', 2, options(['Before amp', 'After amp'])),
     menu('Pedal FX position', 3, options(['Input', 'After amp'])),
   ] },
-} satisfies Record<LiveBlock, { base: number; length: number; fields: Parameter[] }>
+  cabinet: { base: 790, length: 1196, spans: [[0, 2], [45, 1], ...contourBases.map((offset) => [offset, 2] as const)], fields: [
+    ...contourFields,
+    menu('Cabinet resonance', cabinetOffsets.resonance, options(['Vintage', 'Modern', 'Deep'])),
+    menu('Contour preset', cabinetOffsets.contourPreset, options(['Contour 1', 'Contour 2', 'Contour 3'])),
+    menu('Contour', cabinetOffsets.contourSwitch, switchOptions),
+  ] },
+} satisfies Record<LiveBlock, Region>
 
 export const liveBlocks = Object.keys(regions) as LiveBlock[]
 export type Patch = Record<LiveBlock, Uint8Array>
+
+export const systemOffsets = {
+  eqSwitch: 0x10, eqPreset: 0x2e, airFeel: 0x29, customSwitch: 0x90, customPreset: 0x91,
+} as const
+export const eqPresetBases = [0x30, 0x50, 0x70] as const
+export const micPresetBases = [0x92, 0x98] as const
+const centerFrequencies = [
+  '20 Hz', '25 Hz', '31.5 Hz', '40 Hz', '50 Hz', '63 Hz', '80 Hz', '100 Hz', '125 Hz',
+  '160 Hz', '200 Hz', '250 Hz', '315 Hz', '400 Hz', '500 Hz', '630 Hz', '800 Hz',
+  '1 kHz', '1.25 kHz', '1.6 kHz', '2 kHz', '2.5 kHz', '3.15 kHz', '4 kHz',
+  '5 kHz', '6.3 kHz', '8 kHz', '10 kHz',
+]
+const db = (label: string, offset: number, limit: number): Parameter => ({
+  label, offset, min: -limit, max: limit, bias: limit, unit: 'dB',
+})
+
+function eqFields(base: number): Parameter[] {
+  const q = options(['0.5', '1', '2', '4', '8', '16'])
+  const frequencies = options(centerFrequencies)
+  const bands = ['31 Hz', '62 Hz', '125 Hz', '250 Hz', '500 Hz', '1 kHz', '2 kHz', '4 kHz', '8 kHz', '16 kHz', 'Level']
+  return [
+    menu('EQ type', base, options(['Parametric EQ', 'Graphic EQ'])),
+    menu('EQ position', base + 1, options(['Input', 'Output', 'Line out', 'Speaker out'])),
+    menu('Low cut', base + 2, options(['Flat', ...centerFrequencies.slice(0, 17)])),
+    db('Low gain', base + 3, 20),
+    menu('Low-mid frequency', base + 4, frequencies),
+    menu('Low-mid Q', base + 5, q),
+    db('Low-mid gain', base + 6, 20),
+    menu('High-mid frequency', base + 7, frequencies),
+    menu('High-mid Q', base + 8, q),
+    db('High-mid gain', base + 9, 20),
+    db('High gain', base + 10, 20),
+    menu('High cut', base + 11, options([...centerFrequencies.slice(15), '12.5 kHz', 'Flat'])),
+    db('Level', base + 12, 20),
+    ...bands.map((label, index) => db(label, base + 13 + index, 24)),
+  ]
+}
+
+export const systemRegions = {
+  globalEq: { base: 0, length: 136, spans: [[0x10, 1], [0x2e, 1], ...eqPresetBases.map((offset) => [offset, 24] as const)], fields: [
+    ...eqPresetBases.flatMap(eqFields),
+    menu('Global EQ preset', systemOffsets.eqPreset, options(['Green', 'Red', 'Orange'])),
+    menu('Global EQ', systemOffsets.eqSwitch, switchOptions),
+  ] },
+  lineOut: { base: 0, length: 155, spans: [[0x29, 1], [0x90, 2], ...micPresetBases.map((offset) => [offset, 3] as const)], fields: [
+    ...micPresetBases.flatMap((offset): Parameter[] => [
+      menu('Mic type', offset, options(['DYN57', 'DYN421', 'CND451', 'CND87', 'RBN121'])),
+      { ...dial('Mic distance', offset + 1, 20), unit: 'cm' },
+      { ...dial('Mic position', offset + 2, 10), unit: 'cm' },
+    ]),
+    menu('Air Feel', systemOffsets.airFeel, options(['Rec', 'Live', 'Blend'])),
+    menu('Custom memory', systemOffsets.customPreset, options(['M1', 'M2'])),
+    menu('Custom mic', systemOffsets.customSwitch, switchOptions),
+  ] },
+} satisfies Record<string, Region>
+
+export type SystemSection = keyof typeof systemRegions
+export type SystemSettings = Record<SystemSection, Uint8Array>
 
 const modulationFields: Readonly<Record<number, Parameter[]>> = {
   0: [dial('Sensitivity', 4), dial('Frequency', 5), dial('Peak', 6), dial('Direct mix', 7)],
@@ -117,7 +206,12 @@ export function parameters(block: LiveBlock, bytes: Uint8Array): Parameter[] {
 }
 
 export function patchAddress(offset: number): Address {
-  return [0x60, 0, Math.floor(offset / 128), offset % 128]
+  const [, , page, byte] = systemAddress(offset)
+  return [0x60, 0, page, byte]
+}
+
+export function systemAddress(offset: number): Address {
+  return [0, 0, Math.floor(offset / 128), offset % 128]
 }
 
 export function parameterValue(bytes: Uint8Array, field: Parameter) {
@@ -166,8 +260,9 @@ export function signalChain(routing: ArrayLike<number>): ChainNode[] {
 }
 
 export function modelOffset(block: LiveBlock) {
-  if (block === 'routing' || block === 'ns') return undefined
-  return block === 'amp' ? 0 : 1
+  if (block === 'amp') return 0
+  if (block === 'boost' || block === 'mod' || block === 'fx'
+    || block === 'delay1' || block === 'delay2' || block === 'reverb') return 1
 }
 
 export function moveChainBlock(routing: ArrayLike<number>, from: ChainNode, to: ChainNode) {

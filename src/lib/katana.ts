@@ -1,7 +1,10 @@
 import { identityRequest, katanaIdentity, parseData, requestData, setData, unpack7 } from './sysex.ts'
 import type { Address } from './sysex.ts'
-import { algorithmParameters, liveBlocks, modelOffset, parameterBytes, parameters, parameterValue, patchAddress, regions } from './mkii.ts'
-import type { LiveBlock, Parameter, Patch } from './mkii.ts'
+import {
+  algorithmParameters, liveBlocks, modelOffset, parameterBytes, parameters, parameterValue,
+  patchAddress, regions, systemAddress, systemRegions,
+} from './mkii.ts'
+import type { LiveBlock, Parameter, Patch, Region, SystemSection, SystemSettings } from './mkii.ts'
 
 const editorMode = [0x7f, 0, 0, 1] as const
 const protocolVersion = [0x7f, 0, 0, 0] as const
@@ -35,6 +38,19 @@ export interface Snapshot {
 
 function patchName(bytes: Uint8Array) {
   return String.fromCharCode(...bytes).replace(/[\x00-\x1f\x7f]/g, '').trim()
+}
+
+function parameterEdits(fields: Parameter[], draft: Record<number, number>, previous: Uint8Array) {
+  if (Object.keys(draft).some((offset) => !fields.some((field) => field.offset === Number(offset)))) {
+    throw new Error('The selected section does not support that control.')
+  }
+  // Follow the device map's write order so preset data is set before activating it.
+  return fields.filter((field) => Object.hasOwn(draft, field.offset))
+    .map((field) => {
+      const value = draft[field.offset]
+      return { field, value, bytes: parameterBytes(field, value) }
+    })
+    .filter(({ field, value }) => parameterValue(previous, field) !== value)
 }
 
 export class KatanaSession {
@@ -171,6 +187,7 @@ export class KatanaSession {
   }
 
   private async readBlock(block: LiveBlock) {
+    if (block === 'cabinet') return this.readRegion(regions.cabinet, patchAddress)
     const { base, length } = regions[block]
     const header = await this.read(patchAddress(base), length)
     const details = algorithmParameters(block, header)
@@ -184,6 +201,22 @@ export class KatanaSession {
     return bytes
   }
 
+  private async readRegion(region: Region, address: (offset: number) => Address) {
+    const { base, length, spans = [[0, length]] } = region
+    const bytes = new Uint8Array(length)
+    for (const [offset, size] of spans) {
+      bytes.set(await this.read(address(base + offset), size), offset)
+    }
+    return bytes
+  }
+
+  settings(): Promise<SystemSettings> {
+    return this.enqueue(async () => ({
+      globalEq: await this.readRegion(systemRegions.globalEq, systemAddress),
+      lineOut: await this.readRegion(systemRegions.lineOut, systemAddress),
+    }))
+  }
+
   private async writeParameter(address: Address, field: Parameter, bytes: number[], value: number, slot?: number) {
     const wait = this.lastParameterWrite + parameterWriteIntervalMs - performance.now()
     if (wait > 0) await new Promise<void>((resolve) => setTimeout(resolve, Math.ceil(wait)))
@@ -195,6 +228,28 @@ export class KatanaSession {
     if (unpack7(reply) - (field.bias ?? 0) !== value) {
       throw new Error('The amp returned a different value.')
     }
+  }
+
+  applySettings(section: SystemSection, draft: Record<number, number>, expected: Uint8Array) {
+    return this.enqueue(() => this.writeSettings(section, draft, expected))
+  }
+
+  private async writeSettings(section: SystemSection, draft: Record<number, number>, expected: Uint8Array) {
+    const region = systemRegions[section]
+    const edits = parameterEdits(region.fields, draft, expected)
+    // Read all requested fields before changing any, including the current selection and bypass state.
+    const current = await this.readRegion(region, systemAddress)
+    if (region.fields.some((field) => parameterValue(current, field) !== parameterValue(expected, field))) {
+      throw new Error('The amp settings changed. Read settings again.')
+    }
+    for (const { field, value, bytes } of edits) {
+      await this.writeParameter(systemAddress(region.base + field.offset), field, bytes, value)
+    }
+    const verified = await this.readRegion(region, systemAddress)
+    if (edits.some(({ field, value }) => parameterValue(verified, field) !== value)) {
+      throw new Error('The amp settings changed during verification.')
+    }
+    return verified
   }
 
   channelNames() {
@@ -260,11 +315,7 @@ export class KatanaSession {
     const base = regions[block].base
     const previous = expected.patch[block]
     const fields = parameters(block, previous)
-    const edits = Object.entries(draft).map(([key, value]) => {
-      const field = fields.find(({ offset }) => offset === Number(key))
-      if (!field) throw new Error('The selected effect does not support that control.')
-      return { field, value, bytes: parameterBytes(field, value) }
-    }).filter(({ field, value }) => parameterValue(previous, field) !== value)
+    const edits = parameterEdits(fields, draft, previous)
 
     const typeOffset = modelOffset(block)
     if (typeOffset !== undefined && edits.length > 1 && edits.some(({ field }) => field.offset === typeOffset)) {

@@ -1,13 +1,14 @@
 <script lang="ts">
   import { onDestroy } from 'svelte'
   import AmpChannels from './AmpChannels.svelte'
+  import AmpSettings from './AmpSettings.svelte'
   import KnobControl from './KnobControl.svelte'
   import LiveEditor from './LiveEditor.svelte'
   import TempoPanel from './TempoPanel.svelte'
   import { KatanaSession, usbUnavailableReason } from './lib/katana.ts'
   import type { Snapshot } from './lib/katana.ts'
   import { modelOffset, regions, signalChain } from './lib/mkii.ts'
-  import type { LiveBlock } from './lib/mkii.ts'
+  import type { LiveBlock, SystemSection, SystemSettings } from './lib/mkii.ts'
   import type { TempoSettings } from './lib/tempo.ts'
   import { blocks, blockIds, defaultNoise, factoryTones, loadLibrary, saveLibrary } from './lib/tones.ts'
   import type { BlockId, Tone } from './lib/tones.ts'
@@ -17,7 +18,7 @@
   let selected = $state(factoryTones[0].id)
   let block = $state<BlockId>('amp')
   let showNoise = $state(false)
-  let page = $state<'editor' | 'library'>('editor')
+  let page = $state<'editor' | 'library' | 'settings'>('editor')
   let search = $state('')
   let saveDialog: HTMLDialogElement
   let usbDialog: HTMLDialogElement
@@ -32,6 +33,8 @@
   let tempo = $state<TempoSettings>({ bpm: 120, divisions: { delay1: 1, delay2: 0.75 } })
   let snapshot = $state<Snapshot>()
   let liveDraft = $state<Partial<Record<LiveBlock, Record<number, number>>>>({})
+  let settings = $state<SystemSettings>()
+  let settingsDraft = $state<Partial<Record<SystemSection, Record<number, number>>>>({})
   let channelNames = $state<string[]>([])
   let showLive = $state(false)
   let session = $state<KatanaSession>()
@@ -127,6 +130,8 @@
     usbNeedsRead = false
     pendingModel = undefined
     liveDraft = {}
+    settings = undefined
+    settingsDraft = {}
     channelNames = []
   }
 
@@ -166,19 +171,52 @@
     }
   }
 
-  async function runUsb(action: (device: KatanaSession) => Promise<void>) {
+  async function runUsb(action: (device: KatanaSession) => Promise<void>, scope: 'patch' | 'settings' = 'patch') {
     if (!session || usbBusy) return
     usbBusy = true
     usbStatus = ''
     try {
       await action(session)
-      usbNeedsRead = false
+      if (scope === 'patch') usbNeedsRead = false
     } catch (error) {
-      usbNeedsRead = !!session
+      if (scope === 'patch') usbNeedsRead = !!session
+      else settings = undefined
       usbStatus = errorText(error)
     } finally {
       usbBusy = false
     }
+  }
+
+  function readSettings() {
+    return runUsb(async (device) => {
+      settings = await device.settings()
+      settingsDraft = {}
+      usbStatus = 'Read amp settings.'
+    }, 'settings')
+  }
+
+  function openSettings() {
+    page = 'settings'
+    if (!settings) void readSettings()
+    else usbStatus = ''
+  }
+
+  function stageSettings(section: SystemSection, offset: number, value: number) {
+    if (!settings || usbBusy) return
+    settingsDraft[section] = { ...settingsDraft[section], [offset]: value }
+    usbStatus = ''
+  }
+
+  function applySettings(section: SystemSection) {
+    const expected = settings
+    const edits = settingsDraft[section]
+    if (!expected || !edits) return
+    return runUsb(async (device) => {
+      const verified = await device.applySettings(section, edits, expected[section])
+      settings = { ...expected, [section]: verified }
+      delete settingsDraft[section]
+      usbStatus = 'Amp settings verified.'
+    }, 'settings')
   }
 
   function readPatch() {
@@ -245,6 +283,7 @@
   function disconnect() {
     endSession()
     showLive = false
+    if (page === 'settings') page = 'editor'
     usbStatus = ''
   }
 
@@ -263,6 +302,9 @@
 
     <nav class="topnav" aria-label="Muramasa">
       <button aria-current={page === 'editor' ? 'page' : undefined} onclick={() => { page = 'editor' }}>Editor</button>
+      {#if session}
+        <button aria-current={page === 'settings' ? 'page' : undefined} disabled={usbBusy} onclick={openSettings}>Amp settings</button>
+      {/if}
       <button aria-current={page === 'library' ? 'page' : undefined} onclick={() => { page = 'library' }}>Library</button>
     </nav>
 
@@ -317,10 +359,21 @@
 
     <main id="content" tabindex="-1">
       <div class="editor-status" class:needs-read={(usbNeedsRead && showLive && page === 'editor')
-        || !!usbUnavailable} role="status">
-        {showLive && page === 'editor' ? usbStatus : status || usbStatus || usbUnavailable}
+        || (page === 'settings' && !settings && !usbBusy && !!usbStatus) || !!usbUnavailable} role="status">
+        {page === 'settings' || showLive && page === 'editor' ? usbStatus : status || usbStatus || usbUnavailable}
       </div>
-      {#if page === 'library'}
+      {#if page === 'settings'}
+        <div class="page-heading">
+          <div>
+            <h1>Amp settings</h1>
+            <p class="page-meta">Applies to all channels and Panel.</p>
+          </div>
+          <button class="button" onclick={readSettings} disabled={usbBusy || !session}>Read settings</button>
+        </div>
+        {#if settings}
+          <AmpSettings {settings} draft={settingsDraft} busy={usbBusy} onstage={stageSettings} onapply={applySettings} />
+        {/if}
+      {:else if page === 'library'}
         <div class="page-heading">
           <div>
             <h1>Library</h1>
@@ -455,7 +508,8 @@
       {/if}
     </main>
   </div>
-  <footer class="footer"><span>Muramasa</span><span>{showLive ? 'Temporary patch over USB' : 'Demo editing · No audio processing'}</span></footer>
+  <footer class="footer"><span>Muramasa</span><span>{page === 'settings' ? 'Global settings over USB'
+    : showLive ? 'Temporary patch over USB' : 'Demo editing · No audio processing'}</span></footer>
 </div>
 
 <dialog class="usb-dialog" bind:this={usbDialog} aria-labelledby="usb-heading">

@@ -3,7 +3,7 @@ import { test } from 'bun:test'
 import { decodeAmpBackup, encodeAmpBackup } from '../src/lib/amp-backup.ts'
 import { EditRejectedError, KatanaSession, usbUnavailableReason } from '../src/lib/katana.ts'
 import { channels } from '../src/lib/katana-model.ts'
-import { pack7, setData } from '../src/lib/sysex.ts'
+import { pack7, requestData, setData } from '../src/lib/sysex.ts'
 import type { Address } from '../src/lib/sysex.ts'
 import { eq2PositionOffset, parameters, visibleModulationFields } from '../src/lib/mkii.ts'
 import { parameterValue } from '../src/lib/parameter-codec.ts'
@@ -62,8 +62,9 @@ test('Mod and FX use their own details and share the Harmonist master key', asyn
       setData(0, [0x60, 0, 3, 90], [29]), setData(0, [0x60, 0, 3, 91], pack7(192, 2)),
       setData(0, [0x60, 0, 3, 100], [19]), setData(0, [0x60, 0, 5, 0x71], [2]),
     ])
+    const prefetches = [requestData(0, [0x60, 0, 0, 0], 964), requestData(0, [0x60, 0, 8, 0], 968)].map(String)
     assert.ok(!amp.sent.some((message) => message[7] === 0x11 && message[8] === 0x60
-      && (message[13] !== 0 || message[14] !== 0)))
+      && (message[13] !== 0 || message[14] !== 0) && !prefetches.includes(String(message))))
   } finally {
     device.close()
   }
@@ -186,6 +187,50 @@ test('unsolicited valid patch updates are distinguished from replies to reads', 
     notify(setData(0, [0, 1, 0, 0], [0, 8]))
     await Promise.resolve()
     assert.equal(updates, 2)
+  } finally {
+    device.close()
+  }
+})
+
+const patchReads = (sent: number[][]) => sent.filter((message) => message[7] === 0x11 && message[8] === 0x60)
+
+test('a snapshot reads the whole patch in two long requests', async () => {
+  const { amp } = mockAmp()
+  const device = await KatanaSession.connect(() => {})
+  try {
+    const before = patchReads(amp.sent).length
+    await device.snapshot()
+    assert.equal(patchReads(amp.sent).length - before, 2)
+  } finally {
+    device.close()
+  }
+})
+
+test('parts of a long read the amp skips are read one by one', async () => {
+  const { amp } = mockAmp()
+  const device = await KatanaSession.connect(() => {})
+  try {
+    const expected = await device.snapshot()
+    amp.droppedChunks.add(241)
+    const before = patchReads(amp.sent).length
+    assert.deepEqual(await device.snapshot(), expected)
+    assert.ok(patchReads(amp.sent).length - before > 2)
+  } finally {
+    device.close()
+  }
+})
+
+test('amp-side edits that arrive during a long read are still reported', async () => {
+  const { amp, notify } = mockAmp()
+  let updates = 0
+  const device = await KatanaSession.connect(() => {}, () => { updates++ })
+  try {
+    amp.beforePatchReply = () => {
+      amp.beforePatchReply = undefined
+      notify(setData(0, [0x60, 0, 0, 0x22], [42]))
+    }
+    await device.snapshot()
+    assert.equal(updates, 1)
   } finally {
     device.close()
   }

@@ -18,12 +18,15 @@ const editorMode = [0x7f, 0, 0, 1] as const
 const protocolVersion = [0x7f, 0, 0, 0] as const
 const channelAddress = [0, 1, 0, 0] as const
 const selectAddress = [0x7f, 0, 1, 0] as const
-const nameAddress = [0x60, 0, 0, 0] as const
 const patchStatusStart = 848
 const patchStatusEnd = 866
 const parameterWriteIntervalMs = 25
 const lateReplyWindowMs = 500
 const patchWriteChunkSize = 128
+// The amp answers a long read with 241-byte messages and skips addresses it doesn't map.
+const replyChunkSize = 241
+const patchReadRanges = [[0, 964], [1024, 1992]] as const
+const replyGapMs = 250
 const patchLayoutWithGafc = [...patchImageLayout, ...gafcPatchLayout]
 const artistPatchLayout = [...patchLayoutWithGafc, soloDelayLayout]
 const midiPermissionMessage = 'Allow MIDI with SysEx for this site, then try again. In Firefox, approve the site permission add-on if prompted.'
@@ -45,6 +48,15 @@ export function usbUnavailableReason() {
   if (typeof navigator.requestMIDIAccess !== 'function') {
     return 'USB editing needs Web MIDI. Use desktop Chrome, Edge, or Firefox to connect your Katana.'
   }
+}
+
+type PatchReader = (offset: number, size: number) => Promise<Uint8Array>
+
+function inRange(message: Uint8Array, address: Address, size: number) {
+  if (message.length <= 14 || message[0] !== 0xf0 || message[1] !== 0x41 || message[7] !== 0x12
+    || message[8] !== address[0] || message[9] !== address[1]) return false
+  const offset = message[10] * 128 + message[11] - (address[2] * 128 + address[3])
+  return offset >= 0 && offset + message.length - 14 <= size
 }
 
 class KatanaReplyTimeout extends Error {
@@ -100,7 +112,7 @@ export class KatanaSession {
     reject: (error: Error) => void
   }
   // Reads that timed out. Their replies can still arrive and must not look like changes made on the amp.
-  private lateReplies: { address: Address; size: number; until: number }[] = []
+  private lateReplies: { address: Address; size: number; until: number; range?: boolean }[] = []
 
   get model() {
     return this.connectedModel!
@@ -190,9 +202,10 @@ export class KatanaSession {
   private isLateReply(message: Uint8Array) {
     const now = performance.now()
     this.lateReplies = this.lateReplies.filter(({ until }) => until > now)
-    const index = this.lateReplies.findIndex(({ address, size }) => parseData(message, this.device!, address, size))
+    const index = this.lateReplies.findIndex(({ address, size, range }) => range
+      ? inRange(message, address, size) : parseData(message, this.device!, address, size))
     if (index < 0) return false
-    this.lateReplies.splice(index, 1)
+    if (!this.lateReplies[index].range) this.lateReplies.splice(index, 1)
     return true
   }
 
@@ -253,6 +266,70 @@ export class KatanaSession {
     return this.exchange(requestData(device, address, size), (message) => parseData(message, device, address, size), timeoutMs, { address, size })
   }
 
+  /** Reads a range into `bytes`, marking what arrived in `received`. Unanswered gaps stay unmarked. */
+  private readRange(address: Address, bytes: Uint8Array, received: Uint8Array, timeoutMs = 1200) {
+    if (this.closed || this.pending) throw new Error('The MIDI connection is unavailable.')
+    const device = this.device!
+    const start = address[2] * 128 + address[3]
+    const size = bytes.length
+    return new Promise<void>((resolve, reject) => {
+      let count = 0
+      let next = 0
+      let timer: ReturnType<typeof setTimeout>
+      const settle = (error?: Error) => {
+        clearTimeout(timer)
+        this.pending = undefined
+        if (count < size) this.lateReplies.push({ address, size, until: performance.now() + lateReplyWindowMs, range: true })
+        if (error) reject(error)
+        else resolve()
+      }
+      const wait = (ms: number) => {
+        clearTimeout(timer)
+        timer = setTimeout(() => settle(count ? undefined : new KatanaReplyTimeout()), ms)
+      }
+      wait(timeoutMs)
+      this.pending = {
+        reject: settle,
+        receive: (message) => {
+          if (!inRange(message, address, size)) return false
+          const offset = message[10] * 128 + message[11] - start
+          const length = message.length - 14
+          // Smaller messages inside the range are edits made on the amp, not part of this reply.
+          if (offset < next || (length !== replyChunkSize && offset + length !== size)) return false
+          const data = parseData(message, device, [message[8], message[9], message[10], message[11]], length)
+          if (!data) return false
+          bytes.set(data, offset)
+          received.fill(1, offset, offset + length)
+          count += length
+          next = offset + length
+          if (count === size) settle()
+          else wait(replyGapMs)
+          return true
+        },
+      }
+      try {
+        this.output.send(requestData(device, address, size))
+      } catch (error) {
+        settle(error instanceof Error ? error : new Error('Could not send MIDI.'))
+      }
+    })
+  }
+
+  /** Prefetches the patch in a few long reads. Parts the amp skipped are read one by one. */
+  private async patchReader(slot?: number, timeoutMs?: number): Promise<PatchReader> {
+    const end = patchReadRanges.at(-1)![1]
+    const bytes = new Uint8Array(end)
+    const received = new Uint8Array(end)
+    for (const [from, to] of patchReadRanges) {
+      await this.readRange(this.patchImageAddress(from, slot), bytes.subarray(from, to), received.subarray(from, to), timeoutMs)
+    }
+    return (offset, size) => offset + size <= end && received.subarray(offset, offset + size).every(Boolean)
+      ? Promise.resolve(bytes.slice(offset, offset + size))
+      : this.read(this.patchImageAddress(offset, slot), size)
+  }
+
+  private livePatch: PatchReader = (offset, size) => this.read(patchAddress(offset), size)
+
   private async readChannel(timeoutMs?: number) {
     const slot = unpack7(await this.read(channelAddress, 2, timeoutMs))
     if (!hasSlot(this.model, slot)) throw new Error('The amp reported an unknown channel.')
@@ -263,15 +340,15 @@ export class KatanaSession {
     if (await this.readChannel() !== slot) throw new Error('The amp changed channels. Read the patch again.')
   }
 
-  private async readBlock(block: LiveBlock) {
+  private async readBlock(block: LiveBlock, read = this.livePatch) {
     const region: Region = regions[block]
     if (!supportsPatchField(this.model, block, bypassOffset)) return new Uint8Array(region.length)
     if (region.spans) {
       const spans = region.spans.filter(([offset]) => supportsPatchField(this.model, block, offset))
-      return this.readRegion({ ...region, spans }, patchAddress)
+      return this.readRegion({ ...region, spans }, read)
     }
     const { base, length } = region
-    const header = await this.read(patchAddress(base), length)
+    const header = await read(base, length)
     const details = algorithmParameters(block, header)
     if (!details.length) return header
 
@@ -287,26 +364,26 @@ export class KatanaSession {
     const bytes = new Uint8Array(spans.at(-1)!.end)
     bytes.set(header)
     for (const { start, end } of spans) {
-      bytes.set(await this.read(patchAddress(base + start), end - start), start)
+      bytes.set(await read(base + start, end - start), start)
     }
     return bytes
   }
 
-  private async readRegion(region: Region, address: (offset: number) => Address) {
+  private async readRegion(region: Region, read: PatchReader) {
     const { base, length, spans = [[0, length]] } = region
     const bytes = new Uint8Array(length)
     for (const [offset, size] of spans) {
-      bytes.set(await this.read(address(base + offset), size), offset)
+      bytes.set(await read(base + offset, size), offset)
     }
     return bytes
   }
 
   settings(): Promise<SystemSettings> {
     return this.enqueue(async () => ({
-      globalEq: await this.readRegion(systemRegions.globalEq, systemAddress),
-      lineOut: await this.readRegion(systemRegions.lineOut, systemAddress),
-      powerAmpIn: await this.readRegion(systemRegions.powerAmpIn, systemAddress),
-      usbAudio: await this.readRegion(systemRegions.usbAudio, systemAddress),
+      globalEq: await this.readRegion(systemRegions.globalEq, this.system),
+      lineOut: await this.readRegion(systemRegions.lineOut, this.system),
+      powerAmpIn: await this.readRegion(systemRegions.powerAmpIn, this.system),
+      usbAudio: await this.readRegion(systemRegions.usbAudio, this.system),
       midi: await this.readSystemRegion('midi'),
       gafc: await this.readSystemRegion('gafc'),
       powerControl: await this.readSystemRegion('powerControl'),
@@ -317,8 +394,10 @@ export class KatanaSession {
     const region = systemRegions[section]
     if (!systemFields(section, this.model).length) return Promise.resolve(new Uint8Array())
     const length = section === 'midi' && !this.model.gaFc ? basicMidiLength : region.length
-    return this.readRegion({ ...region, length }, systemAddress)
+    return this.readRegion({ ...region, length }, this.system)
   }
+
+  private system: PatchReader = (offset, size) => this.read(systemAddress(offset), size)
 
   private async sendParameter(address: Address, bytes: number[], slot?: number) {
     const wait = this.lastParameterWrite + parameterWriteIntervalMs - performance.now()
@@ -588,9 +667,10 @@ export class KatanaSession {
   }
 
   private async readPatchImage(slot?: number) {
+    const read = await this.patchReader(slot)
     const image = {} as PatchImage
     for (const { key, base, size } of this.patchLayout) {
-      image[key] = Array.from(await this.read(this.patchImageAddress(base, slot), size))
+      image[key] = Array.from(await read(base, size))
     }
     return image
   }
@@ -617,10 +697,11 @@ export class KatanaSession {
   private async readSnapshot(confirmedSlot?: number, nameTimeoutMs?: number): Promise<Snapshot> {
     const slot = confirmedSlot ?? await this.readChannel()
     this.onSnapshotStart?.()
-    const nameBytes = await this.read(nameAddress, 16, nameTimeoutMs)
+    const read = await this.patchReader(undefined, nameTimeoutMs)
+    const nameBytes = await read(0, 16)
     const name = decodePatchName(nameBytes)
     const patch = {} as Patch
-    for (const block of liveBlocks) patch[block] = await this.readBlock(block)
+    for (const block of liveBlocks) patch[block] = await this.readBlock(block, read)
     await this.requireChannel(slot)
     return { slot, name: name || channels[slot], nameBytes, channel: channels[slot], patch }
   }

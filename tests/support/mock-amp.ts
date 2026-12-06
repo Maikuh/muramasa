@@ -25,8 +25,9 @@ export function mockAmp(modelCode = 0x06) {
   const amp = {
     channel: 5, version: 8, holdWrites: false, rejectRecall: false,
     droppedRecallReads: [] as string[], droppedReads: new Set<string>(), sent: [] as number[][], sentAt: [] as number[],
+    droppedChunks: new Set<number>(), beforePatchReply: undefined as (() => void) | undefined,
   }
-  const liveMemory = new Uint8Array(1986)
+  const liveMemory = new Uint8Array(1992)
   const systemMemory = new Uint8Array(165)
   const midiMemory = Uint8Array.from([0, 16, 17, 18, 19, 20, 21, 48, 49, 50, 51, 52, 4, 0, 1, 2, 3, 5, 6, 7, 8,
     53, 54, 55, 56, 57, 58, 59, 60])
@@ -85,6 +86,22 @@ export function mockAmp(modelCode = 0x06) {
     bytes.set(encodedName(`Stored patch ${slot}`))
     return bytes
   })
+  // Like the amp, split patch replies into 241-byte messages and skip unmapped addresses.
+  const replyPatch = ([high, middle]: Address, source: Uint8Array, linear: number, size: number) => {
+    const end = Math.min(linear + size, 1992)
+    amp.beforePatchReply?.()
+    for (let start = linear; start < end;) {
+      if (start >= 964 && start < 1024) {
+        start = 1024
+        continue
+      }
+      const stop = Math.min(start + 241, end, start < 964 ? 964 : end)
+      if (size <= 241 || !amp.droppedChunks.has(start)) {
+        reply(setData(0, [high, middle, Math.floor(start / 128), start % 128], Array.from(source.slice(start, stop))))
+      }
+      start = stop
+    }
+  }
   let dropReads = new Set<string>()
   let temporaryName: number[] | undefined
   const send = (bytes: number[]) => {
@@ -123,9 +140,12 @@ export function mockAmp(modelCode = 0x06) {
       else if (high === 0 && middle === 1) data = [0, amp.channel]
       else if (high === 0 && middle === 0) data = Array.from(systemMemory.slice(linear, linear + size))
       else if (high === 0 && middle === 2) data = Array.from(midiMemory.slice(linear, linear + size))
-      else if (high === 0x10) data = Array.from(stored[middle].slice(linear, linear + size))
-      else if (high === 0x60 && linear === 0) data = temporaryName ?? encodedName(`Current patch ${amp.channel}`)
-      else if (high === 0x60) data = Array.from(liveMemory.slice(linear, linear + size))
+      else if (high === 0x10) return replyPatch(address, stored[middle], linear, size)
+      else if (high === 0x60) {
+        const live = liveMemory.slice()
+        live.set(temporaryName ?? encodedName(`Current patch ${amp.channel}`))
+        return replyPatch(address, live, linear, size)
+      }
       assert.ok(data, `Unexpected read at ${address}`)
       reply(setData(0, address, data))
     } else if (high === 0x7f && middle === 0 && low === 1 && offset === 0) {

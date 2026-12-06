@@ -319,9 +319,9 @@ function installAmp(options?: { modelCode?: number; holdFirstSystemRead?: boolea
       else if (high === 0x10) {
         if (linear === 0 && size === 16) document.documentElement.dataset.storedNameReads = String(++storedNameReads)
         data = Array.from(stored[middle].subarray(linear, linear + size))
-      } else if (high === 0x60 && linear === 0 && size === 16) {
+      } else if (high === 0x60 && linear === 0 && size >= 16) {
         document.documentElement.dataset.snapshotReads = String(++snapshotReads)
-        data = currentName()
+        data = [...currentName(), ...live.subarray(16, size)]
       } else if (high === 0x60) data = Array.from(live.subarray(linear, linear + size))
       else if (high === 0) data = Array.from(system.subarray(middle * 128 ** 2 + linear, middle * 128 ** 2 + linear + size))
       if (high === 0x60 && linear === 0x22 && holdNextControlReply) {
@@ -335,7 +335,7 @@ function installAmp(options?: { modelCode?: number; holdFirstSystemRead?: boolea
         return
       }
       reply(address, data)
-      if (high === 0x60 && linear === 800 && recalls && changeDuringRecallRead) {
+      if (high === 0x60 && linear <= 800 && linear + size > 800 && recalls && changeDuringRecallRead) {
         changeDuringRecallRead = false
         live[0x22] = 68
         reply([0x60, 0, 0, 0x22], [68])

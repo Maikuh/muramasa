@@ -1,9 +1,7 @@
-import type { Address } from './sysex.ts'
 import { expressionInputs, expressionRanges, panelKnobTargets } from './assignments.ts'
 import { hasSlot } from './katana-model.ts'
 import type { KatanaModel } from './katana-model.ts'
 import { soloDelayLayout } from './patch-image.ts'
-import { pack7, unpack7 } from './sysex.ts'
 import type { BlockId } from './tones.ts'
 import { MAX_DELAY, MIN_DELAY } from './tempo.ts'
 
@@ -604,82 +602,9 @@ export function parameters(block: LiveBlock, bytes: Uint8Array): Parameter[] {
   return [...regions[block].fields, ...algorithmParameters(block, bytes)]
 }
 
-export function patchAddress(offset: number): Address {
-  const [, , page, byte] = systemAddress(offset)
-  return [0x60, 0, page, byte]
-}
-
-export function systemAddress(offset: number): Address {
-  return [0, Math.floor(offset / 128 ** 2), Math.floor(offset / 128) % 128, offset % 128]
-}
-
-export function parameterValue(bytes: Uint8Array, field: Parameter) {
-  const raw = unpack7(bytes.subarray(field.offset, field.offset + (field.width ?? 1)))
-  return (raw - (field.bias ?? 0)) * (field.step ?? 1)
-}
-
-export function parameterBytes(field: Parameter, value: number) {
-  const steps = value / (field.step ?? 1)
-  if (!Number.isInteger(steps) || value < field.min || value > field.max
-    || (field.options && !field.options.some((option) => option.value === value))) {
-    throw new RangeError(`Unsupported ${field.label.toLowerCase()} value.`)
-  }
-  return pack7(steps + (field.bias ?? 0), field.width ?? 1)
-}
-
-const patterns: BlockId[][] = [
-  ['boost', 'amp', 'mod', 'fx', 'delay1'],
-  ['boost', 'mod', 'amp', 'fx', 'delay1'],
-  ['boost', 'mod', 'fx', 'amp', 'delay1'],
-  ['boost', 'mod', 'fx', 'delay1', 'amp'],
-  ['mod', 'boost', 'amp', 'fx', 'delay1'],
-  ['mod', 'boost', 'fx', 'amp', 'delay1'],
-  ['mod', 'boost', 'fx', 'delay1', 'amp'],
-]
-
-export function signalChain(routing: ArrayLike<number>, eq2Position?: number): ChainNode[] {
-  const pattern = patterns[routing[0]]
-  if (!pattern) return []
-  const nodes: ChainNode[] = ['ns']
-  if (routing[3] === 0) nodes.push('pedal')
-  for (const node of pattern) {
-    if (node !== 'amp') {
-      nodes.push(node)
-      continue
-    }
-    if (routing[2] === 0) nodes.push('eq')
-    if (eq2Position === 0) nodes.push('eq2')
-    nodes.push('amp')
-    if (routing[2] === 1) nodes.push('eq')
-    if (eq2Position === 1) nodes.push('eq2')
-    if (routing[3] === 1) nodes.push('pedal')
-    if (routing[1] === 0) nodes.push('loop')
-  }
-  nodes.push('delay2', 'reverb')
-  if (routing[1] === 1) nodes.push('loop')
-  return nodes
-}
-
 export function modelOffset(block: LiveBlock) {
   if (block === 'amp') return 0
   if (hasEffectColors(block) || block === 'pedal' || block === 'eq' || block === 'eq2') return 1
-}
-
-export function moveChainBlock(routing: ArrayLike<number>, from: ChainNode, to: ChainNode) {
-  const current = patterns[routing[0]]
-  if (!current || from === to) return undefined
-  const source = current.findIndex((id) => id === from)
-  const destination = current.findIndex((id) => id === to)
-  if (source < 0 || destination < 0) return undefined
-  const requested = current.filter((id) => id !== from)
-  requested.splice(destination, 0, current[source])
-  const pattern = patterns.findIndex((order) => order.every((id, index) => requested[index] === id))
-  return pattern < 0 ? undefined : pattern
-}
-
-export function canMoveChainBlock(routing: ArrayLike<number>, node: ChainNode): node is BlockId {
-  const pattern = patterns[routing[0]]
-  return !!pattern && pattern.some((target) => moveChainBlock(routing, node, target) !== undefined)
 }
 
 export function controlNeedsFullPatch(block: LiveBlock, offset: number) {

@@ -1,7 +1,8 @@
 <script lang="ts">
   import ParameterControls from './ParameterControls.svelte'
   import type { KatanaModel } from './lib/katana-model.ts'
-  import { eqPresetBases, micPresetBases, parameterValue, systemFields, systemOffsets } from './lib/mkii.ts'
+  import { eqPresetBases, micPresetBases, systemFields, systemOffsets } from './lib/mkii.ts'
+  import { parameterValue } from './lib/parameter-codec.ts'
   import type { Parameter, SystemSection, SystemSettings } from './lib/mkii.ts'
 
   interface Props {

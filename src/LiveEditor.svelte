@@ -8,11 +8,12 @@
   import type { Snapshot } from './lib/katana.ts'
   import type { KatanaModel } from './lib/katana-model.ts'
   import {
-    bypassOffset, cabinetOffsets, canMoveChainBlock, contourBases, delayTimeOffset, effectColorLayout, effectColors,
+    bypassOffset, cabinetOffsets, contourBases, delayTimeOffset, effectColorLayout, effectColors,
     eq2PositionOffset, expressionLimitFields, footswitchOffset, gafcControlOffset,
-    hasEffectColors, moveChainBlock, panelKnobOffset, parameterValue, parameters, signalChain, supportsPatchField,
-    visibleModulationFields,
+    hasEffectColors, panelKnobOffset, parameters, supportsPatchField, visibleModulationFields,
   } from './lib/mkii.ts'
+  import { parameterValue } from './lib/parameter-codec.ts'
+  import { canMoveChainBlock, moveChainBlock, signalChain } from './lib/signal-chain.ts'
   import type { BypassBlock, ChainNode, LiveBlock, Parameter } from './lib/mkii.ts'
   import { blocks } from './lib/tones.ts'
   import type { BlockId } from './lib/tones.ts'

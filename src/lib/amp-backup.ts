@@ -1,6 +1,7 @@
 import { katanaBackupModel } from './katana-model.ts'
 import type { KatanaModel } from './katana-model.ts'
-import { parameterBytes, parameterValue, systemFields, systemRegions } from './mkii.ts'
+import { systemFields, systemRegions } from './mkii.ts'
+import { parameterBytes, parameterValue } from './parameter-codec.ts'
 import type { SystemSection } from './mkii.ts'
 import type { PatchImage } from './patch-image.ts'
 import { hexByte, isHexByte } from './text.ts'

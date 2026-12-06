@@ -1,4 +1,5 @@
-import { liveBlocks, parameters, parameterValue, regions } from './mkii.ts'
+import { liveBlocks, parameters, regions } from './mkii.ts'
+import { parameterValue } from './parameter-codec.ts'
 import type { LiveBlock } from './mkii.ts'
 import { gafcPatchLayout, patchImageLayout, soloDelayLayout } from './patch-image.ts'
 import type { PatchImage } from './patch-image.ts'

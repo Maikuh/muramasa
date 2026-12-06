@@ -539,7 +539,13 @@
         watchForUpdate(registered)
         return navigator.serviceWorker.ready
       })
-      .then((ready) => { offlineReady = ready.scope === new URL('./', workerUrl).href })
+      .then(async (ready) => {
+        // Offline reloads need the worker to control this page, which can lag behind activation.
+        if (!navigator.serviceWorker.controller) {
+          await new Promise((resolve) => navigator.serviceWorker.addEventListener('controllerchange', resolve, { once: true }))
+        }
+        offlineReady = ready.scope === new URL('./', workerUrl).href
+      })
       .catch(() => { offlineReady = false })
     document.addEventListener('visibilitychange', checkForUpdate)
     return () => document.removeEventListener('visibilitychange', checkForUpdate)

@@ -18,7 +18,7 @@ Run the same checks as CI before opening a pull request against `main`.
 ```sh
 bun run check
 bun test
-bunx playwright install chromium --only-shell
+bunx playwright install chromium firefox --only-shell
 bun run test:browser
 bun run build
 ```

@@ -33,6 +33,7 @@ self.addEventListener('fetch', (event) => {
   if (!appNavigation && !assetUrls.has(request.url)) return
   event.respondWith((async () => {
     const cache = await caches.open(cacheName)
-    return await cache.match(appNavigation ? shell : request) ?? fetch(request)
+    // Precache requests carry no Origin, but crossorigin asset loads do; hosts may send Vary: Origin.
+    return await cache.match(appNavigation ? shell : request, { ignoreVary: true }) ?? fetch(request)
   })())
 })

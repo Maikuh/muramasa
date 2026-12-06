@@ -534,3 +534,4 @@ dialog .page-actions { margin-top: 17px; }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { transition: none !important; }
 }
+.update-ready { display: inline-flex; align-items: center; gap: 8px; color: var(--accent); }

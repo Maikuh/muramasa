@@ -71,7 +71,7 @@ Edits affect the sound the Katana is currently playing. To save it to amp memory
 
 ## Install and use offline
 
-Open the production site once while online and wait for **Offline ready** in the footer. Use your browser’s install option when available, or reopen the cached site in a regular tab. Offline use includes the editor, local library, and USB editing with MIDI permission.
+Open the production site once while online and wait for **Offline ready** in the footer. When a new release is available, the footer offers **Reload to update**. Use your browser’s install option when available, or reopen the cached site in a regular tab. Offline use includes the editor, local library, and USB editing with MIDI permission.
 
 To try the production build locally, run `bun run build` and then `bun run preview`. Use the same browser profile and URL for the cached app and your saved presets.
 

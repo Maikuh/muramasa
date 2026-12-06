@@ -207,7 +207,7 @@ function mockAmp(modelCode = 0x06) {
   Object.defineProperty(globalThis, 'window', { configurable: true, value: { isSecureContext: true } })
 
   return {
-    amp, liveMemory, systemMemory,
+    amp, liveMemory, systemMemory, access, Port,
     notify: reply,
     writes: () => amp.sent.filter((message) => message[7] === 0x12 && message[8] === 0x60),
     unplug() {
@@ -1294,6 +1294,23 @@ test('Artist MkII models edit and preserve dedicated Solo Delay and Power Contro
   } finally {
     other.close()
   }
+})
+
+test('USB session skips secondary Windows ports and explains a busy port', async () => {
+  const { access, Port } = mockAmp()
+  access.inputs.set('second', Object.assign(new Port(), { name: 'MIDIIN2 (KATANA)' }))
+  access.outputs.set('second', Object.assign(new Port(), { name: 'MIDIOUT2 (KATANA)', send() {} }) as never)
+  const session = await KatanaSession.connect(() => {})
+  assert.equal(session.model.name, 'Katana-100 MkII')
+  session.close()
+
+  access.inputs.set('another', Object.assign(new Port(), { name: 'KATANA 2' }))
+  await assert.rejects(KatanaSession.connect(() => {}), /Multiple Katana editor ports/)
+  access.inputs.delete('another')
+
+  const [editor] = access.inputs.values()
+  editor.open = async () => { throw new DOMException('Port is in use', 'InvalidAccessError') }
+  await assert.rejects(KatanaSession.connect(() => {}), /Close BOSS Tone Studio/)
 })
 
 test('USB session rejects an unrecognized model before enabling editor mode', async () => {

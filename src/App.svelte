@@ -58,6 +58,7 @@
   let usbNeedsRead = $state(false)
   let usbSetupAcknowledged = readUsbSetupAcknowledgement()
   let offlineReady = $state(false)
+  let waitingWorker = $state<ServiceWorker>()
   let tempo = $state<TempoSettings>({ bpm: 120, divisions: { delay1: 1, delay2: 0.75 } })
   let snapshot = $state<Snapshot>()
   let settings = $state<SystemSettings>()
@@ -528,11 +529,39 @@
   onMount(() => {
     if (!import.meta.env.PROD || !window.isSecureContext || !('serviceWorker' in navigator)) return
     const workerUrl = new URL('service-worker.js', document.baseURI)
+    let registration: ServiceWorkerRegistration | undefined
+    const checkForUpdate = () => {
+      if (document.visibilityState === 'visible') void registration?.update().catch(() => {})
+    }
     void navigator.serviceWorker.register(workerUrl)
-      .then(() => navigator.serviceWorker.ready)
-      .then((registration) => { offlineReady = registration.scope === new URL('./', workerUrl).href })
+      .then((registered) => {
+        registration = registered
+        watchForUpdate(registered)
+        return navigator.serviceWorker.ready
+      })
+      .then((ready) => { offlineReady = ready.scope === new URL('./', workerUrl).href })
       .catch(() => { offlineReady = false })
+    document.addEventListener('visibilitychange', checkForUpdate)
+    return () => document.removeEventListener('visibilitychange', checkForUpdate)
   })
+
+  function watchForUpdate(registration: ServiceWorkerRegistration) {
+    // Only a worker that waits behind an active one is an update. The first install is not.
+    const offer = () => {
+      if (registration.waiting && navigator.serviceWorker.controller) waitingWorker = registration.waiting
+    }
+    offer()
+    registration.addEventListener('updatefound', () => {
+      registration.installing?.addEventListener('statechange', offer)
+    })
+  }
+
+  function installUpdate() {
+    const worker = waitingWorker
+    if (!worker) return
+    navigator.serviceWorker.addEventListener('controllerchange', () => window.location.reload(), { once: true })
+    worker.postMessage('skip-waiting')
+  }
 </script>
 
 <svelte:window onpagehide={disconnect} onbeforeunload={(event) => { if (unsavedDrafts) event.preventDefault() }} />
@@ -791,6 +820,11 @@
     <span>{page === 'settings' ? 'Global settings over USB'
       : showLive ? 'Live amp editing over USB' : 'Demo editing · No audio processing'}</span>
     {#if offlineReady}<span>Offline ready</span>{/if}
+    {#if waitingWorker}
+      <span class="update-ready" role="status">Update available
+        <button class="button" type="button" onclick={installUpdate}>Reload to update</button>
+      </span>
+    {/if}
     <button class="footer-license" type="button" onclick={() => licenseDialog.showModal()}>License &amp; source</button>
     <div class="footer-links">
       <span>Made by <a href="https://github.com/Maikuh" target="_blank" rel="noopener noreferrer"

@@ -27,6 +27,18 @@ const patchLayoutWithGafc = [...patchImageLayout, ...gafcPatchLayout]
 const artistPatchLayout = [...patchLayoutWithGafc, soloDelayLayout]
 const midiPermissionMessage = 'Allow MIDI with SysEx for this site, then try again. In Firefox, approve the site permission add-on if prompted.'
 
+const portBusyMessage = 'Could not open the Katana MIDI port. Close BOSS Tone Studio and other MIDI apps, then try again.'
+
+// Windows class drivers expose a second port per USB device as "MIDIIN2 (KATANA)" / "MIDIOUT2 (KATANA)".
+const secondaryPortName = /^MIDI(IN|OUT)\d+ \(/i
+
+function editorPorts<T extends MIDIPort>(ports: T[]) {
+  const named = ports.filter((port) => port.state === 'connected'
+    && /katana/i.test(port.name ?? '') && !/ctrl|daw|control/i.test(port.name ?? ''))
+  const primary = named.filter((port) => !secondaryPortName.test(port.name ?? ''))
+  return primary.length ? primary : named
+}
+
 export function usbUnavailableReason() {
   if (!window.isSecureContext) return 'USB editing requires HTTPS or localhost.'
   if (typeof navigator.requestMIDIAccess !== 'function') {
@@ -124,10 +136,8 @@ export class KatanaSession {
       throw error
     })
     if (!access.sysexEnabled) throw new Error(midiPermissionMessage)
-    const isEditorPort = (port: MIDIPort) => port.state === 'connected'
-      && /katana/i.test(port.name ?? '') && !/ctrl|daw|control/i.test(port.name ?? '')
-    const inputs = [...access.inputs.values()].filter(isEditorPort)
-    const outputs = [...access.outputs.values()].filter(isEditorPort)
+    const inputs = editorPorts([...access.inputs.values()])
+    const outputs = editorPorts([...access.outputs.values()])
     if (!inputs.length || !outputs.length) {
       throw new Error('No Katana editor port found. Connect the powered amp over USB and close Tone Studio.')
     }
@@ -139,8 +149,9 @@ export class KatanaSession {
     const session = new KatanaSession(access, input, output, disconnected, patchChanged, onSnapshotStart)
 
     try {
-      await input.open()
-      await output.open()
+      await Promise.all([input.open(), output.open()]).catch((error: unknown) => {
+        throw new Error(portBusyMessage, { cause: error })
+      })
       const { device, modelCode } = await session.exchange(identityRequest, katanaIdentity)
       const model = katanaModel(modelCode)
       if (!model) throw new Error('This Katana model is unsupported. USB editing requires a Katana MkII.')

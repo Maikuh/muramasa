@@ -3,6 +3,7 @@
   import { errorMessage } from './lib/text.ts'
   import ActionPicker from './ActionPicker.svelte'
   import LibraryRecovery from './LibraryRecovery.svelte'
+  import PatchWarnings from './PatchWarnings.svelte'
   import { backupSettingSections, backupSettingTitles, decodeAmpBackup, encodeAmpBackup } from './lib/amp-backup.ts'
   import type { AmpBackupImage, BackupRestore } from './lib/amp-backup.ts'
   import { readImportFile } from './lib/import-file.ts'
@@ -482,8 +483,9 @@
     <p class="hint">Restore the following data from {restoreSource?.name}.</p>
     {#if restoreSource?.patches.length}
       <ol class="restore-preview" aria-label="Amp slots to overwrite">
-        {#each restoreSource.patches as { slot, image } (slot)}
-          <li><strong>{channels[slot]}</strong>{slot ? ` · ${restoreNames[slot]}` : ''} → {patchImageName(image) || 'Untitled'}</li>
+        {#each restoreSource.patches as { slot, image, filled } (slot)}
+          <li><strong>{channels[slot]}</strong>{slot ? ` · ${restoreNames[slot]}` : ''} → {patchImageName(image) || 'Untitled'}
+            <PatchWarnings {image} {filled} /></li>
         {/each}
       </ol>
     {/if}
@@ -517,6 +519,7 @@
   <h2 id="preview-patch-title">Try tone on amp</h2>
   <form onsubmit={preview}>
     <p class="hint">Load {previewImage ? patchImageName(previewImage) || 'this tone' : 'this tone'} into the temporary patch? This replaces the current sound and any unsaved edits.</p>
+    {#if previewImage}<PatchWarnings image={previewImage} />{/if}
     <div class="page-actions">
       <button class="button" type="button" onclick={() => previewDialog.close()}>Cancel</button>
       <button class="button primary" type="submit" disabled={busy || !connected}>Load temporary patch</button>
@@ -539,6 +542,7 @@
     {#if destination}
       <p class="hint">This replaces {names[destination] || 'the stored tone'} in {channels[destination]}.</p>
     {/if}
+    {#if writeImage}<PatchWarnings image={writeImage} />{/if}
     <div class="page-actions">
       <button class="button" type="button" onclick={() => writeDialog.close()}>Cancel</button>
       <button class="button primary" type="submit" disabled={!destination || busy || !connected}>Overwrite memory</button>

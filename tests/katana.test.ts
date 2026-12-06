@@ -13,7 +13,11 @@ import {
 import type { BypassBlock } from '../src/lib/mkii.ts'
 import { factoryTones, demoLibrary } from '../src/lib/tones.ts'
 import { decodeMemoryBackup, encodeMemoryBackup, isPatchImage, patchImageName, renamePatchImage } from '../src/lib/patch-image.ts'
-import { exportTsl, importToneStudioBackup, importTsl } from '../src/lib/tsl.ts'
+import { exportTsl, importToneStudioBackup, importTsl, readToneStudioBackup } from '../src/lib/tsl.ts'
+import { unsupportedPatchValues } from '../src/lib/patch-check.ts'
+import { mkiiDefaultBytes } from '../src/lib/original-katana-layout.ts'
+import { patchImageLayout } from '../src/lib/patch-image.ts'
+import type { PatchImage } from '../src/lib/patch-image.ts'
 
 const delay1 = [0x60, 0, 5, 2] as const
 const delay2 = [0x60, 0, 5, 0x22] as const
@@ -62,7 +66,7 @@ function mockAmp(modelCode = 0x06) {
 
   const amp = {
     channel: 5, version: 8, holdWrites: false, rejectRecall: false,
-    droppedRecallReads: [] as string[], sent: [] as number[][], sentAt: [] as number[],
+    droppedRecallReads: [] as string[], droppedReads: new Set<string>(), sent: [] as number[][], sentAt: [] as number[],
   }
   const liveMemory = new Uint8Array(1986)
   const systemMemory = new Uint8Array(165)
@@ -154,7 +158,7 @@ function mockAmp(modelCode = 0x06) {
       assert.ok([0, 1, 2, 5, 6].includes(middle), `The Katana-50 MkII has no slot ${middle}`)
     }
     if (bytes[7] === 0x11) {
-      if (dropReads.delete(address.join(','))) return
+      if (dropReads.delete(address.join(',')) || amp.droppedReads.delete(address.join(','))) return
       const size = unpack7(Uint8Array.from(payload))
       let data: number[] | undefined
       if (high === 0x7f) data = [amp.version]
@@ -399,6 +403,24 @@ test('unsolicited valid patch updates are distinguished from replies to reads', 
     notify(setData(0, [0, 1, 0, 0], [0, 8]))
     await Promise.resolve()
     assert.equal(updates, 2)
+  } finally {
+    device.close()
+  }
+})
+
+test('a reply that arrives after its read timed out is not treated as an amp-side change', async () => {
+  const { amp, notify } = mockAmp()
+  let updates = 0
+  const device = await KatanaSession.connect(() => {}, () => { updates++ })
+  try {
+    amp.droppedReads.add('0,1,0,0')
+    await assert.rejects(device.snapshot(), /did not reply/)
+    notify(setData(0, [0, 1, 0, 0], [0, 5]))
+    await Promise.resolve()
+    assert.equal(updates, 0)
+    notify(setData(0, [0, 1, 0, 0], [0, 6]))
+    await Promise.resolve()
+    assert.equal(updates, 1)
   } finally {
     device.close()
   }
@@ -1357,4 +1379,18 @@ test('saved demo tones accept old presets and round-trip new routing and noise s
     if (originalStorage) Object.defineProperty(globalThis, 'localStorage', originalStorage)
     else Reflect.deleteProperty(globalThis, 'localStorage')
   }
+})
+
+test('flags out-of-range patch values and incomplete current backups', () => {
+  const image = Object.fromEntries(patchImageLayout.map(({ key }) => [key, mkiiDefaultBytes(key)])) as PatchImage
+  assert.deepEqual(unsupportedPatchValues(image), [])
+  image.Patch_0 = image.Patch_0.slice()
+  image.Patch_0[0x22 - 16] = 121
+  assert.deepEqual(unsupportedPatchValues(image), ['Amp gain'])
+
+  const paramSet = Object.fromEntries(patchImageLayout.map(({ key }) => [`UserPatch%${key}`, mkiiDefaultBytes(key).map((byte) => byte.toString(16))]))
+  delete paramSet['UserPatch%KnobAsgn']
+  const backup = (formatRev: string) => JSON.stringify({ device: 'KATANA MkII', formatRev, system: {}, userPatch: [paramSet] })
+  assert.deepEqual(readToneStudioBackup(backup('0003')).patches[0].filled, ['KnobAsgn'])
+  assert.deepEqual(readToneStudioBackup(backup('0002')).patches[0].filled, [])
 })

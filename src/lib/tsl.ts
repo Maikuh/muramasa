@@ -44,9 +44,12 @@ export function readToneStudioBackup(text: string) {
   }
   if (source.userPatch.length > channels.length) throw new Error('The backup contains unknown MkII amp slots.')
   const formatRev = String(source.formatRev)
-  const patches = source.userPatch.flatMap((patch, slot) => patch === null ? [] : [
-    { slot, ...readMkIIPatch({ paramSet: patch }, slot, formatRev, true) },
-  ])
+  const patches = source.userPatch.flatMap((patch, slot) => {
+    if (patch === null) return []
+    const { image, source: metadata, filled } = readMkIIPatch({ paramSet: patch }, slot, formatRev, true)
+    // Older revisions omit blocks by design. A current backup with gaps is incomplete.
+    return [{ slot, image, source: metadata, filled: formatRev === '0003' ? filled : [] }]
+  })
   return { system, formatRev, patches, model: typeof source.model === 'string' ? source.model : '' }
 }
 
@@ -73,9 +76,10 @@ function readMkIILiveSet(
     throw new Error('This file does not contain a MkII Live Set.')
   }
   const formatRev = String(source.formatRev)
-  const patches = group.map((cell, index) => ({
-    id: id(), ...readMkIIPatch(cell, index, formatRev, formatRev !== revision),
-  }))
+  const patches = group.map((cell, index) => {
+    const { image, source } = readMkIIPatch(cell, index, formatRev, formatRev !== revision)
+    return { id: id(), image, source }
+  })
   const { data: _data, ...metadata } = source
   const name = (typeof source.name === 'string' && source.name.trim()) || fallbackName || 'Imported Live Set'
   return { id: id(), name, source: metadata, patches }
@@ -93,6 +97,7 @@ function readMkIIPatch(cell: unknown, index: number, formatRev: string, fillMiss
     }
   }
   const image = {} as PatchImage
+  const filled: string[] = []
   for (const { key, size } of patchImageLayout) {
     const stored = params[keyFor(key)]
     const bytes = stored === undefined && fillMissingBlocks && key !== 'PatchName' ? [] : stored
@@ -101,6 +106,7 @@ function readMkIIPatch(cell: unknown, index: number, formatRev: string, fillMiss
       throw new Error(`Patch ${index + 1} has missing or invalid ${key} data.`)
     }
     const supplied = bytes.slice(0, size).map((byte) => Number.parseInt(byte, 16))
+    if (supplied.length < size) filled.push(key)
     image[key] = supplied.length < size ? [...supplied, ...mkiiDefaultBytes(key).slice(supplied.length)] : supplied
     if (key === 'Patch_Mk2V2') {
       const delay = bytes.slice(size, size + soloDelayLayout.size)
@@ -115,7 +121,7 @@ function readMkIIPatch(cell: unknown, index: number, formatRev: string, fillMiss
     const bytes = stored.slice(0, size)
     if (bytes.every(isHexByte)) image[key] = bytes.map((byte) => Number.parseInt(byte, 16))
   }
-  return { image, source: compactSource(item, params, image) }
+  return { image, source: compactSource(item, params, image), filled }
 }
 
 // Bytes after the modeled part of a block, kept so exports match the original file.

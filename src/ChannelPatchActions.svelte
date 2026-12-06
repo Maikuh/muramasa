@@ -7,6 +7,7 @@
   import { patchImageName } from './lib/patch-image.ts'
   import type { PatchImage } from './lib/patch-image.ts'
   import { exportTsl, importTsl } from './lib/tsl.ts'
+  import PatchWarnings from './PatchWarnings.svelte'
 
   interface Props {
     slot: number
@@ -135,6 +136,7 @@
       </label>
     {/if}
     <p class="hint">{chosen ? `“${patchImageName(chosen.image) || 'Untitled'}” will replace` : 'This will replace'} “{expectedName}” in {channel}.</p>
+    {#if chosen}<PatchWarnings image={chosen.image} />{/if}
     {#if importError}<p class="hint error-text" role="alert">{importError}</p>{/if}
     <div class="page-actions">
       <button class="button" type="button" onclick={() => importDialog.close()}>Cancel</button>

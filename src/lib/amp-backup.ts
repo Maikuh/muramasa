@@ -38,7 +38,7 @@ type ModelSpecificBlock = 'GafcSetting' | 'SysPwrAdj'
 export type BackupSystemImage = Record<Exclude<BackupBlock, ModelSpecificBlock>, number[]>
   & Partial<Record<ModelSpecificBlock, number[]>>
 export type AmpBackupImage = { patches: (PatchImage | null)[]; system: BackupSystemImage; model: KatanaModel }
-type StoredTone = { slot: number; image: PatchImage }
+type StoredTone = { slot: number; image: PatchImage; filled?: string[] }
 type BackupSettings = Partial<Record<SystemSection, Record<number, number>>>
 export type BackupRestore = { patches: StoredTone[]; settings?: BackupSettings }
 
@@ -86,5 +86,5 @@ export function decodeAmpBackup(text: string): BackupRestore {
     if (Object.keys(values).length) settings[section] = values
   }
   if (!patches.length && !Object.keys(settings).length) throw new Error('This backup contains no supported amp data.')
-  return { patches: patches.map(({ slot, image }) => ({ slot, image })), settings }
+  return { patches: patches.map(({ slot, image, filled }) => ({ slot, image, filled })), settings }
 }

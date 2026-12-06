@@ -22,6 +22,7 @@ const nameAddress = [0x60, 0, 0, 0] as const
 const patchStatusStart = 848
 const patchStatusEnd = 866
 const parameterWriteIntervalMs = 25
+const lateReplyWindowMs = 500
 const patchWriteChunkSize = 128
 const patchLayoutWithGafc = [...patchImageLayout, ...gafcPatchLayout]
 const artistPatchLayout = [...patchLayoutWithGafc, soloDelayLayout]
@@ -98,6 +99,8 @@ export class KatanaSession {
     receive: (message: Uint8Array) => boolean
     reject: (error: Error) => void
   }
+  // Reads that timed out. Their replies can still arrive and must not look like changes made on the amp.
+  private lateReplies: { address: Address; size: number; until: number }[] = []
 
   get model() {
     return this.connectedModel!
@@ -173,6 +176,7 @@ export class KatanaSession {
   private onMessage = (event: MIDIMessageEvent) => {
     const message = event.data
     if (!message || this.pending?.receive(message) || this.device === undefined || !this.patchChanged) return
+    if (this.isLateReply(message)) return
     const address = [message[8], message[9], message[10], message[11]] as const
     const offset = address[2] * 128 + address[3]
     const livePatch = address[0] === 0x60 && address[1] === 0
@@ -181,6 +185,15 @@ export class KatanaSession {
     if ((!livePatch && !currentChannel) || message.length <= 14) return
     const data = parseData(message, this.device, address, message.length - 14)
     if (data) this.patchChanged(currentChannel ? undefined : offset, data)
+  }
+
+  private isLateReply(message: Uint8Array) {
+    const now = performance.now()
+    this.lateReplies = this.lateReplies.filter(({ until }) => until > now)
+    const index = this.lateReplies.findIndex(({ address, size }) => parseData(message, this.device!, address, size))
+    if (index < 0) return false
+    this.lateReplies.splice(index, 1)
+    return true
   }
 
   private onStateChange = () => {
@@ -199,7 +212,12 @@ export class KatanaSession {
     return result
   }
 
-  private exchange<T>(message: number[], match: (response: Uint8Array) => T | undefined, timeoutMs = 1200) {
+  private exchange<T>(
+    message: number[],
+    match: (response: Uint8Array) => T | undefined,
+    timeoutMs = 1200,
+    request?: { address: Address; size: number },
+  ) {
     if (this.closed || this.pending) throw new Error('The MIDI connection is unavailable.')
     return new Promise<T>((resolve, reject) => {
       const fail = (error: Error) => {
@@ -207,7 +225,10 @@ export class KatanaSession {
         this.pending = undefined
         reject(error)
       }
-      const timer = setTimeout(() => fail(new KatanaReplyTimeout()), timeoutMs)
+      const timer = setTimeout(() => {
+        if (request) this.lateReplies.push({ ...request, until: performance.now() + lateReplyWindowMs })
+        fail(new KatanaReplyTimeout())
+      }, timeoutMs)
       this.pending = {
         reject: fail,
         receive: (data) => {
@@ -229,7 +250,7 @@ export class KatanaSession {
 
   private read(address: Address, size: number, timeoutMs?: number) {
     const device = this.device!
-    return this.exchange(requestData(device, address, size), (message) => parseData(message, device, address, size), timeoutMs)
+    return this.exchange(requestData(device, address, size), (message) => parseData(message, device, address, size), timeoutMs, { address, size })
   }
 
   private async readChannel(timeoutMs?: number) {

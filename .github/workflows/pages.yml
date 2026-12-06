@@ -25,6 +25,8 @@ jobs:
           bun-version-file: package.json
       - run: bun install --frozen-lockfile
       - run: bun run check
+      - run: bun run lint
+      - run: bun run format:check
       - run: bun test
       - run: bunx playwright install chromium firefox --only-shell --with-deps
       - run: bun run test:browser

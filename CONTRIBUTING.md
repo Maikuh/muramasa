@@ -17,13 +17,15 @@ Run the same checks as CI before opening a pull request against `main`.
 
 ```sh
 bun run check
+bun run lint
+bun run format:check
 bun test
 bunx playwright install chromium firefox --only-shell
 bun run test:browser
 bun run build
 ```
 
-The build writes to `dist/`. Use `bun run preview` to check the production app and offline behavior. The unit and Chromium tests simulate MIDI and run without an amplifier. On Linux, add `--with-deps` when installing Chromium if system dependencies are missing.
+Run `bun run format` to fix formatting. The build writes to `dist/`. Use `bun run preview` to check the production app and offline behavior. The unit and browser tests simulate MIDI and run without an amplifier. On Linux, add `--with-deps` when installing Chromium if system dependencies are missing.
 
 Keep SysEx framing, address maps, parsing, and the MIDI queue in plain TypeScript under `src/lib/`. For a protocol change, include a packet fixture or mock amp test that covers the behavior. Bench checks should record the amp model, firmware, and readback observed. Update the README or the [parity table](docs/tone-studio-parity.md) when a change affects compatibility or feature coverage.
 

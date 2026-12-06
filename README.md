@@ -81,4 +81,4 @@ See [CONTRIBUTING.md](CONTRIBUTING.md) for development checks, hardware reports,
 
 ## License
 
-Copyright © 2026 Miguel Araujo. Muramasa is licensed under the [GNU General Public License, version 3 or later](LICENSE.txt) and comes without warranty. See [third-party notices](THIRD_PARTY_NOTICES.txt) for the GitHub mark. The editor’s **License & source** panel links to the source for its release and the notices for bundled dependencies.
+Copyright © 2026 Miguel Araujo. Muramasa is licensed under the [GNU General Public License, version 3 or later](LICENSE.txt) and comes without warranty. The GitHub logo is a trademark of GitHub, Inc., used under its [logo guidelines](https://brand.github.com/foundations/logo). The editor’s **License & source** panel links to the source for its release and the notices for bundled dependencies.

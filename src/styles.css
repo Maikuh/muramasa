@@ -1042,16 +1042,14 @@ select {
   border-radius: 6px;
 }
 .footer-links .footer-github:hover {
-  color: var(--bright);
   background: var(--surface);
 }
+/* GitHub's brand rules forbid recoloring the mark, so it is an image, not a currentColor mask. */
 .footer-github::before {
   content: '';
   inline-size: 16px;
   block-size: 16px;
-  background: currentColor;
-  mask: url('./assets/github-mark.svg') center / contain no-repeat;
-  forced-color-adjust: none;
+  background: url('./assets/github-invertocat-white.svg') center / contain no-repeat;
 }
 
 dialog {

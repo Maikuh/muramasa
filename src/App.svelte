@@ -1,7 +1,6 @@
 <script lang="ts">
   import { onDestroy, onMount } from 'svelte'
   import licenseUrl from '../LICENSE.txt?url'
-  import noticesUrl from '../THIRD_PARTY_NOTICES.txt?url&no-inline'
   import { version } from '../package.json'
   import AmpChannels from './AmpChannels.svelte'
   import AmpSettings from './AmpSettings.svelte'
@@ -338,7 +337,6 @@
         {sourceTag ? 'Source for this release' : 'Source repository'}
       </a>
     </li>
-    <li><a href={noticesUrl} target="_blank" rel="noopener noreferrer">GitHub mark notice</a></li>
     {#if import.meta.env.PROD}
       <li>
         <a href="./dependency-licenses.txt" target="_blank" rel="noopener noreferrer">Bundled dependency licenses</a>

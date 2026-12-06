@@ -1,0 +1,70 @@
+name: Bug report
+description: Something in Muramasa doesn't work as expected.
+labels: [bug]
+body:
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened
+      description: What you expected, and what happened instead.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Connect the amp over USB
+        2. Open ...
+        3. Select ...
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Muramasa version
+      description: Shown in the app footer.
+      placeholder: '0.4.0'
+    validations:
+      required: true
+  - type: input
+    id: browser
+    attributes:
+      label: Browser and OS
+      placeholder: 'Chrome 140 on macOS 26'
+    validations:
+      required: true
+  - type: dropdown
+    id: amp-model
+    attributes:
+      label: Amp model
+      options:
+        - Not amp-related
+        - Katana-100 MkII
+        - Katana-100/212 MkII or Head MkII
+        - Katana-50 MkII
+        - Katana-50 MkII EX
+        - Katana-Artist MkII or Artist MkII Head
+        - Other
+    validations:
+      required: true
+  - type: input
+    id: firmware
+    attributes:
+      label: Amp firmware version
+      placeholder: '2.00'
+  - type: dropdown
+    id: channel
+    attributes:
+      label: Panel or memory
+      description: Whether the issue occurred on Panel or a stored memory.
+      options:
+        - Not amp-related
+        - Panel
+        - Memory
+        - Both
+  - type: textarea
+    id: extra
+    attributes:
+      label: Additional context
+      description: Screenshots, console errors, or `.tsl` files that reproduce the issue.

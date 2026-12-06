@@ -33,7 +33,8 @@ See the [ordered implementation plan](parity-plan.md) for the implementation ord
 
 | Feature | BOSS Tone Studio | Muramasa | Current coverage |
 | --- | --- | --- | --- |
-| Write amp memories | Write and name stored tones | Available | Capture or import a patch, name it, and confirm the destination. Muramasa reads back the written data |
+| Write the current sound to amp memory | Write and name the edited tone | Available | **Editor → Write to amp** captures the currently playing patch, prompts for a destination and name, then verifies the stored result. Direct workflow tested with simulated MIDI |
+| Write a Live Set patch to amp memory | Transfer a library tone to the amp | Available | **Library → Amp Live Sets →** select a populated set. **Write to amp** appears on each captured or imported patch row. Choose and confirm the destination |
 | Capture and organize amp tones | Import from the amp and organize Live Sets | Available | Capture the current patch, one stored patch, or all eight. Rename and reorder sets, and organize patches individually or in batches. Audition directly in the temporary patch |
 | Transfer `.tsl` files | Import and export Live Sets, including import from original Katana models | Available | Imports MkII revisions 0000–0002, converts original Katana 1.0.0 Live Sets to MkII, and exports MkII revision 0002 |
 | Back up and restore amp memories | Import the amp’s tones as a Live Set and restore them | Available | Eight-slot restore from an eight-patch Live Set or a Muramasa JSON backup, with a destination preview and per-slot verification |
@@ -55,5 +56,5 @@ See the [ordered implementation plan](parity-plan.md) for the implementation ord
 | Feature | Muramasa |
 | --- | --- |
 | Sneaky Amps | 21 additional models in the Amp type menu |
-| Tap tempo and note divisions | One editor BPM with independent divisions for both delays. Stage and apply the resulting time to the selected delay. Recall loads the stored delay times |
+| Tap tempo and note divisions | One editor BPM with independent divisions for both delays. Use Set delay time to send the calculated value to the selected delay. Recall loads the stored delay times |
 | Browser demo and offline use | Four editable demo tones, local presets, and an installable production app |

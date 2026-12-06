@@ -6,7 +6,7 @@ Open the [GitHub Pages editor](https://maikuh.github.io/muramasa/) for tagged re
 
 ## Features
 
-- Recall **Panel and all available amp memories**. Muramasa shows the channel layout for the connected MkII model.
+- Recall **Panel and all available amp memories**. Use **Write to amp** in the editor to save the sound you’re playing to a stored channel.
 - Edit the signal chain, switch blocks on and off, and set Green, Red, and Orange effect assignments.
 - Shape your tone with the stock amp voices, 21 Sneaky Amps, cabinet resonance and contour, and a noise suppressor.
 - Tap a BPM and choose independent note divisions for **Delay 1 and Delay 2** across all eight delay types.
@@ -59,13 +59,13 @@ If another tab saves first, Muramasa refreshes the library and asks you to revie
 
 Hover over a block or focus it with the keyboard to reveal its power button. On touchscreens the button stays visible. In **Edit routing**, drop a marked block in its new position or choose a pattern from the menu. For tempo, open either delay and choose **Set delay time** when the tempo and division are ready.
 
-Edits affect the sound the Katana is currently playing. Stored channels keep their saved settings, and recalls can replace the working sound. To keep it, capture the current patch under **Library → Amp Live Sets**. Use **Write to amp** on the captured tone to save it to an amp memory.
+Edits affect the sound the Katana is currently playing. To save it to amp memory, select **Write to amp** at the top of the editor, choose a destination, name the patch, and confirm the overwrite. Recalling a channel can replace edits you haven’t saved.
 
 ## Save, share, and back up tones
 
 - Select a stored channel such as **A1** in the editor. Under **Stored A1**, use **Export .tsl** to download that memory, **Import .tsl** to choose a patch and confirm replacing the memory, or **Rename** to change its stored name. Switch away and back to hear an imported patch.
 - In **Library → Amp Live Sets**, create a set and capture the current patch, a stored channel, or all stored channels for your model. Capturing a stored channel leaves the current patch selected.
-- Use **Try on amp** to hear a Live Set tone in the temporary patch. Use **Write to amp** to choose and overwrite a stored channel.
+- **Try on amp** and **Write to amp** appear beside each captured or imported patch in a Live Set. Use **Try on amp** to hear it or **Write to amp** to choose and overwrite a stored channel.
 - Import Katana MkII and original Katana `.tsl` files. Muramasa converts original Katana tones to MkII when you import them and exports in MkII format. Muramasa accepts files up to 2 MiB and Live Sets with up to 256 imported patches. Tone Studio reads up to 15 patches per file. Import a Tone Studio `.alb` backup to recover its tones into a Live Set.
 - Under **Amp backup**, download a Tone Studio-compatible `.alb` with Panel, stored memories, and amp-wide settings. Open an `.alb` or an existing Muramasa JSON memory backup and review the restore before confirming. To restore from a Live Set, choose one with as many patches as your amp has memories and review the destinations before writing.
 

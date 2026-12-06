@@ -15,6 +15,7 @@
   import LiveSets from './LiveSets.svelte'
   import PowerButton from './PowerButton.svelte'
   import TempoPanel from './TempoPanel.svelte'
+  import WriteCurrentPatch from './WriteCurrentPatch.svelte'
   import { KatanaSession, usbUnavailableReason } from './lib/katana.ts'
   import { channels } from './lib/katana-model.ts'
   import type { Snapshot } from './lib/katana.ts'
@@ -325,6 +326,10 @@
     await runMemoryOperation((device) => device.writeMemory(slot, image, expectedName), true)
   }
 
+  async function writeCurrentPatch(sourceSlot: number, slot: number, name: string, expectedName: string) {
+    await runMemoryOperation((device) => device.writeCurrentPatch(sourceSlot, slot, name, expectedName), true)
+  }
+
   async function renameMemory(slot: number, name: string, expectedName: string) {
     await runMemoryOperation((device) => device.renameMemory(slot, name, expectedName), true)
   }
@@ -599,11 +604,18 @@
             <h1 class="patch-title" title={snapshot?.name}>{snapshot?.name ?? 'Katana MkII'}</h1>
             <p class="page-meta">{snapshot?.channel ?? 'Read the amp to sync the active patch.'}</p>
             {#if snapshot}
-              <p class="hint">Edits affect the sound you’re playing. Recalling a channel can replace them. To save them, capture the current patch in Library.</p>
+              <p class="hint">Recalling a channel can replace this sound. Use Write to amp to keep it in a stored channel.</p>
             {/if}
           </div>
-          <button class="button patch-refresh" onclick={readPatch} disabled={usbBusy || !session}
-            title="Reload the current sound from the amp">Refresh patch</button>
+          <div class="page-actions">
+            <button class="button patch-refresh" onclick={readPatch} disabled={usbBusy || !session}
+              title="Reload the current sound from the amp">Refresh patch</button>
+            {#if snapshot && session}
+              <WriteCurrentPatch source={snapshot} slots={session.model.memorySlots} names={channelNames}
+                disabled={usbBusy || usbNeedsRead} onwrite={writeCurrentPatch}
+                onstatus={(message) => { usbStatus = message }} />
+            {/if}
+          </div>
         </div>
         {#if snapshot && session}
           {#if snapshot.slot > 0 && !usbNeedsRead}

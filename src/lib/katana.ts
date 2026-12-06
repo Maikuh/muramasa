@@ -435,14 +435,30 @@ export class KatanaSession {
         throw new Error('Select a stored channel on this Katana.')
       }
       if (slot !== undefined) return this.readPatchImage(slot)
-      const active = await this.readChannel()
-      const first = await this.readPatchImage()
-      const current = await this.readPatchImage()
-      await this.requireChannel(active)
-      if (this.patchLayout.some(({ key }) => first[key]!.some((byte, index) => byte !== current[key]![index]))) {
-        throw new Error('The current patch changed during capture. Leave the amp controls steady and try again.')
-      }
-      return current
+      return this.readCurrentPatch()
+    })
+  }
+
+  private async readCurrentPatch(expectedSlot?: number) {
+    const active = await this.readChannel()
+    if (expectedSlot !== undefined && active !== expectedSlot) {
+      throw new Error('The amp changed channels. Open Write to amp again from the sound you want to save.')
+    }
+    const first = await this.readPatchImage()
+    const current = await this.readPatchImage()
+    await this.requireChannel(active)
+    if (this.patchLayout.some(({ key }) => first[key]!.some((byte, index) => byte !== current[key]![index]))) {
+      throw new Error('The current patch changed during capture. Leave the amp controls steady and try again.')
+    }
+    return current
+  }
+
+  async writeCurrentPatch(sourceSlot: number, slot: number, name: string, expectedName: string) {
+    if (!this.model.memorySlots.includes(slot)) throw new Error('Select a stored channel on this Katana.')
+    const PatchName = patchNameBytes(name)
+    return this.enqueue(async () => {
+      const image = await this.readCurrentPatch(sourceSlot)
+      return this.writeStoredPatch(slot, { ...image, PatchName }, expectedName)
     })
   }
 

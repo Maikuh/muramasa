@@ -782,6 +782,30 @@ test('preview loads a Live Set tone into the temporary patch without overwriting
   }
 })
 
+test('writing the current Panel sound checks source and destination before overwriting', async () => {
+  const { amp, liveMemory, writes } = mockAmp()
+  const device = await KatanaSession.connect(() => {})
+  try {
+    amp.channel = 0
+    liveMemory[0x22] = 52
+    const capture = await device.capturePatch()
+    await assert.rejects(device.writeCurrentPatch(5, 2, 'Panel edit', 'Stored patch 2'), /changed channels/)
+    await assert.rejects(device.writeCurrentPatch(0, 2, 'Panel edit', 'Old destination'), /destination changed/)
+    await assert.rejects(device.writeCurrentPatch(0, 0, 'Panel edit', 'Panel'), /stored channel/)
+    assert.ok(!amp.sent.some((message) => message[7] === 0x12 && message[8] === 0x10))
+
+    const saved = await device.writeCurrentPatch(0, 2, 'Panel edit', 'Stored patch 2')
+    assert.deepEqual(saved, renamePatchImage(capture, 'Panel edit'))
+    assert.deepEqual(await device.capturePatch(2), saved)
+    assert.ok(amp.sent.filter((message) => message[7] === 0x12 && message[8] === 0x10)
+      .every((message) => message[9] === 2))
+    assert.equal(amp.channel, 0)
+    assert.equal(writes().length, 0)
+  } finally {
+    device.close()
+  }
+})
+
 test('writing a captured patch targets one memory and verifies its data without recall', async () => {
   const { amp, writes } = mockAmp()
   const device = await KatanaSession.connect(() => {})

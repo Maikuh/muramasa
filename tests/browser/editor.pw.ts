@@ -118,7 +118,12 @@ function installAmp(holdFirstSystemRead: boolean | undefined) {
   localStorage.setItem('muramasa.usb-setup-acknowledged.v1', 'true')
   let slot = 5
   let failNameRefresh = false
-  const storedNames = new Map<number, number[]>()
+  document.addEventListener('fail-name-refresh', () => { failNameRefresh = true })
+  const stored = Array.from({ length: 9 }, (_, channel) => {
+    const patch = new Uint8Array(2048)
+    patch.set(Array.from(`Stored patch ${channel}`.padEnd(16), (letter) => letter.charCodeAt(0)))
+    return patch
+  })
   const live = new Uint8Array(2048)
   const system = new Uint8Array(128 ** 3)
   let holdNextControlReply = false
@@ -143,12 +148,14 @@ function installAmp(holdFirstSystemRead: boolean | undefined) {
       }
       const address = bytes.slice(8, 12)
       const [high, middle, low, offset] = address
-      if (bytes[7] === 0x12 && high === 0x10 && low === 0 && offset === 0) {
-        storedNames.set(middle, bytes.slice(12, -2))
-        failNameRefresh = true
+      const linear = low * 128 + offset
+      if (bytes[7] === 0x12 && high === 0x10) {
+        stored[middle].set(bytes.slice(12, -2), linear)
+        const root = document.documentElement
+        root.dataset.storedWriteSlot = String(middle)
+        root.dataset.storedGain = String(stored[middle][0x22])
         return
       }
-      const linear = low * 128 + offset
       if (bytes[7] === 0x12 && high === 0x60 && linear === fxColor) {
         live[fxColor] = bytes[12]
         live[384 + 1] = 3
@@ -177,11 +184,10 @@ function installAmp(holdFirstSystemRead: boolean | undefined) {
       let data = Array<number>(size).fill(0)
       if (high === 0x7f) data = [8]
       else if (high === 0 && middle === 1) data = [0, slot]
-      else if ((high === 0x60 || high === 0x10) && low === 0 && offset === 0 && size === 16) {
-        if (high === 0x60) document.documentElement.dataset.snapshotReads = String(++snapshotReads)
-        const name = high === 0x60 ? `Current patch ${slot}` : `Stored patch ${middle}`
-        data = (high === 0x10 ? storedNames.get(middle) : undefined)
-          ?? Array.from(name.padEnd(16), (letter) => letter.charCodeAt(0))
+      else if (high === 0x10) data = Array.from(stored[middle].subarray(linear, linear + size))
+      else if (high === 0x60 && linear === 0 && size === 16) {
+        document.documentElement.dataset.snapshotReads = String(++snapshotReads)
+        data = Array.from(`Current patch ${slot}`.padEnd(16), (letter) => letter.charCodeAt(0))
       } else if (high === 0x60) data = Array.from(live.subarray(linear, linear + size))
       else if (high === 0) data = Array.from(system.subarray(middle * 128 ** 2 + linear, middle * 128 ** 2 + linear + size))
       if (high === 0x60 && linear === 0x22 && holdNextControlReply) {
@@ -232,7 +238,8 @@ test('keeps a verified rename when channel-name refresh fails and offers retry',
   await page.getByRole('button', { name: 'Connect USB', exact: true }).click()
   await expect(page.getByRole('heading', { name: 'Current patch 5' })).toBeVisible()
   await page.getByRole('button', { name: 'Rename', exact: true }).click()
-  await page.getByLabel('Patch name', { exact: true }).fill('New stored name')
+  await page.getByRole('dialog', { name: 'Rename B1' }).getByLabel('Patch name').fill('New stored name')
+  await page.evaluate(() => document.dispatchEvent(new Event('fail-name-refresh')))
   await page.getByRole('button', { name: 'Save name' }).click()
   await expect(page.getByText(/Renamed stored .* to “New stored name”/)).toBeVisible()
   await expect(page.getByText('Could not refresh stored channel names.')).toBeVisible()
@@ -341,4 +348,55 @@ test('drops queued edits if the amp changes channels during readback', async ({ 
   await page.getByRole('button', { name: 'Refresh patch' }).click()
   await expect(page.getByRole('heading', { name: 'Current patch 6' })).toBeVisible()
   await expect(volume).toHaveValue('0')
+})
+
+test('writes the edited sound from the editor with an empty Live Set library', async ({ page }) => {
+  await page.addInitScript(installAmp)
+  await page.goto('/')
+  await page.getByRole('button', { name: 'Connect USB', exact: true }).click()
+  await expect(page.getByRole('heading', { name: 'Current patch 5' })).toBeVisible()
+
+  const gain = page.getByRole('spinbutton', { name: 'Gain value', exact: true })
+  await gain.fill('52')
+  await gain.press('Tab')
+  await expect(page.getByText('Changes verified on the amp.')).toBeVisible()
+
+  const write = page.getByRole('button', { name: 'Write to amp', exact: true })
+  await write.click()
+  const dialog = page.getByRole('dialog', { name: 'Write current sound to amp' })
+  await expect(dialog.getByLabel('Destination channel')).toHaveValue('5')
+  await dialog.getByRole('button', { name: 'Cancel' }).click()
+  await expect(dialog).toBeHidden()
+  await expect(page.locator('html[data-stored-write-slot]')).toHaveCount(0)
+
+  await write.click()
+  await dialog.getByLabel('Destination channel').selectOption('2')
+  await dialog.getByLabel('Patch name').fill('My edited sound')
+  await expect(dialog.getByText('This replaces “Stored patch 2” in A2.')).toBeVisible()
+  await dialog.getByRole('button', { name: 'Overwrite A2' }).click()
+
+  await expect(page.getByText('Saved “My edited sound” to A2 and verified it on the amp.')).toBeVisible()
+  await expect(page.getByRole('button', { name: /CH 2: My edited sound/ })).toBeVisible()
+  await expect(page.locator('html')).toHaveAttribute('data-stored-write-slot', '2')
+  await expect(page.locator('html')).toHaveAttribute('data-stored-gain', '52')
+  await expect(page.getByRole('heading', { name: 'Current patch 5' })).toBeVisible()
+  expect(await page.evaluate((key) => localStorage.getItem(key), liveSetsKey)).toBeNull()
+})
+
+test('writes to amp from a captured Live Set patch row', async ({ page }) => {
+  await page.addInitScript(installAmp)
+  await page.goto('/')
+  await page.getByRole('button', { name: 'Connect USB', exact: true }).click()
+  await expect(page.getByRole('heading', { name: 'Current patch 5' })).toBeVisible()
+  await openLibrary(page)
+  await createSet(page, 'Test tones')
+  await expect(page.getByText('Created Test tones.')).toBeVisible()
+  await expect(page.getByRole('button', { name: /^Write .* to amp$/ })).toHaveCount(0)
+  await page.getByRole('button', { name: 'Capture patch' }).click()
+  await page.getByRole('button', { name: 'Write Current patch 5 to amp' }).click()
+  const dialog = page.getByRole('dialog', { name: 'Write patch to amp' })
+  await dialog.getByLabel('Destination for Current patch 5').selectOption('1')
+  await dialog.getByRole('button', { name: 'Overwrite memory' }).click()
+  await expect(page.getByText(/Wrote and verified Current patch 5/)).toBeVisible()
+  await expect(page.locator('html')).toHaveAttribute('data-stored-write-slot', '1')
 })

@@ -1,3 +1,15 @@
+export class LibraryConflictError extends Error {
+  constructor() {
+    super('Another tab changed this library. The list has been refreshed. Review it and try again.')
+  }
+}
+
+const storageFullMessage = 'Browser storage is full. Remove Live Sets, patches, or presets you no longer need, then try again.'
+
+function isQuotaError(error: unknown) {
+  return error instanceof DOMException && (error.name === 'QuotaExceededError' || error.name === 'NS_ERROR_DOM_QUOTA_REACHED')
+}
+
 type StoredLibrary<T> =
   | { items: T[]; raw: string | null; invalid: number }
   | { items: T[]; raw: undefined; invalid: 0 }
@@ -34,10 +46,12 @@ export function storedLibrary<T extends { id: string }>(key: string, isItem: (va
     if (!navigator.locks) throw new Error('Safe library saves require a supported browser on HTTPS or localhost.')
     const raw = JSON.stringify(items)
     return navigator.locks.request(key, () => {
-      if (localStorage.getItem(key) !== current.raw) {
-        throw new Error('Another tab changed this library. The list has been refreshed. Review it and try again.')
+      if (localStorage.getItem(key) !== current.raw) throw new LibraryConflictError()
+      try {
+        localStorage.setItem(key, raw)
+      } catch (error) {
+        throw isQuotaError(error) ? new Error(storageFullMessage, { cause: error }) : error
       }
-      localStorage.setItem(key, raw)
       return { items, raw, invalid: 0 }
     })
   }

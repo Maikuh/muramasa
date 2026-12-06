@@ -877,6 +877,11 @@ test('Tone Studio files preserve patch bytes and unknown fields when round-tripp
     const parsed = importTsl(JSON.stringify(original), '', id)
     assert.deepEqual(parsed.patches[0].image, image)
     assert.deepEqual(JSON.parse(exportTsl(parsed)), original)
+    const stored = parsed.patches[0].source as { paramSet: Record<string, unknown> }
+    assert.equal(stored.paramSet['UserPatch%Fx(2)'], undefined)
+    assert.deepEqual(stored.paramSet['UserPatch%FutureBlock'], ['72'])
+    const legacy = { ...parsed.patches[0], source: patch }
+    assert.deepEqual(JSON.parse(exportTsl({ ...parsed, patches: [legacy] })).data[0][0], patch)
     assert.throws(() => exportTsl({ ...parsed, patches: Array(16).fill(parsed.patches[0]) }), /Split this set/)
     original.formatRev = '0000'
     const independent = patch.paramSet['UserPatch%Patch_2']

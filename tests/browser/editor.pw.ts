@@ -29,17 +29,25 @@ test('shows Live Sets saved in another tab before saving more', async ({ page, c
     .toMatchObject([{ name: 'First tab' }, { name: 'Second tab' }])
 })
 
-test('rejects a stale Live Set save and preserves both sets after retry', async ({ page }) => {
+test('adds to Live Sets saved elsewhere but rejects a stale rename', async ({ page }) => {
   await page.goto('/')
   await openLibrary(page)
+  const stored = () => page.evaluate((key) => JSON.parse(localStorage.getItem(key)!), liveSetsKey)
   // A write from this document raises no storage event, so the page keeps its stale copy.
-  await page.evaluate((key) => localStorage.setItem(key, JSON.stringify([{ id: 'other', name: 'Other tab', patches: [] }])), liveSetsKey)
+  const writeElsewhere = (sets: unknown) => page.evaluate(({ key, sets }) => localStorage.setItem(key, JSON.stringify(sets)), { key: liveSetsKey, sets })
+  await writeElsewhere([{ id: 'other', name: 'Other tab', patches: [] }])
   await createSet(page, 'This tab')
-  await expect(page.getByText(/Another tab changed this library/)).toBeVisible()
-  await page.getByRole('button', { name: 'Create set' }).click()
   await expect(page.getByText('Created This tab.')).toBeVisible()
-  expect(await page.evaluate((key) => JSON.parse(localStorage.getItem(key)!), liveSetsKey))
-    .toMatchObject([{ name: 'Other tab' }, { name: 'This tab' }])
+  const sets = await stored()
+  expect(sets).toMatchObject([{ name: 'Other tab' }, { name: 'This tab' }])
+
+  await writeElsewhere([{ ...sets[0], name: 'Renamed elsewhere' }, sets[1]])
+  const name = page.getByLabel('Live Set name', { exact: true })
+  await name.fill('Renamed here')
+  await name.blur()
+  await expect(page.getByText(/Another tab changed this library/)).toBeVisible()
+  await expect(name).toHaveValue('This tab')
+  expect(await stored()).toMatchObject([{ name: 'Renamed elsewhere' }, { name: 'This tab' }])
 })
 
 test('preserves unreadable storage until the user explicitly recovers', async ({ page }) => {

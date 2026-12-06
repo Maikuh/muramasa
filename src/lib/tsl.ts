@@ -115,23 +115,48 @@ function readMkIIPatch(cell: unknown, index: number, formatRev: string, fillMiss
     const bytes = stored.slice(0, size)
     if (bytes.every(isHexByte)) image[key] = bytes.map((byte) => Number.parseInt(byte, 16))
   }
-  return { image, source: { ...item, paramSet: params } }
+  return { image, source: compactSource(item, params, image) }
+}
+
+// Bytes after the modeled part of a block, kept so exports match the original file.
+const tailsKey = 'muramasaTails'
+const encodedLayout = [...patchImageLayout, ...gafcPatchLayout]
+
+function modeledLength(image: PatchImage, key: string, size: number) {
+  // Tone Studio appends Solo Delay to the existing MkII Solo EQ block.
+  return size + (key === 'Patch_Mk2V2' ? image.SoloDelay?.length ?? 0 : 0)
+}
+
+// Store only what the image cannot rebuild, which keeps imported Live Sets small in browser storage.
+function compactSource(item: Record<string, unknown> | undefined, params: Record<string, unknown>, image: PatchImage) {
+  const paramSet = { ...params }
+  const tails: Record<string, unknown[]> = {}
+  for (const { key, size } of encodedLayout) {
+    const stored = paramSet[keyFor(key)]
+    if (!image[key] || !Array.isArray(stored)) continue
+    delete paramSet[keyFor(key)]
+    const tail = stored.slice(modeledLength(image, key, size))
+    if (tail.length) tails[key] = tail
+  }
+  return { ...item, paramSet, ...(Object.keys(tails).length ? { [tailsKey]: tails } : {}) }
 }
 
 export function encodeToneStudioPatch(image: PatchImage, source?: Record<string, unknown>) {
-  const original = object(source?.paramSet)
+  const { [tailsKey]: storedTails, ...metadata } = source ?? {}
+  const tails = object(storedTails)
+  const original = object(metadata.paramSet)
   const paramSet: Record<string, unknown> = { [keyFor('Status')]: Array(18).fill('00'), ...original }
-  for (const { key, size } of [...patchImageLayout, ...gafcPatchLayout]) {
+  for (const { key, size } of encodedLayout) {
     const bytes = image[key]
     if (!bytes) continue
     const paramKey = keyFor(key)
-    const stored = original?.[paramKey]
-    // Tone Studio appends Solo Delay to the existing MkII Solo EQ block.
     const delay = key === 'Patch_Mk2V2' ? image.SoloDelay ?? [] : []
-    const end = Array.isArray(stored) ? stored.slice(size + delay.length) : []
-    paramSet[paramKey] = [...bytes.map(hexByte), ...delay.map(hexByte), ...end]
+    // Live Sets saved before compaction keep the whole original block in paramSet.
+    const legacy = original?.[paramKey]
+    const tail = tails?.[key] ?? (Array.isArray(legacy) ? legacy.slice(modeledLength(image, key, size)) : [])
+    paramSet[paramKey] = [...bytes.map(hexByte), ...delay.map(hexByte), ...(Array.isArray(tail) ? tail : [])]
   }
-  return { memo: '', ...source, paramSet }
+  return { memo: '', ...metadata, paramSet }
 }
 
 export function exportTsl(set: LiveSet) {

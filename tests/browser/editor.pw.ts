@@ -123,6 +123,34 @@ test('lists demo presets saved in another tab', async ({ page, context }) => {
   await expect(other.getByRole('button', { name: 'First preset' })).toBeVisible()
 })
 
+test('discards, renames and deletes a saved demo preset', async ({ page }) => {
+  await page.goto('/')
+  await page.getByRole('button', { name: 'Save a copy' }).click()
+  await page.getByLabel('Preset name').fill('Mine')
+  await page.getByRole('button', { name: 'Save preset' }).click()
+  await expect(page.getByRole('heading', { level: 1, name: 'Mine' })).toBeVisible()
+
+  const gain = page.getByRole('slider', { name: 'Gain', exact: true })
+  const savedGain = await gain.inputValue()
+  await gain.press('ArrowUp')
+  await expect(page.getByText('Unsaved changes')).toBeVisible()
+  await page.getByRole('button', { name: 'Discard changes' }).click()
+  await expect(page.getByText('Local preset')).toBeVisible()
+  await expect(gain).toHaveValue(savedGain)
+
+  await page.getByRole('button', { name: 'Rename', exact: true }).click()
+  await page.getByLabel('Preset name').fill('Renamed mine')
+  await page.getByRole('button', { name: 'Rename preset' }).click()
+  await expect(page.getByRole('heading', { level: 1, name: 'Renamed mine' })).toBeVisible()
+  expect(await page.evaluate((key) => JSON.parse(localStorage.getItem(key)!), demoKey))
+    .toMatchObject([{ name: 'Renamed mine' }])
+
+  await page.getByRole('button', { name: 'Delete', exact: true }).click()
+  await page.getByRole('dialog', { name: 'Delete preset' }).getByRole('button', { name: 'Delete preset' }).click()
+  await expect(page.getByText('Deleted “Renamed mine” from this browser.')).toBeVisible()
+  expect(await page.evaluate((key) => JSON.parse(localStorage.getItem(key)!), demoKey)).toEqual([])
+})
+
 const backup = JSON.stringify({
   device: 'KATANA MkII', formatRev: '0003', userPatch: [], system: { 'System%SysEqSel': ['00'] },
 })

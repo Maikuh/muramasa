@@ -19,20 +19,20 @@ See the [Tone Studio feature comparison](docs/tone-studio-parity.md) for coverag
 
 ## Compatibility
 
-| Amp | USB editing |
-| --- | --- |
-| Katana-100 MkII, firmware v2.00 | Tested on hardware with eight memories |
-| Katana-50 MkII | Four-memory layout, recall, and backup tested with simulated MIDI |
-| Katana-50 MkII EX | Eight-memory layout tested with simulated MIDI |
-| Katana-Artist MkII and Artist MkII Head | Solo Delay and middle-position Power Control tested with simulated MIDI |
-| Katana-100/212 MkII and Head MkII | Recognized, pending hardware testing |
-| MkII firmware other than v2.00 | Pending hardware testing |
-| Original Katana, Katana Gen 3, and other Katana families | Unsupported |
+| Amp                                                      | USB editing                                                             |
+| -------------------------------------------------------- | ----------------------------------------------------------------------- |
+| Katana-100 MkII, firmware v2.00                          | Tested on hardware with eight memories                                  |
+| Katana-50 MkII                                           | Four-memory layout, recall, and backup tested with simulated MIDI       |
+| Katana-50 MkII EX                                        | Eight-memory layout tested with simulated MIDI                          |
+| Katana-Artist MkII and Artist MkII Head                  | Solo Delay and middle-position Power Control tested with simulated MIDI |
+| Katana-100/212 MkII and Head MkII                        | Recognized, pending hardware testing                                    |
+| MkII firmware other than v2.00                           | Pending hardware testing                                                |
+| Original Katana, Katana Gen 3, and other Katana families | Unsupported                                                             |
 
-| Browser | USB editing | Library |
-| --- | --- | --- |
-| Chrome, Edge, and Firefox on desktop | Yes, with Web MIDI and SysEx permission | Yes |
-| Safari and browsers on iOS | Unavailable | Yes |
+| Browser                              | USB editing                             | Library |
+| ------------------------------------ | --------------------------------------- | ------- |
+| Chrome, Edge, and Firefox on desktop | Yes, with Web MIDI and SysEx permission | Yes     |
+| Safari and browsers on iOS           | Unavailable                             | Yes     |
 
 USB editing requires HTTPS or localhost. Install the BOSS USB driver if your OS requires it. [Katana-100 MkII downloads](https://www.boss.info/us/products/katana-100_mk2/downloads/)
 

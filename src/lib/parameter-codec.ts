@@ -18,8 +18,12 @@ export function parameterValue(bytes: Uint8Array, field: Parameter) {
 
 export function parameterBytes(field: Parameter, value: number) {
   const steps = value / (field.step ?? 1)
-  if (!Number.isInteger(steps) || value < field.min || value > field.max
-    || (field.options && !field.options.some((option) => option.value === value))) {
+  if (
+    !Number.isInteger(steps) ||
+    value < field.min ||
+    value > field.max ||
+    (field.options && !field.options.some((option) => option.value === value))
+  ) {
     throw new RangeError(`Unsupported ${field.label.toLowerCase()} value.`)
   }
   return pack7(steps + (field.bias ?? 0), field.width ?? 1)

@@ -25,8 +25,10 @@ test('shows Live Sets saved in another tab before saving more', async ({ page, c
   await expect(other.getByText('This Live Set is empty.')).toBeVisible()
   await createSet(other, 'Second tab')
   await expect(other.getByText('Created Second tab.')).toBeVisible()
-  expect(await page.evaluate((key) => JSON.parse(localStorage.getItem(key)!), liveSetsKey))
-    .toMatchObject([{ name: 'First tab' }, { name: 'Second tab' }])
+  expect(await page.evaluate((key) => JSON.parse(localStorage.getItem(key)!), liveSetsKey)).toMatchObject([
+    { name: 'First tab' },
+    { name: 'Second tab' },
+  ])
 })
 
 test('adds to Live Sets saved elsewhere but rejects a stale rename', async ({ page }) => {
@@ -34,7 +36,8 @@ test('adds to Live Sets saved elsewhere but rejects a stale rename', async ({ pa
   await openLibrary(page)
   const stored = () => page.evaluate((key) => JSON.parse(localStorage.getItem(key)!), liveSetsKey)
   // A write from this document raises no storage event, so the page keeps its stale copy.
-  const writeElsewhere = (sets: unknown) => page.evaluate(({ key, sets }) => localStorage.setItem(key, JSON.stringify(sets)), { key: liveSetsKey, sets })
+  const writeElsewhere = (sets: unknown) =>
+    page.evaluate(({ key, sets }) => localStorage.setItem(key, JSON.stringify(sets)), { key: liveSetsKey, sets })
   await writeElsewhere([{ id: 'other', name: 'Other tab', patches: [] }])
   await createSet(page, 'This tab')
   await expect(page.getByText('Created This tab.')).toBeVisible()
@@ -51,7 +54,9 @@ test('adds to Live Sets saved elsewhere but rejects a stale rename', async ({ pa
 })
 
 function storedPatch(id: string, name: string) {
-  const image = Object.fromEntries([...patchImageLayout, ...gafcPatchLayout].map(({ key, size }) => [key, Array(size).fill(0)]))
+  const image = Object.fromEntries(
+    [...patchImageLayout, ...gafcPatchLayout].map(({ key, size }) => [key, Array(size).fill(0)]),
+  )
   image.PatchName = Array.from(name.padEnd(16), (letter) => letter.charCodeAt(0))
   return { id, image }
 }
@@ -61,22 +66,31 @@ test('runs a Live Set action only after Apply', async ({ page }) => {
     { id: 'gig', name: 'Gig', patches: [storedPatch('one', 'One'), storedPatch('two', 'Two')] },
     { id: 'spare', name: 'Spare', patches: [] },
   ]
-  await page.addInitScript(({ key, sets }) => {
-    if (!localStorage.getItem(key)) localStorage.setItem(key, JSON.stringify(sets))
-  }, { key: liveSetsKey, sets })
+  await page.addInitScript(
+    ({ key, sets }) => {
+      if (!localStorage.getItem(key)) localStorage.setItem(key, JSON.stringify(sets))
+    },
+    { key: liveSetsKey, sets },
+  )
   await page.goto('/')
   await openLibrary(page)
   const actions = page.getByRole('combobox', { name: 'Actions for One' })
   await actions.selectOption({ label: 'Move down' })
   const stored = () => page.evaluate((key) => JSON.parse(localStorage.getItem(key)!), liveSetsKey)
   expect((await stored())[0].patches.map(({ id }: { id: string }) => id)).toEqual(['one', 'two'])
-  await actions.locator('xpath=ancestor::div[contains(@class, "action-picker")]').getByRole('button', { name: 'Apply' }).click()
+  await actions
+    .locator('xpath=ancestor::div[contains(@class, "action-picker")]')
+    .getByRole('button', { name: 'Apply' })
+    .click()
   await expect(page.getByText('Reordered the Live Set.')).toBeVisible()
   expect((await stored())[0].patches.map(({ id }: { id: string }) => id)).toEqual(['two', 'one'])
 
   await page.getByRole('combobox', { name: 'Actions for One' }).selectOption('copy:spare')
-  await page.getByRole('combobox', { name: 'Actions for One' }).locator('xpath=ancestor::div[contains(@class, "action-picker")]')
-    .getByRole('button', { name: 'Apply' }).click()
+  await page
+    .getByRole('combobox', { name: 'Actions for One' })
+    .locator('xpath=ancestor::div[contains(@class, "action-picker")]')
+    .getByRole('button', { name: 'Apply' })
+    .click()
   await expect(page.getByText('Copied 1 patch.')).toBeVisible()
   expect((await stored())[1].patches).toHaveLength(1)
 })
@@ -92,14 +106,21 @@ test('preserves unreadable storage until the user explicitly recovers', async ({
   await expect(page.getByText(/recover unreadable saved data before saving/)).toBeVisible()
   expect(await page.evaluate((key) => localStorage.getItem(key), liveSetsKey)).toBe(original)
   await page.getByRole('button', { name: 'Keep readable entries' }).click()
-  await page.getByRole('dialog', { name: 'Keep readable entries' }).getByRole('button', { name: 'Keep readable entries' }).click()
+  await page
+    .getByRole('dialog', { name: 'Keep readable entries' })
+    .getByRole('button', { name: 'Keep readable entries' })
+    .click()
   await expect(page.getByText('Kept the readable Live Sets.')).toBeVisible()
-  expect(await page.evaluate((key) => JSON.parse(localStorage.getItem(key)!), liveSetsKey))
-    .toMatchObject([{ id: 'good', name: 'Readable set', patches: [] }])
+  expect(await page.evaluate((key) => JSON.parse(localStorage.getItem(key)!), liveSetsKey)).toMatchObject([
+    { id: 'good', name: 'Readable set', patches: [] },
+  ])
 })
 
 const backup = JSON.stringify({
-  device: 'KATANA MkII', formatRev: '0003', userPatch: [], system: { 'System%SysEqSel': ['00'] },
+  device: 'KATANA MkII',
+  formatRev: '0003',
+  userPatch: [],
+  system: { 'System%SysEqSel': ['00'] },
 })
 
 test('keeps the latest backup when an earlier read finishes last', async ({ page }) => {
@@ -110,7 +131,9 @@ test('keeps the latest backup when an earlier read finishes last', async ({ page
     let finishEarlier: () => void
     File.prototype.text = function () {
       if (this.name !== 'earlier.alb') return read.call(this)
-      return new Promise((resolve) => { finishEarlier = () => resolve(backupText) })
+      return new Promise((resolve) => {
+        finishEarlier = () => resolve(backupText)
+      })
     }
     document.addEventListener('finish-earlier-backup', () => finishEarlier(), { once: true })
   }, backup)
@@ -131,10 +154,14 @@ test('rejects an oversized backup before reading it', async ({ page }) => {
   await page.goto('/')
   await openLibrary(page)
   await page.evaluate(() => {
-    File.prototype.text = () => { throw new Error('The oversized file was read.') }
+    File.prototype.text = () => {
+      throw new Error('The oversized file was read.')
+    }
   })
   await page.getByLabel('Open an amp backup').setInputFiles({
-    name: 'large.alb', mimeType: 'application/json', buffer: Buffer.alloc(2 * 1024 * 1024 + 1),
+    name: 'large.alb',
+    mimeType: 'application/json',
+    buffer: Buffer.alloc(2 * 1024 * 1024 + 1),
   })
   await expect(page.getByText(/no larger than 2 MiB/)).toBeVisible()
 })
@@ -145,14 +172,20 @@ function installAmp(options?: { modelCode?: number; holdFirstSystemRead?: boolea
   class Port extends EventTarget {
     name = 'KATANA'
     state = 'connected'
-    async open() { return this }
-    async close() { return this }
+    async open() {
+      return this
+    }
+    async close() {
+      return this
+    }
   }
 
   localStorage.setItem('muramasa.usb-setup-acknowledged.v1', 'true')
   let slot = 5
   let failNameRefresh = false
-  document.addEventListener('fail-name-refresh', () => { failNameRefresh = true })
+  document.addEventListener('fail-name-refresh', () => {
+    failNameRefresh = true
+  })
   const stored = Array.from({ length: 9 }, (_, channel) => {
     const patch = new Uint8Array(2048)
     patch.set(Array.from(`Stored patch ${channel}`.padEnd(16), (letter) => letter.charCodeAt(0)))
@@ -164,21 +197,26 @@ function installAmp(options?: { modelCode?: number; holdFirstSystemRead?: boolea
   system.set(programs, 2 * 128 ** 2 + 12)
   let recalls = 0
   let changeDuringRecallRead = false
-  document.addEventListener('change-during-recall-read', () => { changeDuringRecallRead = true })
+  document.addEventListener('change-during-recall-read', () => {
+    changeDuringRecallRead = true
+  })
   let holdNextControlReply = false
-  document.addEventListener('hold-control-reply', () => { holdNextControlReply = true })
+  document.addEventListener('hold-control-reply', () => {
+    holdNextControlReply = true
+  })
   const fxColor = 804 + 23
   let colorWrites = 0
   let snapshotReads = 0
   let storedNameReads = 0
   const currentName = () => Array.from(`Current patch ${slot}`.padEnd(16), (letter) => letter.charCodeAt(0))
   const input = new Port()
-  const emit = (bytes: number[]) => queueMicrotask(() => {
-    input.dispatchEvent(new MessageEvent('midimessage', { data: Uint8Array.from(bytes) }))
-  })
+  const emit = (bytes: number[]) =>
+    queueMicrotask(() => {
+      input.dispatchEvent(new MessageEvent('midimessage', { data: Uint8Array.from(bytes) }))
+    })
   function reply(address: number[], data: number[]) {
     const body = [...address, ...data]
-    const checksum = (128 - body.reduce((sum, byte) => sum + byte, 0) % 128) % 128
+    const checksum = (128 - (body.reduce((sum, byte) => sum + byte, 0) % 128)) % 128
     emit([0xf0, 0x41, 0, 0, 0, 0, 0x33, 0x12, ...body, checksum, 0xf7])
   }
   function streamCurrentPatch() {
@@ -246,7 +284,9 @@ function installAmp(options?: { modelCode?: number; holdFirstSystemRead?: boolea
       }
       if (bytes[7] === 0x12 && high === 0x60) {
         live.set(bytes.slice(12, -2), linear)
-        document.documentElement.dataset.patchWrites = String(Number(document.documentElement.dataset.patchWrites ?? 0) + 1)
+        document.documentElement.dataset.patchWrites = String(
+          Number(document.documentElement.dataset.patchWrites ?? 0) + 1,
+        )
         return
       }
       if (bytes[7] === 0x12 && high === 0) {
@@ -270,7 +310,8 @@ function installAmp(options?: { modelCode?: number; holdFirstSystemRead?: boolea
         document.documentElement.dataset.snapshotReads = String(++snapshotReads)
         data = [...currentName(), ...live.subarray(16, size)]
       } else if (high === 0x60) data = Array.from(live.subarray(linear, linear + size))
-      else if (high === 0) data = Array.from(system.subarray(middle * 128 ** 2 + linear, middle * 128 ** 2 + linear + size))
+      else if (high === 0)
+        data = Array.from(system.subarray(middle * 128 ** 2 + linear, middle * 128 ** 2 + linear + size))
       if (high === 0x60 && linear === 0x22 && holdNextControlReply) {
         holdNextControlReply = false
         document.addEventListener('release-control-reply', () => reply(address, data), { once: true })
@@ -553,7 +594,10 @@ test('applies an amp-side change that arrives after recall readback starts', asy
   await expect(page.locator('html')).toHaveAttribute('data-recalls', '1')
 })
 
-for (const [model, modelCode] of [['Katana-100 MkII', 0x06], ['Katana-50 MkII', 0x05]] as const) {
+for (const [model, modelCode] of [
+  ['Katana-100 MkII', 0x06],
+  ['Katana-50 MkII', 0x05],
+] as const) {
   test(`going to Panel on ${model} ignores a late channel echo and multi-block patch stream`, async ({ page }) => {
     await page.addInitScript(installAmp, { modelCode })
     await page.goto('/')

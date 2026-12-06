@@ -13,7 +13,7 @@ const toneStudioPatchLimit = 15
 const importPatchLimit = 256
 
 function object(value: unknown): Record<string, unknown> | undefined {
-  return value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : undefined
+  return value && typeof value === 'object' && !Array.isArray(value) ? (value as Record<string, unknown>) : undefined
 }
 
 const keyFor = (block: string) => `UserPatch%${block}`
@@ -38,8 +38,12 @@ export function importTsl(text: string, fallbackName: string, id = libraryId): L
 export function readToneStudioBackup(text: string) {
   const source = parseFile(text)
   const system = object(source?.system)
-  if (source?.device !== device || !system || !Array.isArray(source.userPatch)
-    || !['0000', '0001', '0002', '0003'].includes(String(source.formatRev))) {
+  if (
+    source?.device !== device ||
+    !system ||
+    !Array.isArray(source.userPatch) ||
+    !['0000', '0001', '0002', '0003'].includes(String(source.formatRev))
+  ) {
     throw new Error('Choose a Katana MkII All Data Backup (.alb) from Tone Studio.')
   }
   if (source.userPatch.length > channels.length) throw new Error('The backup contains unknown MkII amp slots.')
@@ -63,11 +67,7 @@ export function importToneStudioBackup(text: string, fallbackName: string, id = 
   }
 }
 
-function readMkIILiveSet(
-  source: Record<string, unknown> | undefined,
-  fallbackName: string,
-  id: () => string,
-): LiveSet {
+function readMkIILiveSet(source: Record<string, unknown> | undefined, fallbackName: string, id: () => string): LiveSet {
   if (source?.device !== device || !['0000', '0001', revision].includes(String(source.formatRev))) {
     throw new Error('Choose a Katana MkII or original Katana Live Set exported from Tone Studio.')
   }
@@ -101,8 +101,12 @@ function readMkIIPatch(cell: unknown, index: number, formatRev: string, fillMiss
   for (const { key, size } of patchImageLayout) {
     const stored = params[keyFor(key)]
     const bytes = stored === undefined && fillMissingBlocks && key !== 'PatchName' ? [] : stored
-    if (!Array.isArray(bytes) || (!fillMissingBlocks && bytes.length < size) || (key === 'PatchName' && bytes.length !== size)
-      || !bytes.slice(0, size).every(isHexByte)) {
+    if (
+      !Array.isArray(bytes) ||
+      (!fillMissingBlocks && bytes.length < size) ||
+      (key === 'PatchName' && bytes.length !== size) ||
+      !bytes.slice(0, size).every(isHexByte)
+    ) {
       throw new Error(`Patch ${index + 1} has missing or invalid ${key} data.`)
     }
     const supplied = bytes.slice(0, size).map((byte) => Number.parseInt(byte, 16))
@@ -130,7 +134,7 @@ const encodedLayout = [...patchImageLayout, ...gafcPatchLayout]
 
 function modeledLength(image: PatchImage, key: string, size: number) {
   // Tone Studio appends Solo Delay to the existing MkII Solo EQ block.
-  return size + (key === 'Patch_Mk2V2' ? image.SoloDelay?.length ?? 0 : 0)
+  return size + (key === 'Patch_Mk2V2' ? (image.SoloDelay?.length ?? 0) : 0)
 }
 
 // Store only what the image cannot rebuild, which keeps imported Live Sets small in browser storage.
@@ -156,7 +160,7 @@ export function encodeToneStudioPatch(image: PatchImage, source?: Record<string,
     const bytes = image[key]
     if (!bytes) continue
     const paramKey = keyFor(key)
-    const delay = key === 'Patch_Mk2V2' ? image.SoloDelay ?? [] : []
+    const delay = key === 'Patch_Mk2V2' ? (image.SoloDelay ?? []) : []
     // Live Sets saved before compaction keep the whole original block in paramSet.
     const legacy = original?.[paramKey]
     const tail = tails?.[key] ?? (Array.isArray(legacy) ? legacy.slice(modeledLength(image, key, size)) : [])
@@ -167,7 +171,9 @@ export function encodeToneStudioPatch(image: PatchImage, source?: Record<string,
 
 export function exportTsl(set: LiveSet) {
   if (set.patches.length > toneStudioPatchLimit) {
-    throw new Error(`Tone Studio imports up to ${toneStudioPatchLimit} patches from one Live Set. Split this set before exporting.`)
+    throw new Error(
+      `Tone Studio imports up to ${toneStudioPatchLimit} patches from one Live Set. Split this set before exporting.`,
+    )
   }
   return JSON.stringify({
     ...set.source,

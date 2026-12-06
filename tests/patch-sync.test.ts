@@ -32,7 +32,13 @@ test('a changed patch name rereads the whole patch', () => {
 test('a changed control rereads only its block', () => {
   assert.deepEqual(plan([[regions.amp.base + 1, 60]]), ['amp'])
   assert.deepEqual(plan([[regions.amp.base + 1, 0]]), [])
-  assert.deepEqual(plan([[regions.amp.base + 1, 60], [regions.boost.base + 2, 30]]), ['amp', 'boost'])
+  assert.deepEqual(
+    plan([
+      [regions.amp.base + 1, 60],
+      [regions.boost.base + 2, 30],
+    ]),
+    ['amp', 'boost'],
+  )
 })
 
 test('a changed amp or effect type rereads the whole patch', () => {

@@ -32,7 +32,7 @@
     if (!drag || drag.pointer !== event.pointerId || disabled) return
     const travel = event.pointerType === 'touch' ? event.clientX - drag.x : drag.y - event.clientY
     const sensitivity = event.shiftKey ? 1800 : 180
-    const next = quantize(drag.value + travel * (max - min) / sensitivity)
+    const next = quantize(drag.value + (travel * (max - min)) / sensitivity)
     if (commitOnRelease) preview = next
     else onupdate(next)
   }
@@ -89,10 +89,20 @@
     />
   </div>
   <span class="knob-value">
-    <input type="number" {min} {max} {step} value={displayValue} {disabled} aria-label={`${label} value${unit ? ` in ${unit}` : ''}`}
+    <input
+      type="number"
+      {min}
+      {max}
+      {step}
+      value={displayValue}
+      {disabled}
+      aria-label={`${label} value${unit ? ` in ${unit}` : ''}`}
       onchange={(event) => enter(event.currentTarget)}
       onblur={(event) => enter(event.currentTarget)}
-      onkeydown={(event) => { if (event.key === 'Enter') event.currentTarget.blur() }} />
+      onkeydown={(event) => {
+        if (event.key === 'Enter') event.currentTarget.blur()
+      }}
+    />
     {#if unit}<small aria-hidden="true">{unit}</small>{/if}
   </span>
 </div>

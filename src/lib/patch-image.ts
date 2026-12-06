@@ -38,24 +38,36 @@ export const gafcPatchLayout = [
 ] as const
 export const soloDelayLayout = { key: 'SoloDelay', base: 1946, size: 12 } as const
 
-export type PatchRegion = typeof patchImageLayout[number]['key']
-type GafcPatchRegion = typeof gafcPatchLayout[number]['key']
+export type PatchRegion = (typeof patchImageLayout)[number]['key']
+type GafcPatchRegion = (typeof gafcPatchLayout)[number]['key']
 export type PatchImage = Record<PatchRegion, number[]> & Partial<Record<GafcPatchRegion | 'SoloDelay', number[]>>
 
 function validBytes(bytes: number[] | undefined, size: number) {
-  return Array.isArray(bytes) && bytes.length === size
-    && Array.from(bytes).every((byte) => Number.isInteger(byte) && byte >= 0 && byte < 128)
+  return (
+    Array.isArray(bytes) &&
+    bytes.length === size &&
+    Array.from(bytes).every((byte) => Number.isInteger(byte) && byte >= 0 && byte < 128)
+  )
 }
 
 export function isPatchImage(value: unknown): value is PatchImage {
   if (!value || typeof value !== 'object') return false
   const image = value as Partial<PatchImage>
-  return patchImageLayout.every(({ key, size }) => validBytes(image[key], size))
-    && [...gafcPatchLayout, soloDelayLayout].every(({ key, size }) => !Object.hasOwn(image, key) || validBytes(image[key], size))
+  return (
+    patchImageLayout.every(({ key, size }) => validBytes(image[key], size)) &&
+    [...gafcPatchLayout, soloDelayLayout].every(
+      ({ key, size }) => !Object.hasOwn(image, key) || validBytes(image[key], size),
+    )
+  )
 }
 
+// oxlint-disable-next-line no-control-regex
+const controlCharacters = /[\x00-\x1f\x7f]/g
+
 export function decodePatchName(bytes: Iterable<number>) {
-  return String.fromCharCode(...bytes).replace(/[\x00-\x1f\x7f]/g, '').trim()
+  return String.fromCharCode(...bytes)
+    .replace(controlCharacters, '')
+    .trim()
 }
 
 export function asciiPatchName(text: string, replacement: string) {
@@ -91,8 +103,13 @@ export function decodeMemoryBackup(text: string): PatchImage[] {
   } catch {
     throw new Error(message)
   }
-  if (backup?.format !== backupFormat || backup.version !== 1 || !Array.isArray(backup.memories)
-    || backup.memories.length !== 8 || !backup.memories.every(isPatchImage)) {
+  if (
+    backup?.format !== backupFormat ||
+    backup.version !== 1 ||
+    !Array.isArray(backup.memories) ||
+    backup.memories.length !== 8 ||
+    !backup.memories.every(isPatchImage)
+  ) {
     throw new Error(message)
   }
   return backup.memories

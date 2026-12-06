@@ -47,7 +47,8 @@ const mkiiTslDefaults: Record<PatchRegion, string> = {
 export function mkiiDefaultBytes(key: PatchRegion) {
   const encoded = mkiiTslDefaults[key]
   return Array.from({ length: encoded.length / 2 }, (_, index) =>
-    Number.parseInt(encoded.slice(index * 2, index * 2 + 2), 16))
+    Number.parseInt(encoded.slice(index * 2, index * 2 + 2), 16),
+  )
 }
 
 // Each word is a field name in MkII byte order. A dash marks an unused byte.
@@ -60,7 +61,9 @@ export const originalAmpFields = `
   eq_high_mid_q eq_high_mid_gain eq_high_gain eq_high_cut eq_level eq_geq_31hz eq_geq_62hz
   eq_geq_125hz eq_geq_250hz eq_geq_500hz eq_geq_1khz eq_geq_2khz eq_geq_4khz eq_geq_8khz
   eq_geq_16khz eq_geq_level
-`.trim().split(/\s+/)
+`
+  .trim()
+  .split(/\s+/)
 
 export const originalEffectFields = `
   on_off fx_type t_wah_mode t_wah_polar t_wah_sens t_wah_freq t_wah_peak t_wah_direct_mix
@@ -106,7 +109,9 @@ export const originalEffectFields = `
   wah95e_pedal_min wah95e_pedal_max wah95e_effect_level wah95e_direct_mix dc30_selector
   dc30_input_volume dc30_chorus_intensity dc30_echo_repeat_rate_h dc30_echo_repeat_rate_l
   dc30_echo_intensity dc30_echo_volume dc30_tone dc30_output
-`.trim().split(/\s+/)
+`
+  .trim()
+  .split(/\s+/)
 
 export const secondEffectUnmappedOffsets = [193, 194, 195, 197, 198, 199, 200, 201, 202, 203]
 
@@ -114,14 +119,18 @@ export const originalDelayFields = `
   on_off type delay_time_h delay_time_l f_back high_cut effect_level direct_mix tap_time - - - -
   - - - - - - mod_rate mod_depth vtg_lpf vtg_filter vtg_feedback_phase vtg_effect_phase
   vtg_mod_sw
-`.trim().split(/\s+/)
+`
+  .trim()
+  .split(/\s+/)
 
 export const originalUtilityFields = `
   reverb_on_off reverb_type reverb_time reverb_pre_delay_h reverb_pre_delay_l reverb_low_cut
   reverb_high_cut reverb_density reverb_effect_level reverb_direct_mix - - - - - - - - - - - - -
   - - - - - - - - - - - send_return_on_off send_return_mode send_return_send_level
   send_return_return_level ns1_on_off ns1_threshold ns1_release - - - - - - - - master_key
-`.trim().split(/\s+/)
+`
+  .trim()
+  .split(/\s+/)
 
 export const originalRoutingFields = `
   chain_ptn send_return_position eq_position - fxbox_asgn_fx1a_g fxbox_asgn_fx1a_r
@@ -131,13 +140,17 @@ export const originalRoutingFields = `
   fxbox_asgn_fx3b_y fxbox_layer_fx3_g fxbox_layer_fx3_r fxbox_layer_fx3_y fxbox_sel_fx1a
   fxbox_sel_fx1b fxbox_sel_fx2b fxbox_sel_fx2a fxbox_sel_fx3 pedal_function_exp_pedal
   pedal_function_gafc_exp1 pedal_function_gafc_exp2
-`.trim().split(/\s+/)
+`
+  .trim()
+  .split(/\s+/)
 
 export const originalAssignmentFields = `
   booster delay reverb chorus flanger phaser uni_v tremolo vibrato rotary ring_mod slow_gear
   slicer comp limiter t_wah auto_wah pedal_wah geq peq guitar_sim ac_guitar_sim ac_processor
   wave_synth octave pitch_shifter harmonist humanizer evh_phaser evh_flanger evh_wah dc30
-`.trim().split(/\s+/)
+`
+  .trim()
+  .split(/\s+/)
 
 export const originalRangeFields = `
   booster_min booster_max delay_min_h delay_min_l delay_max_h delay_max_l reverb_min_h
@@ -151,4 +164,6 @@ export const originalRangeFields = `
   pitch_shifter_max_h pitch_shifter_max_l harmonist_min_h harmonist_min_l harmonist_max_h
   harmonist_max_l humanizer_min humanizer_max evh_phaser_min evh_phaser_max evh_flanger_min
   evh_flanger_max evh_wah_min evh_wah_max dc30_min_h dc30_min_l dc30_max_h dc30_max_l
-`.trim().split(/\s+/)
+`
+  .trim()
+  .split(/\s+/)

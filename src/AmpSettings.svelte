@@ -40,16 +40,21 @@
       const graphic = displayByte(section, preset) === 1
       return [
         ...fields.filter(({ offset }) => offset === systemOffsets.eqSwitch || offset === systemOffsets.eqPreset),
-        ...fields.filter(({ offset }) => offset >= preset && offset < preset + 24
-          && (offset < preset + 2 || (offset >= preset + 13) === graphic)),
+        ...fields.filter(
+          ({ offset }) =>
+            offset >= preset && offset < preset + 24 && (offset < preset + 2 || offset >= preset + 13 === graphic),
+        ),
       ]
     }
     if (section !== 'lineOut') return fields
     const custom = displayByte(section, systemOffsets.customSwitch) === 1
     const memory = micPresetBases[displayByte(section, systemOffsets.customPreset)]
     return [
-      ...fields.filter(({ offset }) => offset === systemOffsets.customSwitch
-        || offset === (custom ? systemOffsets.customPreset : systemOffsets.airFeel)),
+      ...fields.filter(
+        ({ offset }) =>
+          offset === systemOffsets.customSwitch ||
+          offset === (custom ? systemOffsets.customPreset : systemOffsets.airFeel),
+      ),
       ...fields.filter(({ offset }) => custom && offset >= memory && offset < memory + 3),
     ]
   }
@@ -59,11 +64,15 @@
   {#each visibleSections as { id, title } (id)}
     <section class="inspector" aria-labelledby={id}>
       <div class="inspector-head">
-        <h2 id={id}>{title}</h2>
+        <h2 {id}>{title}</h2>
       </div>
       <div class="inspector-body">
-        <ParameterControls fields={visibleFields(id)} valueFor={(field) => valueFor(id, field)} disabled={busy}
-          onupdate={(offset, value) => onedit(id, offset, value)} />
+        <ParameterControls
+          fields={visibleFields(id)}
+          valueFor={(field) => valueFor(id, field)}
+          disabled={busy}
+          onupdate={(offset, value) => onedit(id, offset, value)}
+        />
       </div>
     </section>
   {/each}

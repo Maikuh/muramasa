@@ -5,9 +5,24 @@ import { gafcPatchLayout, patchImageLayout, soloDelayLayout } from './patch-imag
 import type { PatchImage } from './patch-image.ts'
 
 const blockTitles: Record<LiveBlock, string> = {
-  boost: 'Booster', amp: 'Amp', mod: 'Mod', fx: 'FX', delay1: 'Delay 1', delay2: 'Delay 2', reverb: 'Reverb',
-  ns: 'Noise suppressor', eq: 'EQ 1', eq2: 'EQ 2', pedal: 'Pedal FX', loop: 'Effects loop', routing: 'Routing',
-  colors: 'Effect colors', cabinet: 'Cabinet', solo: 'Amp Solo', soloDelay: 'Solo Delay', assignments: 'Assignments',
+  boost: 'Booster',
+  amp: 'Amp',
+  mod: 'Mod',
+  fx: 'FX',
+  delay1: 'Delay 1',
+  delay2: 'Delay 2',
+  reverb: 'Reverb',
+  ns: 'Noise suppressor',
+  eq: 'EQ 1',
+  eq2: 'EQ 2',
+  pedal: 'Pedal FX',
+  loop: 'Effects loop',
+  routing: 'Routing',
+  colors: 'Effect colors',
+  cabinet: 'Cabinet',
+  solo: 'Amp Solo',
+  soloDelay: 'Solo Delay',
+  assignments: 'Assignments',
 }
 const patchLength = 2048
 
@@ -29,7 +44,11 @@ export function unsupportedPatchValues(image: PatchImage) {
       const start = base + field.offset
       if (!known.subarray(start, start + (field.width ?? 1)).every(Boolean)) continue
       const value = parameterValue(blockBytes, field)
-      if (value < field.min || value > field.max || (field.options && !field.options.some((option) => option.value === value))) {
+      if (
+        value < field.min ||
+        value > field.max ||
+        (field.options && !field.options.some((option) => option.value === value))
+      ) {
         problems.add(`${blockTitles[block]} ${field.label.toLowerCase()}`)
       }
     }

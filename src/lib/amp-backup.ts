@@ -34,22 +34,27 @@ export const backupSettingTitles = {
 
 export const backupSettingSections = Object.keys(backupSettingTitles) as SystemSection[]
 
-type BackupBlock = typeof backupSystemLayout[number]['key']
+type BackupBlock = (typeof backupSystemLayout)[number]['key']
 type ModelSpecificBlock = 'GafcSetting' | 'SysPwrAdj'
-export type BackupSystemImage = Record<Exclude<BackupBlock, ModelSpecificBlock>, number[]>
-  & Partial<Record<ModelSpecificBlock, number[]>>
+export type BackupSystemImage = Record<Exclude<BackupBlock, ModelSpecificBlock>, number[]> &
+  Partial<Record<ModelSpecificBlock, number[]>>
 export type AmpBackupImage = { patches: (PatchImage | null)[]; system: BackupSystemImage; model: KatanaModel }
 type StoredTone = { slot: number; image: PatchImage; filled?: string[] }
 type BackupSettings = Partial<Record<SystemSection, Record<number, number>>>
 export type BackupRestore = { patches: StoredTone[]; settings?: BackupSettings }
 
 export function encodeAmpBackup(tones: (PatchImage | null)[], image: BackupSystemImage, model?: KatanaModel) {
-  const system = Object.fromEntries(backupSystemLayout.flatMap(({ key }) => image[key] ? [[
-    `System%${key}`,
-    image[key].map(hexByte),
-  ]] : []))
+  const system = Object.fromEntries(
+    backupSystemLayout.flatMap(({ key }) => (image[key] ? [[`System%${key}`, image[key].map(hexByte)]] : [])),
+  )
   const userPatch = tones.map((tone) => tone && encodeToneStudioPatch(tone).paramSet)
-  return JSON.stringify({ system, userPatch, formatRev: '0003', device: 'KATANA MkII', model: model?.backupName ?? 'KATANA Mk II' })
+  return JSON.stringify({
+    system,
+    userPatch,
+    formatRev: '0003',
+    device: 'KATANA MkII',
+    model: model?.backupName ?? 'KATANA Mk II',
+  })
 }
 
 export function decodeAmpBackup(text: string): BackupRestore {

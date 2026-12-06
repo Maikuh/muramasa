@@ -11,13 +11,13 @@ import { mkiiDefaultBytes } from '../src/lib/original-katana-layout.ts'
 import { patchImageLayout } from '../src/lib/patch-image.ts'
 import type { PatchImage } from '../src/lib/patch-image.ts'
 
-
 test('Roland frames match workspace bench packets and reject malformed data', () => {
   assert.deepEqual(setData(0, delay1, pack7(500, 2)), delay1Write)
   assert.deepEqual(setData(0, delay2, pack7(375, 2)), delay2Write)
-  assert.deepEqual(requestData(0, delay1, 2), [
-    0xf0, 0x41, 0, 0, 0, 0, 0x33, 0x11, 0x60, 0, 5, 2, 0, 0, 0, 2, 0x17, 0xf7,
-  ])
+  assert.deepEqual(
+    requestData(0, delay1, 2),
+    [0xf0, 0x41, 0, 0, 0, 0, 0x33, 0x11, 0x60, 0, 5, 2, 0, 0, 0, 2, 0x17, 0xf7],
+  )
   assert.deepEqual(parseData(Uint8Array.from(delay2Write), 0, delay2, 2), Uint8Array.of(2, 0x77))
   assert.equal(parseData(Uint8Array.from(delay2Write), 1, delay2, 2), undefined)
   assert.equal(parseData(Uint8Array.from(delay2Write), 0, delay1, 2), undefined)
@@ -40,7 +40,7 @@ test('all Mod and FX models have unique, bounded parameter maps', () => {
     for (const model of effectColorLayout[block].models) {
       const fields = algorithmParameters(block, Uint8Array.from([1, model.value]))
       assert.ok(fields.length > 0, model.label)
-      const addresses = fields.flatMap(({ offset, width = 1 }) => width === 2 ? [offset, offset + 1] : [offset])
+      const addresses = fields.flatMap(({ offset, width = 1 }) => (width === 2 ? [offset, offset + 1] : [offset]))
       assert.equal(addresses.length, new Set(addresses).size, model.label)
     }
   }
@@ -53,7 +53,10 @@ test('only firmware-supported arrangements result from drag reordering', () => {
   assert.equal(moveChainBlock([0, 0, 0, 0], 'delay2', 'amp'), undefined)
   assert.deepEqual(signalChain([127, 0, 0, 0]), [])
   const routing = [0, 0, 0, 0]
-  assert.deepEqual(signalChain(routing).filter((node) => canMoveChainBlock(routing, node)), ['amp', 'mod'])
+  assert.deepEqual(
+    signalChain(routing).filter((node) => canMoveChainBlock(routing, node)),
+    ['amp', 'mod'],
+  )
   assert.equal(canMoveChainBlock([127, 0, 0, 0], 'amp'), false)
 })
 
@@ -64,9 +67,12 @@ test('flags out-of-range patch values and incomplete current backups', () => {
   image.Patch_0[0x22 - 16] = 121
   assert.deepEqual(unsupportedPatchValues(image), ['Amp gain'])
 
-  const paramSet = Object.fromEntries(patchImageLayout.map(({ key }) => [`UserPatch%${key}`, mkiiDefaultBytes(key).map((byte) => byte.toString(16))]))
+  const paramSet = Object.fromEntries(
+    patchImageLayout.map(({ key }) => [`UserPatch%${key}`, mkiiDefaultBytes(key).map((byte) => byte.toString(16))]),
+  )
   delete paramSet['UserPatch%KnobAsgn']
-  const backup = (formatRev: string) => JSON.stringify({ device: 'KATANA MkII', formatRev, system: {}, userPatch: [paramSet] })
+  const backup = (formatRev: string) =>
+    JSON.stringify({ device: 'KATANA MkII', formatRev, system: {}, userPatch: [paramSet] })
   assert.deepEqual(readToneStudioBackup(backup('0003')).patches[0].filled, ['KnobAsgn'])
   assert.deepEqual(readToneStudioBackup(backup('0002')).patches[0].filled, [])
 })

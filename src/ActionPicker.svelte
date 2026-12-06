@@ -18,12 +18,14 @@
   let choice = $state('')
   const id = $props.id()
   // Consecutive actions with the same group share one optgroup, in the order given.
-  const sections = $derived(actions.reduce<{ group?: string; actions: Action[] }[]>((list, action) => {
-    const last = list.at(-1)
-    if (last && last.group === action.group) last.actions.push(action)
-    else list.push({ group: action.group, actions: [action] })
-    return list
-  }, []))
+  const sections = $derived(
+    actions.reduce<{ group?: string; actions: Action[] }[]>((list, action) => {
+      const last = list.at(-1)
+      if (last && last.group === action.group) last.actions.push(action)
+      else list.push({ group: action.group, actions: [action] })
+      return list
+    }, []),
+  )
 
   $effect(() => {
     if (choice && !actions.some(({ value }) => value === choice)) choice = ''

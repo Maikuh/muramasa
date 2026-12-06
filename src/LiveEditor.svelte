@@ -8,9 +8,21 @@
   import type { Snapshot } from './lib/katana.ts'
   import type { KatanaModel } from './lib/katana-model.ts'
   import {
-    bypassOffset, cabinetOffsets, contourBases, delayTimeOffset, effectColorLayout, effectColors,
-    eq2PositionOffset, expressionLimitFields, footswitchOffset, gafcControlOffset,
-    hasEffectColors, panelKnobOffset, parameters, supportsPatchField, visibleModulationFields,
+    bypassOffset,
+    cabinetOffsets,
+    contourBases,
+    delayTimeOffset,
+    effectColorLayout,
+    effectColors,
+    eq2PositionOffset,
+    expressionLimitFields,
+    footswitchOffset,
+    gafcControlOffset,
+    hasEffectColors,
+    panelKnobOffset,
+    parameters,
+    supportsPatchField,
+    visibleModulationFields,
   } from './lib/mkii.ts'
   import { parameterValue } from './lib/parameter-codec.ts'
   import { canMoveChainBlock, moveChainBlock, signalChain } from './lib/signal-chain.ts'
@@ -44,29 +56,51 @@
   const routing = $derived(Array.from(snapshot.patch.routing, (value, index) => pending.routing?.[index] ?? value))
   const eq2Position = $derived(pending.eq2?.[eq2PositionOffset] ?? snapshot.patch.eq2[eq2PositionOffset])
   const chain = $derived(signalChain(routing, eq2Position).filter((node) => node !== 'loop' || model.effectsLoop))
-  const fields = $derived(parameters(selected, snapshot.patch[selected])
-    .filter(({ offset }) => supportsPatchField(model, selected, offset)))
+  const fields = $derived(
+    parameters(selected, snapshot.patch[selected]).filter(({ offset }) => supportsPatchField(model, selected, offset)),
+  )
   const availableInputs = $derived(model.gaFc ? expressionInputs : expressionInputs.slice(0, 1))
-  const gafcJackFields = $derived(selected === 'assignments'
-    ? fields.filter(({ offset }) => offset >= gafcControlOffset && offset < footswitchOffset) : [])
+  const gafcJackFields = $derived(
+    selected === 'assignments'
+      ? fields.filter(({ offset }) => offset >= gafcControlOffset && offset < footswitchOffset)
+      : [],
+  )
   const inspectedBlock = $derived(
     selected === 'routing' || selected === 'amp' || selected === 'cabinet' || selected === 'assignments'
-      ? undefined : selected,
+      ? undefined
+      : selected,
   )
-  const inspectorTitle = $derived(selected === 'ns' ? 'Noise suppressor'
-    : selected === 'routing' ? 'Routing'
-    : selected === 'cabinet' ? 'Cabinet and contour'
-    : selected === 'solo' ? 'Amp solo'
-    : selected === 'soloDelay' ? 'Solo Delay'
-    : selected === 'assignments' ? 'Control assignments'
-    : isUtility(selected) ? utilityNodes[selected].label : blocks[selected].label)
-  const contourBase = $derived(contourBases[
-    pending.cabinet?.[cabinetOffsets.contourPreset] ?? snapshot.patch.cabinet[cabinetOffsets.contourPreset]
-  ])
+  const inspectorTitle = $derived(
+    selected === 'ns'
+      ? 'Noise suppressor'
+      : selected === 'routing'
+        ? 'Routing'
+        : selected === 'cabinet'
+          ? 'Cabinet and contour'
+          : selected === 'solo'
+            ? 'Amp solo'
+            : selected === 'soloDelay'
+              ? 'Solo Delay'
+              : selected === 'assignments'
+                ? 'Control assignments'
+                : isUtility(selected)
+                  ? utilityNodes[selected].label
+                  : blocks[selected].label,
+  )
+  const contourBase = $derived(
+    contourBases[
+      pending.cabinet?.[cabinetOffsets.contourPreset] ?? snapshot.patch.cabinet[cabinetOffsets.contourPreset]
+    ],
+  )
   const visibleFields = $derived.by(() => {
     if (selected === 'cabinet') {
-      return [cabinetOffsets.resonance, cabinetOffsets.contourSwitch, cabinetOffsets.contourPreset, contourBase, contourBase + 1]
-        .flatMap((offset) => fields.filter((field) => field.offset === offset))
+      return [
+        cabinetOffsets.resonance,
+        cabinetOffsets.contourSwitch,
+        cabinetOffsets.contourPreset,
+        contourBase,
+        contourBase + 1,
+      ].flatMap((offset) => fields.filter((field) => field.offset === offset))
     }
     const active = inspectedBlock ? fields.filter((field) => field.offset !== bypassOffset) : fields
     if (selected === 'assignments') return active.filter(({ offset }) => offset < 5 || offset >= footswitchOffset)
@@ -149,37 +183,76 @@
     <h2 id="live-chain-title">Signal chain</h2>
     <div class="chain-actions">
       <span class="drag-help" id="drag-help"><span aria-hidden="true">⠿</span> Drag marked blocks</span>
-      <button class="button" class:current={selected === 'routing'} aria-pressed={selected === 'routing'}
-        onclick={chooseRouting}>Edit routing</button>
-      <button class="button" class:current={selected === 'cabinet'} aria-pressed={selected === 'cabinet'}
-        onclick={() => { selected = 'cabinet' }}>
+      <button
+        class="button"
+        class:current={selected === 'routing'}
+        aria-pressed={selected === 'routing'}
+        onclick={chooseRouting}>Edit routing</button
+      >
+      <button
+        class="button"
+        class:current={selected === 'cabinet'}
+        aria-pressed={selected === 'cabinet'}
+        onclick={() => {
+          selected = 'cabinet'
+        }}
+      >
         Cabinet
       </button>
-      <button class="button" class:current={selected === 'solo'} aria-pressed={selected === 'solo'}
-        onclick={() => { selected = 'solo' }}>Solo</button>
+      <button
+        class="button"
+        class:current={selected === 'solo'}
+        aria-pressed={selected === 'solo'}
+        onclick={() => {
+          selected = 'solo'
+        }}>Solo</button
+      >
       {#if model.artistControls}
-        <button class="button" class:current={selected === 'soloDelay'} aria-pressed={selected === 'soloDelay'}
-          onclick={() => { selected = 'soloDelay' }}>Solo Delay</button>
+        <button
+          class="button"
+          class:current={selected === 'soloDelay'}
+          aria-pressed={selected === 'soloDelay'}
+          onclick={() => {
+            selected = 'soloDelay'
+          }}>Solo Delay</button
+        >
       {/if}
-      <button class="button" class:current={selected === 'assignments'} aria-pressed={selected === 'assignments'}
-        onclick={() => { selected = 'assignments' }}>Assignments</button>
+      <button
+        class="button"
+        class:current={selected === 'assignments'}
+        aria-pressed={selected === 'assignments'}
+        onclick={() => {
+          selected = 'assignments'
+        }}>Assignments</button
+      >
     </div>
   </div>
   {#if chain.length}
     <ol class="chain live-chain" class:reordering={!!dragged} role="list">
       {#each chain as node (node)}
         {@const item = describe(node)}
-        <ChainTile {...item} selected={selected === node} {busy}
-          color={hasEffectColors(node) ? effectColors[snapshot.patch.colors[effectColorLayout[node].selector]] : undefined}
-          onselect={() => { selected = node }} ontoggle={node === 'amp' ? undefined : () => ontoggle(node)}
+        <ChainTile
+          {...item}
+          selected={selected === node}
+          {busy}
+          color={hasEffectColors(node)
+            ? effectColors[snapshot.patch.colors[effectColorLayout[node].selector]]
+            : undefined}
+          onselect={() => {
+            selected = node
+          }}
+          ontoggle={node === 'amp' ? undefined : () => ontoggle(node)}
           drag={{
             movable: canMoveChainBlock(routing, node),
             active: dragged === node,
             target: !!dragged && !busy && moveChainBlock(routing, dragged, node) !== undefined,
             start: (event) => startDrag(event, node),
             drop: (event) => drop(event, node),
-            end: () => { dragged = undefined },
-          }} />
+            end: () => {
+              dragged = undefined
+            },
+          }}
+        />
       {/each}
     </ol>
   {:else}
@@ -195,17 +268,30 @@
     <div class="inspector-actions">
       {#if inspectedBlock}
         {@const block = inspectedBlock}
-        <PowerButton label={inspectorTitle} enabled={(pending[block]?.[bypassOffset] ?? snapshot.patch[block][bypassOffset]) === 1} {busy}
-          ontoggle={() => ontoggle(block)} />
+        <PowerButton
+          label={inspectorTitle}
+          enabled={(pending[block]?.[bypassOffset] ?? snapshot.patch[block][bypassOffset]) === 1}
+          {busy}
+          ontoggle={() => ontoggle(block)}
+        />
       {/if}
     </div>
   </div>
   <div class="inspector-body">
     {#if hasEffectColors(selected)}
-      <EffectColors block={selected} values={snapshot.patch.colors} {busy} onchange={(offset, value) => onedit('colors', offset, value)} />
+      <EffectColors
+        block={selected}
+        values={snapshot.patch.colors}
+        {busy}
+        onchange={(offset, value) => onedit('colors', offset, value)}
+      />
     {/if}
-    <ParameterControls fields={visibleFields} {valueFor} disabled={busy}
-      onupdate={(offset, value) => onedit(selected, offset, value)} />
+    <ParameterControls
+      fields={visibleFields}
+      {valueFor}
+      disabled={busy}
+      onupdate={(offset, value) => onedit(selected, offset, value)}
+    />
     {#if selected === 'assignments'}
       <div class="parameter-selects">
         <label class="type-select">
@@ -226,20 +312,34 @@
           </select>
         </label>
       </div>
-      <ParameterControls fields={assignmentControls} {valueFor} disabled={busy}
-        onupdate={(offset, value) => onedit('assignments', offset, value)} />
+      <ParameterControls
+        fields={assignmentControls}
+        {valueFor}
+        disabled={busy}
+        onupdate={(offset, value) => onedit('assignments', offset, value)}
+      />
       {#if gafcJackFields.length}
         <details class="assignment-jacks">
           <summary>GA-FC EX jack functions</summary>
-          <ParameterControls fields={gafcJackFields} {valueFor} disabled={busy}
-            onupdate={(offset, value) => onedit('assignments', offset, value)} />
+          <ParameterControls
+            fields={gafcJackFields}
+            {valueFor}
+            disabled={busy}
+            onupdate={(offset, value) => onedit('assignments', offset, value)}
+          />
         </details>
       {/if}
     {/if}
   </div>
   {#if delay}
     {@const target = delay}
-    <TempoPanel delay={target} live={true} bind:bpm={tempo.bpm} bind:division={tempo.divisions[target]}
-      disabled={busy} onuse={(time) => onedit(target, delayTimeOffset, time)} />
+    <TempoPanel
+      delay={target}
+      live={true}
+      bind:bpm={tempo.bpm}
+      bind:division={tempo.divisions[target]}
+      disabled={busy}
+      onuse={(time) => onedit(target, delayTimeOffset, time)}
+    />
   {/if}
 </section>

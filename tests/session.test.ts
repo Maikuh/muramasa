@@ -32,8 +32,11 @@ test('USB patch reads and writes amplifier, both digital delays, and algorithm-s
     patch = await session.apply('mod', { 184: 60 }, patch)
     patch = await session.apply('fx', { 23: 70 }, patch)
     assert.deepEqual(writes(), [
-      setData(0, [0x60, 0, 0, 0x22], [45]), delay1Write, delay2Write,
-      setData(0, [0x60, 0, 2, 0x38], [60]), setData(0, [0x60, 0, 3, 0x17], [70]),
+      setData(0, [0x60, 0, 0, 0x22], [45]),
+      delay1Write,
+      delay2Write,
+      setData(0, [0x60, 0, 2, 0x38], [60]),
+      setData(0, [0x60, 0, 3, 0x17], [70]),
     ])
     assert.equal(patch.patch.mod[184], 60)
     assert.equal(patch.patch.fx[23], 70)
@@ -58,13 +61,23 @@ test('Mod and FX use their own details and share the Harmonist master key', asyn
     assert.ok(visible.some(({ label, offset }) => label === 'Voice 1 D' && offset === 100))
     assert.ok(!visible.some(({ offset }) => offset === 112))
     assert.deepEqual(writes(), [
-      setData(0, [0x60, 0, 2, 0x3a], [9]), setData(0, [0x60, 0, 3, 1], [16]),
-      setData(0, [0x60, 0, 3, 90], [29]), setData(0, [0x60, 0, 3, 91], pack7(192, 2)),
-      setData(0, [0x60, 0, 3, 100], [19]), setData(0, [0x60, 0, 5, 0x71], [2]),
+      setData(0, [0x60, 0, 2, 0x3a], [9]),
+      setData(0, [0x60, 0, 3, 1], [16]),
+      setData(0, [0x60, 0, 3, 90], [29]),
+      setData(0, [0x60, 0, 3, 91], pack7(192, 2)),
+      setData(0, [0x60, 0, 3, 100], [19]),
+      setData(0, [0x60, 0, 5, 0x71], [2]),
     ])
     const prefetches = [requestData(0, [0x60, 0, 0, 0], 964), requestData(0, [0x60, 0, 8, 0], 968)].map(String)
-    assert.ok(!amp.sent.some((message) => message[7] === 0x11 && message[8] === 0x60
-      && (message[13] !== 0 || message[14] !== 0) && !prefetches.includes(String(message))))
+    assert.ok(
+      !amp.sent.some(
+        (message) =>
+          message[7] === 0x11 &&
+          message[8] === 0x60 &&
+          (message[13] !== 0 || message[14] !== 0) &&
+          !prefetches.includes(String(message)),
+      ),
+    )
   } finally {
     device.close()
   }
@@ -104,9 +117,10 @@ test('delay details follow the active algorithm on both delay blocks', async () 
       assert.deepEqual(writes().at(-1), setData(0, [0x60, 0, 5, base + 20], [58]))
       patch = await device.apply(block, { 1: 10 }, patch)
       patch = await device.apply(block, { 21: 1, 22: 1, 23: 1, 24: 1, 25: 1 }, patch)
-      assert.deepEqual(writes().slice(-5), [25, 22, 21, 24, 23].map(
-        (offset) => setData(0, [0x60, 0, 5, base + offset], [1]),
-      ))
+      assert.deepEqual(
+        writes().slice(-5),
+        [25, 22, 21, 24, 23].map((offset) => setData(0, [0x60, 0, 5, base + offset], [1])),
+      )
       assert.equal(patch.patch[block][19], 40)
       await assert.rejects(device.apply(block, { 8: 60 }, patch), /does not support/)
     }
@@ -135,8 +149,10 @@ test('effect colors switch and assign models, with Reverb and Delay 2 sharing a 
     patch = await device.apply('colors', { 19: 2 }, patch)
     assert.equal(patch.patch.colors[19], 2)
     assert.deepEqual(writes(), [
-      setData(0, [0x60, 0, 6, 0x2e], [8]), setData(0, [0x60, 0, 6, 0x3c], [1]),
-      setData(0, [0x60, 0, 6, 0x2e], [7]), setData(0, [0x60, 0, 6, 0x3d], [1]),
+      setData(0, [0x60, 0, 6, 0x2e], [8]),
+      setData(0, [0x60, 0, 6, 0x3c], [1]),
+      setData(0, [0x60, 0, 6, 0x2e], [7]),
+      setData(0, [0x60, 0, 6, 0x3d], [1]),
       setData(0, [0x60, 0, 6, 0x37], [2]),
     ])
   } finally {
@@ -147,33 +163,56 @@ test('effect colors switch and assign models, with Reverb and Delay 2 sharing a 
 test('USB preflight distinguishes insecure pages, missing Web MIDI and denied SysEx', async () => {
   let requested = false
   Object.defineProperty(globalThis, 'window', { configurable: true, value: { isSecureContext: false } })
-  Object.defineProperty(globalThis, 'navigator', { configurable: true, value: {
-    async requestMIDIAccess(options: MIDIOptions) {
-      requested = true
-      assert.deepEqual(options, { sysex: true })
-      throw new DOMException('Permission denied', 'NotAllowedError')
+  Object.defineProperty(globalThis, 'navigator', {
+    configurable: true,
+    value: {
+      async requestMIDIAccess(options: MIDIOptions) {
+        requested = true
+        assert.deepEqual(options, { sysex: true })
+        throw new DOMException('Permission denied', 'NotAllowedError')
+      },
     },
-  } })
-  await assert.rejects(KatanaSession.connect(() => {}), /HTTPS or localhost/)
+  })
+  await assert.rejects(
+    KatanaSession.connect(() => {}),
+    /HTTPS or localhost/,
+  )
   assert.equal(requested, false)
 
   Object.defineProperty(globalThis, 'window', { configurable: true, value: { isSecureContext: true } })
-  await assert.rejects(KatanaSession.connect(() => {}), /Allow MIDI with SysEx.*Firefox/)
+  await assert.rejects(
+    KatanaSession.connect(() => {}),
+    /Allow MIDI with SysEx.*Firefox/,
+  )
   assert.equal(requested, true)
 
   Object.defineProperty(globalThis, 'navigator', { configurable: true, value: {} })
   assert.match(usbUnavailableReason()!, /needs Web MIDI/)
-  await assert.rejects(KatanaSession.connect(() => {}), /needs Web MIDI/)
-  Object.defineProperty(globalThis, 'navigator', { configurable: true, value: {
-    requestMIDIAccess: async () => ({ sysexEnabled: false }),
-  } })
-  await assert.rejects(KatanaSession.connect(() => {}), /Allow MIDI with SysEx/)
+  await assert.rejects(
+    KatanaSession.connect(() => {}),
+    /needs Web MIDI/,
+  )
+  Object.defineProperty(globalThis, 'navigator', {
+    configurable: true,
+    value: {
+      requestMIDIAccess: async () => ({ sysexEnabled: false }),
+    },
+  })
+  await assert.rejects(
+    KatanaSession.connect(() => {}),
+    /Allow MIDI with SysEx/,
+  )
 })
 
 test('unsolicited valid patch updates are distinguished from replies to reads', async () => {
   const { notify } = mockAmp()
   let updates = 0
-  const device = await KatanaSession.connect(() => {}, () => { updates++ })
+  const device = await KatanaSession.connect(
+    () => {},
+    () => {
+      updates++
+    },
+  )
   try {
     await device.snapshot()
     assert.equal(updates, 0)
@@ -223,7 +262,12 @@ test('parts of a long read the amp skips are read one by one', async () => {
 test('amp-side edits that arrive during a long read are still reported', async () => {
   const { amp, notify } = mockAmp()
   let updates = 0
-  const device = await KatanaSession.connect(() => {}, () => { updates++ })
+  const device = await KatanaSession.connect(
+    () => {},
+    () => {
+      updates++
+    },
+  )
   try {
     amp.beforePatchReply = () => {
       amp.beforePatchReply = undefined
@@ -239,7 +283,12 @@ test('amp-side edits that arrive during a long read are still reported', async (
 test('a reply that arrives after its read timed out is not treated as an amp-side change', async () => {
   const { amp, notify } = mockAmp()
   let updates = 0
-  const device = await KatanaSession.connect(() => {}, () => { updates++ })
+  const device = await KatanaSession.connect(
+    () => {},
+    () => {
+      updates++
+    },
+  )
   try {
     amp.droppedReads.add('0,1,0,0')
     await assert.rejects(device.snapshot(), /did not reply/)
@@ -286,7 +335,10 @@ test('USB recalls Panel and all eight named memories using the Katana program ma
       assert.equal(patch.slot, slot)
       assert.equal(patch.name, `Current patch ${slot}`)
     }
-    assert.deepEqual(amp.sent.filter((msg) => msg[0] === 0xc2).map((msg) => msg[1]), [4, 0, 1, 2, 3, 5, 6, 7, 8])
+    assert.deepEqual(
+      amp.sent.filter((msg) => msg[0] === 0xc2).map((msg) => msg[1]),
+      [4, 0, 1, 2, 3, 5, 6, 7, 8],
+    )
     assert.equal(writes().length, 0)
     amp.rejectRecall = true
     await assert.rejects(session.recall(2), /did not confirm the channel change/)
@@ -303,10 +355,17 @@ test('USB audio levels use two-percent steps and recall follows the amp MIDI ass
     const start = amp.sent.length
     await device.applySettings('midi', { 0: 3, 13: 42, 1: 31 }, midi)
     await device.applySettings('usbAudio', { 1: -4, 2: 150, 6: 1 }, usbAudio)
-    assert.deepEqual(amp.sent.slice(start).filter((message) => message[7] === 0x12), [
-      setData(0, [0, 2, 0, 0], [3]), setData(0, [0, 2, 0, 13], [42]), setData(0, [0, 2, 0, 1], [32]),
-      setData(0, [0, 0, 0, 1], [16]), setData(0, [0, 0, 0, 2], [75]), setData(0, [0, 0, 0, 6], [1]),
-    ])
+    assert.deepEqual(
+      amp.sent.slice(start).filter((message) => message[7] === 0x12),
+      [
+        setData(0, [0, 2, 0, 0], [3]),
+        setData(0, [0, 2, 0, 13], [42]),
+        setData(0, [0, 2, 0, 1], [32]),
+        setData(0, [0, 0, 0, 1], [16]),
+        setData(0, [0, 0, 0, 2], [75]),
+        setData(0, [0, 0, 0, 6], [1]),
+      ],
+    )
     const patch = await device.recall(1)
     assert.equal(patch.slot, 1)
     assert.deepEqual(amp.sent.filter((message) => message[0] === 0xc3).at(-1), [0xc3, 42])
@@ -324,7 +383,10 @@ test('bank recall retries dropped readbacks without resending Program Change', a
     assert.equal(patch.slot, 1)
     assert.equal(patch.name, 'Current patch 1')
     assert.equal(patch.patch.amp[1], 38)
-    assert.deepEqual(amp.sent.filter((message) => message[0] === 0xc0), [[0xc0, 0]])
+    assert.deepEqual(
+      amp.sent.filter((message) => message[0] === 0xc0),
+      [[0xc0, 0]],
+    )
   } finally {
     session.close()
   }
@@ -341,11 +403,26 @@ test('USB edits noise suppressor and chain fields at the bench-verified addresse
     patch = await session.apply('routing', { 0: 0, 1: 1, 2: 0, 3: 1 }, patch)
     assert.deepEqual([...patch.patch.ns], [0, 48, 30])
     assert.deepEqual([...patch.patch.routing], [0, 1, 0, 1])
-    assert.deepEqual(signalChain(patch.patch.routing), ['ns', 'boost', 'eq', 'amp', 'pedal', 'mod', 'fx', 'delay1', 'delay2', 'reverb', 'loop'])
+    assert.deepEqual(signalChain(patch.patch.routing), [
+      'ns',
+      'boost',
+      'eq',
+      'amp',
+      'pedal',
+      'mod',
+      'fx',
+      'delay1',
+      'delay2',
+      'reverb',
+      'loop',
+    ])
     assert.deepEqual(writes(), [
-      setData(0, [0x60, 0, 5, 0x66], [0]), setData(0, [0x60, 0, 5, 0x67], [48]),
-      setData(0, [0x60, 0, 5, 0x68], [30]), setData(0, [0x60, 0, 6, 0x20], [0]),
-      setData(0, [0x60, 0, 6, 0x21], [1]), setData(0, [0x60, 0, 6, 0x22], [0]),
+      setData(0, [0x60, 0, 5, 0x66], [0]),
+      setData(0, [0x60, 0, 5, 0x67], [48]),
+      setData(0, [0x60, 0, 5, 0x68], [30]),
+      setData(0, [0x60, 0, 6, 0x20], [0]),
+      setData(0, [0x60, 0, 6, 0x21], [1]),
+      setData(0, [0x60, 0, 6, 0x22], [0]),
       setData(0, [0x60, 0, 6, 0x23], [1]),
     ])
   } finally {
@@ -357,11 +434,17 @@ test('quick bypass writes the switch byte for each block without rereading the p
   const { amp, writes, liveMemory } = mockAmp()
   const device = await KatanaSession.connect(() => {})
   const targets: [BypassBlock, Address][] = [
-    ['boost', [0x60, 0, 0, 0x10]], ['mod', [0x60, 0, 1, 0]],
-    ['fx', [0x60, 0, 3, 0]], ['delay1', [0x60, 0, 5, 0]],
-    ['delay2', [0x60, 0, 5, 0x20]], ['reverb', [0x60, 0, 5, 0x40]],
-    ['ns', [0x60, 0, 5, 0x66]], ['eq', [0x60, 0, 0, 0x40]], ['eq2', [0x60, 0, 0, 0x60]],
-    ['pedal', [0x60, 0, 5, 0x50]], ['loop', [0x60, 0, 5, 0x62]],
+    ['boost', [0x60, 0, 0, 0x10]],
+    ['mod', [0x60, 0, 1, 0]],
+    ['fx', [0x60, 0, 3, 0]],
+    ['delay1', [0x60, 0, 5, 0]],
+    ['delay2', [0x60, 0, 5, 0x20]],
+    ['reverb', [0x60, 0, 5, 0x40]],
+    ['ns', [0x60, 0, 5, 0x66]],
+    ['eq', [0x60, 0, 0, 0x40]],
+    ['eq2', [0x60, 0, 0, 0x60]],
+    ['pedal', [0x60, 0, 5, 0x50]],
+    ['loop', [0x60, 0, 5, 0x62]],
   ]
   try {
     const startingPatch = await device.snapshot()
@@ -376,10 +459,16 @@ test('quick bypass writes the switch byte for each block without rereading the p
     }
     const packets = targets.map(([block, address]) => setData(0, address, [Number(!startingPatch.patch[block][0])]))
     assert.deepEqual(writes(), packets)
-    assert.ok(amp.sent.slice(start).filter((packet) => packet[7] === 0x11 && packet[8] === 0x60).every(
-      (packet) => targets.some(([, address]) => address.every((byte, index) => packet[8 + index] === byte))
-        && packet[15] === 1,
-    ))
+    assert.ok(
+      amp.sent
+        .slice(start)
+        .filter((packet) => packet[7] === 0x11 && packet[8] === 0x60)
+        .every(
+          (packet) =>
+            targets.some(([, address]) => address.every((byte, index) => packet[8 + index] === byte)) &&
+            packet[15] === 1,
+        ),
+    )
     for (const [, [, , page, byte]] of targets) originalMemory[page * 128 + byte] ^= 1
     assert.deepEqual(liveMemory, originalMemory)
   } finally {
@@ -420,8 +509,10 @@ test('Sneaky Amp and cabinet edits target the temporary patch and preserve inact
     assert.equal(patch.patch.cabinet[1195], 50)
     assert.deepEqual(writes(), [
       setData(0, [0x60, 0, 0, 0x21], [18]),
-      setData(0, [0x60, 0, 0x0f, 0x38], [0]), setData(0, [0x60, 0, 0x0f, 0x39], [38]),
-      setData(0, [0x60, 0, 6, 0x43], [2]), setData(0, [0x60, 0, 6, 0x17], [1]),
+      setData(0, [0x60, 0, 0x0f, 0x38], [0]),
+      setData(0, [0x60, 0, 0x0f, 0x39], [38]),
+      setData(0, [0x60, 0, 6, 0x43], [2]),
+      setData(0, [0x60, 0, 6, 0x17], [1]),
       setData(0, [0x60, 0, 6, 0x16], [1]),
     ])
     await assert.rejects(device.apply('amp', { 0: 26 }, patch), /Unsupported amp type/)
@@ -496,9 +587,12 @@ test('Pedal FX edits target the selected pedal model and preserve the other mode
     patch = await device.apply('pedal', { 1: 2 }, patch)
     patch = await device.apply('pedal', { 12: 45 }, patch)
     assert.deepEqual(writes(), [
-      setData(0, [0x60, 0, 5, 0x52], [5]), setData(0, [0x60, 0, 5, 0x53], [30]),
-      setData(0, [0x60, 0, 5, 0x51], [1]), setData(0, [0x60, 0, 5, 0x58], [12]),
-      setData(0, [0x60, 0, 5, 0x59], [65]), setData(0, [0x60, 0, 5, 0x51], [2]),
+      setData(0, [0x60, 0, 5, 0x52], [5]),
+      setData(0, [0x60, 0, 5, 0x53], [30]),
+      setData(0, [0x60, 0, 5, 0x51], [1]),
+      setData(0, [0x60, 0, 5, 0x58], [12]),
+      setData(0, [0x60, 0, 5, 0x59], [65]),
+      setData(0, [0x60, 0, 5, 0x51], [2]),
       setData(0, [0x60, 0, 5, 0x5c], [45]),
     ])
     assert.equal(liveMemory[723], 30)
@@ -518,8 +612,10 @@ test('amp Solo and its EQ use their patch addresses independently of Booster Sol
     assert.equal(patch.patch.solo[1151], 29)
     assert.equal(liveMemory[0x15], 0)
     assert.deepEqual(writes(), [
-      setData(0, [0x60, 0, 6, 0x14], [1]), setData(0, [0x60, 0, 6, 0x15], [62]),
-      setData(0, [0x60, 0, 0x0f, 0x10], [1]), setData(0, [0x60, 0, 0x0f, 0x11], [1]),
+      setData(0, [0x60, 0, 6, 0x14], [1]),
+      setData(0, [0x60, 0, 6, 0x15], [62]),
+      setData(0, [0x60, 0, 0x0f, 0x10], [1]),
+      setData(0, [0x60, 0, 0x0f, 0x11], [1]),
       setData(0, [0x60, 0, 0x0f, 0x13], [29]),
     ])
   } finally {
@@ -535,10 +631,13 @@ test('patch assignments encode independent footswitch, knob, and expression rang
     patch = await device.apply('assignments', { 0: 5, 3: 9, 66: 1, 195: 1, 1098: 2 }, patch)
     patch = await device.apply('assignments', { 244: 250, 246: 1500 }, patch)
     assert.deepEqual(writes(), [
-      setData(0, [0x60, 0, 6, 0x3e], [5]), setData(0, [0x60, 0, 6, 0x41], [9]),
-      setData(0, [0x60, 0, 0x0f, 8], [2]), setData(0, [0x60, 0, 7, 0], [1]),
+      setData(0, [0x60, 0, 6, 0x3e], [5]),
+      setData(0, [0x60, 0, 6, 0x41], [9]),
+      setData(0, [0x60, 0, 0x0f, 8], [2]),
+      setData(0, [0x60, 0, 7, 0], [1]),
       setData(0, [0x60, 0, 8, 1], [1]),
-      setData(0, [0x60, 0, 8, 0x32], pack7(250, 2)), setData(0, [0x60, 0, 8, 0x34], pack7(1500, 2)),
+      setData(0, [0x60, 0, 8, 0x32], pack7(250, 2)),
+      setData(0, [0x60, 0, 8, 0x34], pack7(1500, 2)),
     ])
     liveMemory[1025] = 2
     await assert.rejects(device.apply('assignments', { 244: 300 }, patch), /patch changed/)
@@ -556,18 +655,21 @@ test('GA-FC EX functions, expression ranges, and MIDI operate independently', as
     current = await device.apply('assignments', { 1090: 7, 1097: 9, 963: 1 }, current)
     current = await device.apply('assignments', { 1012: 240, 1014: 1350 }, current)
     assert.deepEqual(writes(), [
-      setData(0, [0x60, 0, 0x0f, 0], [7]), setData(0, [0x60, 0, 0x0f, 7], [9]),
-      setData(0, [0x60, 0, 0x0e, 1], [1]), setData(0, [0x60, 0, 0x0e, 0x32], pack7(240, 2)),
+      setData(0, [0x60, 0, 0x0f, 0], [7]),
+      setData(0, [0x60, 0, 0x0f, 7], [9]),
+      setData(0, [0x60, 0, 0x0e, 1], [1]),
+      setData(0, [0x60, 0, 0x0e, 0x32], pack7(240, 2)),
       setData(0, [0x60, 0, 0x0e, 0x34], pack7(1350, 2)),
     ])
-    assert.deepEqual([...current.patch.assignments.slice(1090, 1098)], [7, 0, 2, 1, 1, 2, 6, 9])
+    assert.deepEqual(Array.from(current.patch.assignments.subarray(1090, 1098)), [7, 0, 2, 1, 1, 2, 6, 9])
     const { gafc, midi } = await device.settings()
     const start = amp.sent.length
-    assert.deepEqual([...await device.applySettings('gafc', { 0: 9 }, gafc)], [9, 1, 2, 4, 5])
+    assert.deepEqual([...(await device.applySettings('gafc', { 0: 9 }, gafc))], [9, 1, 2, 4, 5])
     assert.equal((await device.applySettings('midi', { 28: 61 }, midi))[28], 62)
-    assert.deepEqual(amp.sent.slice(start).filter((msg) => msg[7] === 0x12), [
-      setData(0, [0, 0, 1, 0x20], [9]), setData(0, [0, 2, 0, 28], [62]),
-    ])
+    assert.deepEqual(
+      amp.sent.slice(start).filter((msg) => msg[7] === 0x12),
+      [setData(0, [0, 0, 1, 0x20], [9]), setData(0, [0, 2, 0, 28], [62])],
+    )
 
     const image = await device.capturePatch()
     const file = exportTsl({ id: 'set', name: 'EX test', patches: [{ id: 'tone', image }] })
@@ -616,7 +718,7 @@ test('preview loads a Live Set tone into the temporary patch without overwriting
   try {
     const image = await device.capturePatch(7)
     const desired = renamePatchImage(image, 'Previewed Lead')
-    desired.Patch_0 = image.Patch_0.map((byte, offset) => offset === 0x22 - 16 ? 72 : byte)
+    desired.Patch_0 = image.Patch_0.map((byte, offset) => (offset === 0x22 - 16 ? 72 : byte))
     await assert.rejects(device.previewPatch(desired, 4), /changed channels/)
     assert.equal(writes().length, 0)
 
@@ -647,8 +749,9 @@ test('writing the current Panel sound checks source and destination before overw
     const saved = await device.writeCurrentPatch(0, 2, 'Panel edit', 'Stored patch 2')
     assert.deepEqual(saved, renamePatchImage(capture, 'Panel edit'))
     assert.deepEqual(await device.capturePatch(2), saved)
-    assert.ok(amp.sent.filter((message) => message[7] === 0x12 && message[8] === 0x10)
-      .every((message) => message[9] === 2))
+    assert.ok(
+      amp.sent.filter((message) => message[7] === 0x12 && message[8] === 0x10).every((message) => message[9] === 2),
+    )
     assert.equal(amp.channel, 0)
     assert.equal(writes().length, 0)
   } finally {
@@ -662,18 +765,21 @@ test('writing a captured patch targets one memory and verifies its data without 
   try {
     const original = await device.capturePatch(7)
     const renamed = renamePatchImage(original, 'Stage Lead')
-    renamed['Fx(1)'] = renamed['Fx(1)'].map((byte, index) => index === 3 || index === 219 ? 12 : byte)
+    renamed['Fx(1)'] = renamed['Fx(1)'].map((byte, index) => (index === 3 || index === 219 ? 12 : byte))
     await assert.rejects(device.writeMemory(7, renamed, 'Different name'), /destination changed/)
     assert.ok(!amp.sent.some((message) => message[7] === 0x12 && message[8] === 0x10))
     assert.deepEqual(await device.writeMemory(7, renamed, 'Stored patch 7'), renamed)
     assert.deepEqual(await device.capturePatch(7), renamed)
     assert.equal((await device.channelNames())[7], 'Stage Lead')
     assert.equal(patchImageName(await device.capturePatch(8)), 'Stored patch 8')
-    assert.deepEqual(amp.sent.filter((message) => message[7] === 0x12 && message[8] === 0x10), [
-      setData(0, [0x10, 7, 1, 0], renamed['Fx(1)'].slice(0, 128)),
-      setData(0, [0x10, 7, 2, 0], renamed['Fx(1)'].slice(128)),
-      setData(0, [0x10, 7, 0, 0], renamed.PatchName),
-    ])
+    assert.deepEqual(
+      amp.sent.filter((message) => message[7] === 0x12 && message[8] === 0x10),
+      [
+        setData(0, [0x10, 7, 1, 0], renamed['Fx(1)'].slice(0, 128)),
+        setData(0, [0x10, 7, 2, 0], renamed['Fx(1)'].slice(128)),
+        setData(0, [0x10, 7, 0, 0], renamed.PatchName),
+      ],
+    )
     assert.equal(amp.channel, 5)
     assert.equal(writes().length, 0)
     amp.holdWrites = true
@@ -699,9 +805,10 @@ test('renaming an active memory changes only its stored name and verifies the wr
     assert.deepEqual(await device.capturePatch(5), renamed)
     assert.equal((await device.snapshot()).name, 'Current patch 5')
     assert.equal(amp.channel, 5)
-    assert.deepEqual(amp.sent.slice(start).filter((message) => message[7] === 0x12), [
-      setData(0, [0x10, 5, 0, 0], renamed.PatchName),
-    ])
+    assert.deepEqual(
+      amp.sent.slice(start).filter((message) => message[7] === 0x12),
+      [setData(0, [0x10, 5, 0, 0], renamed.PatchName)],
+    )
 
     amp.holdWrites = true
     await assert.rejects(device.renameMemory(5, 'Unchanged', 'Lead'), /different patch name/)
@@ -725,15 +832,27 @@ test('amp settings verify independent system writes and reject stale sections', 
     assert.deepEqual([...lineOut.subarray(0x98)], [4, 10, 6])
     const powerAmp = await device.applySettings('powerAmpIn', { 0: 2, 1: 80, 2: -4 }, settings.powerAmpIn)
     assert.deepEqual([...powerAmp], [2, 79, 16])
-    assert.equal(amp.sent.slice(start).some((msg) => msg[9] !== 0 || msg[8] !== 0), false)
+    assert.equal(
+      amp.sent.slice(start).some((msg) => msg[9] !== 0 || msg[8] !== 0),
+      false,
+    )
     assert.equal(writes().length, 0)
-    assert.deepEqual(amp.sent.slice(start).filter((msg) => msg[7] === 0x12), [
-      setData(0, [0, 0, 0, 0x50], [1]), setData(0, [0, 0, 0, 0x5d], [18]),
-      setData(0, [0, 0, 0, 0x2e], [1]), setData(0, [0, 0, 0, 0x10], [1]),
-      setData(0, [0, 0, 1, 0x18], [4]), setData(0, [0, 0, 1, 0x19], [10]),
-      setData(0, [0, 0, 1, 0x11], [1]), setData(0, [0, 0, 1, 0x10], [1]),
-      setData(0, [0, 0, 0, 0x2c], [79]), setData(0, [0, 0, 0, 0x2d], [16]), setData(0, [0, 0, 0, 0x2b], [2]),
-    ])
+    assert.deepEqual(
+      amp.sent.slice(start).filter((msg) => msg[7] === 0x12),
+      [
+        setData(0, [0, 0, 0, 0x50], [1]),
+        setData(0, [0, 0, 0, 0x5d], [18]),
+        setData(0, [0, 0, 0, 0x2e], [1]),
+        setData(0, [0, 0, 0, 0x10], [1]),
+        setData(0, [0, 0, 1, 0x18], [4]),
+        setData(0, [0, 0, 1, 0x19], [10]),
+        setData(0, [0, 0, 1, 0x11], [1]),
+        setData(0, [0, 0, 1, 0x10], [1]),
+        setData(0, [0, 0, 0, 0x2c], [79]),
+        setData(0, [0, 0, 0, 0x2d], [16]),
+        setData(0, [0, 0, 0, 0x2b], [2]),
+      ],
+    )
     systemMemory[0x29] = 2
     const before = amp.sent.filter((msg) => msg[7] === 0x12).length
     await assert.rejects(device.applySettings('lineOut', { 0x92: 1 }, lineOut), /settings changed/)
@@ -756,10 +875,14 @@ test('USB rejects stale channels, changed algorithms, and writes without readbac
     await assert.rejects(session.apply('delay1', { 2: 500 }, patch), /patch changed/)
     liveMemory[0x22] = 55
     await assert.rejects(session.apply('amp', { 1: 45 }, patch), /patch changed/)
-    await assert.rejects(session.apply('routing', { 0: 7 }, patch), (error) =>
-      error instanceof EditRejectedError && /Unsupported chain pattern/.test(error.message))
-    await assert.rejects(session.apply('delay1', { 1: 7, 2: 750 }, patch), (error) =>
-      error instanceof EditRejectedError && /Apply the effect type/.test(error.message))
+    await assert.rejects(
+      session.apply('routing', { 0: 7 }, patch),
+      (error) => error instanceof EditRejectedError && /Unsupported chain pattern/.test(error.message),
+    )
+    await assert.rejects(
+      session.apply('delay1', { 1: 7, 2: 750 }, patch),
+      (error) => error instanceof EditRejectedError && /Apply the effect type/.test(error.message),
+    )
     await assert.rejects(session.apply('amp', { 1: 45 }, patch), (error) => !(error instanceof EditRejectedError))
     assert.equal(writes().length, 0)
     liveMemory[641] = 0
@@ -777,13 +900,21 @@ test('Katana-50 MkII uses the four fixed memory IDs across recall, write, and ba
   try {
     assert.equal(session.model.name, 'Katana-50 MkII')
     const names = await session.channelNames()
-    assert.deepEqual(names, ['Panel', 'Stored patch 1', 'Stored patch 2', '', '',
-      'Stored patch 5', 'Stored patch 6', '', ''])
+    assert.deepEqual(names, [
+      'Panel',
+      'Stored patch 1',
+      'Stored patch 2',
+      '',
+      '',
+      'Stored patch 5',
+      'Stored patch 6',
+      '',
+      '',
+    ])
 
     const active = await session.recall(6)
     assert.equal(active.channel, channels[6])
-    assert.ok(amp.sent.some((message) => message[7] === 0x12
-      && message.slice(8, 14).join(',') === '127,0,1,0,0,6'))
+    assert.ok(amp.sent.some((message) => message[7] === 0x12 && message.slice(8, 14).join(',') === '127,0,1,0,0,6'))
     assert.ok(!amp.sent.some((message) => (message[0] & 0xf0) === 0xc0))
     await assert.rejects(session.recall(3), /Unknown Katana slot/)
     await assert.rejects(session.apply('routing', { 1: 1 }, active), /does not support/)
@@ -809,13 +940,23 @@ test('Katana-50 MkII uses the four fixed memory IDs across recall, write, and ba
     assert.equal(file.userPatch.length, 9)
     for (const slot of [3, 4, 7, 8]) assert.equal(file.userPatch[slot], null)
     const restore = decodeAmpBackup(encoded)
-    assert.deepEqual(restore.patches.map(({ slot }) => slot), [0, 1, 2, 5, 6])
+    assert.deepEqual(
+      restore.patches.map(({ slot }) => slot),
+      [0, 1, 2, 5, 6],
+    )
     assert.equal(restore.settings?.midi?.[8], undefined)
 
     const sent = amp.sent.length
-    await assert.rejects(session.restoreAmpBackup({
-      patches: [...restore.patches, { slot: 3, image: tones[2] }],
-    }, names, () => assert.fail('Invalid destination was written')), /invalid or repeated/)
+    await assert.rejects(
+      session.restoreAmpBackup(
+        {
+          patches: [...restore.patches, { slot: 3, image: tones[2] }],
+        },
+        names,
+        () => assert.fail('Invalid destination was written'),
+      ),
+      /invalid or repeated/,
+    )
     assert.equal(amp.sent.length, sent)
     const restored: number[] = []
     await session.restoreAmpBackup(restore, names, (slot) => restored.push(slot))
@@ -851,8 +992,10 @@ test('Artist MkII models edit and preserve dedicated Solo Delay and Power Contro
       snapshot = await device.apply('soloDelay', { 2: 900, 5: 120, 7: 2, 9: 1 }, snapshot)
       assert.equal(snapshot.patch.soloDelay[5], 120)
       assert.deepEqual(writes(), [
-        setData(0, [0x60, 0, 0x0f, 0x1a], [1]), setData(0, [0x60, 0, 0x0f, 0x1c], pack7(900, 2)),
-        setData(0, [0x60, 0, 0x0f, 0x1f], [120]), setData(0, [0x60, 0, 0x0f, 0x21], [2]),
+        setData(0, [0x60, 0, 0x0f, 0x1a], [1]),
+        setData(0, [0x60, 0, 0x0f, 0x1c], pack7(900, 2)),
+        setData(0, [0x60, 0, 0x0f, 0x1f], [120]),
+        setData(0, [0x60, 0, 0x0f, 0x21], [2]),
         setData(0, [0x60, 0, 0x0f, 0x23], [1]),
       ])
       const image = await device.capturePatch()
@@ -868,8 +1011,11 @@ test('Artist MkII models edit and preserve dedicated Solo Delay and Power Contro
       const settings = await device.settings()
       assert.deepEqual([...settings.powerControl], [4])
       const start = amp.sent.length
-      assert.deepEqual([...await device.applySettings('powerControl', { 0: 2 }, settings.powerControl)], [2])
-      assert.deepEqual(amp.sent.slice(start).filter((msg) => msg[7] === 0x12), [setData(0, [0, 0, 0, 0x2f], [2])])
+      assert.deepEqual([...(await device.applySettings('powerControl', { 0: 2 }, settings.powerControl))], [2])
+      assert.deepEqual(
+        amp.sent.slice(start).filter((msg) => msg[7] === 0x12),
+        [setData(0, [0, 0, 0, 0x2f], [2])],
+      )
       const backup = await device.captureAmpBackup(() => {})
       const archive = decodeAmpBackup(encodeAmpBackup(backup.patches, backup.system, backup.model))
       assert.equal(archive.settings?.powerControl?.[0], 2)
@@ -887,8 +1033,11 @@ test('Artist MkII models edit and preserve dedicated Solo Delay and Power Contro
     await assert.rejects(other.setBlockEnabled('soloDelay', true, snapshot), /requires a Katana-Artist/)
     await assert.rejects(other.apply('soloDelay', { 2: 800 }, snapshot), /does not support/)
     await assert.rejects(other.applySettings('powerControl', { 0: 2 }, settings.powerControl), /does not support/)
-    assert.ok(!amp.sent.some((message) => message.slice(8, 12).join(',') === '96,0,15,26'
-      || message.slice(8, 12).join(',') === '0,0,0,47'))
+    assert.ok(
+      !amp.sent.some(
+        (message) => message.slice(8, 12).join(',') === '96,0,15,26' || message.slice(8, 12).join(',') === '0,0,0,47',
+      ),
+    )
   } finally {
     other.close()
   }
@@ -903,28 +1052,44 @@ test('USB session skips secondary Windows ports and explains a busy port', async
   session.close()
 
   access.inputs.set('another', Object.assign(new Port(), { name: 'KATANA 2' }))
-  await assert.rejects(KatanaSession.connect(() => {}), /Multiple Katana editor ports/)
+  await assert.rejects(
+    KatanaSession.connect(() => {}),
+    /Multiple Katana editor ports/,
+  )
   access.inputs.delete('another')
 
   const [editor] = access.inputs.values()
-  editor.open = async () => { throw new DOMException('Port is in use', 'InvalidAccessError') }
-  await assert.rejects(KatanaSession.connect(() => {}), /Close BOSS Tone Studio/)
+  editor.open = async () => {
+    throw new DOMException('Port is in use', 'InvalidAccessError')
+  }
+  await assert.rejects(
+    KatanaSession.connect(() => {}),
+    /Close BOSS Tone Studio/,
+  )
 })
 
 test('USB session rejects an unrecognized model before enabling editor mode', async () => {
   const { amp } = mockAmp(1)
-  await assert.rejects(KatanaSession.connect(() => {}), /Katana model is unsupported/)
+  await assert.rejects(
+    KatanaSession.connect(() => {}),
+    /Katana model is unsupported/,
+  )
   assert.equal(amp.sent.length, 1)
 })
 
 test('USB session stops on a different protocol and handles unplug', async () => {
   const { amp, writes, unplug } = mockAmp()
   amp.version = 5
-  await assert.rejects(KatanaSession.connect(() => {}), /protocol \(08\)/)
+  await assert.rejects(
+    KatanaSession.connect(() => {}),
+    /protocol \(08\)/,
+  )
   assert.equal(writes().length, 0)
   amp.version = 8
   let disconnected = false
-  const session = await KatanaSession.connect(() => { disconnected = true })
+  const session = await KatanaSession.connect(() => {
+    disconnected = true
+  })
   const reading = session.snapshot()
   unplug()
   await assert.rejects(reading, /disconnected/)

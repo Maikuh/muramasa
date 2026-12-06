@@ -122,7 +122,14 @@
   <form onsubmit={importPatch}>
     <label class="type-select">
       <span>Tone Studio .tsl file</span>
-      <input bind:this={importInput} name="patch-file" type="file" accept=".tsl" required onchange={(event) => void readFile(event.currentTarget)} />
+      <input
+        bind:this={importInput}
+        name="patch-file"
+        type="file"
+        accept=".tsl"
+        required
+        onchange={(event) => void readFile(event.currentTarget)}
+      />
     </label>
     {#if imported && imported.patches.length > 1}
       <label class="type-select">
@@ -135,7 +142,10 @@
         </select>
       </label>
     {/if}
-    <p class="hint">{chosen ? `“${patchImageName(chosen.image) || 'Untitled'}” will replace` : 'This will replace'} “{expectedName}” in {channel}.</p>
+    <p class="hint">
+      {chosen ? `“${patchImageName(chosen.image) || 'Untitled'}” will replace` : 'This will replace'} “{expectedName}”
+      in {channel}.
+    </p>
     {#if chosen}<PatchWarnings image={chosen.image} />{/if}
     {#if importError}<p class="hint error-text" role="alert">{importError}</p>{/if}
     <div class="page-actions">
@@ -150,8 +160,15 @@
   <form onsubmit={renamePatch}>
     <label class="type-select">
       <span>Patch name</span>
-      <input name="patch-name" type="text" bind:value={nameDraft} maxlength="16" required
-        pattern={'[ -~]*[!-~][ -~]*'} aria-describedby="channel-name-hint" />
+      <input
+        name="patch-name"
+        type="text"
+        bind:value={nameDraft}
+        maxlength="16"
+        required
+        pattern={'[ -~]*[!-~][ -~]*'}
+        aria-describedby="channel-name-hint"
+      />
     </label>
     <p class="hint" id="channel-name-hint">Use up to 16 printable ASCII characters.</p>
     <div class="page-actions">

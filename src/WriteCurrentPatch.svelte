@@ -4,7 +4,14 @@
   import { channels, memoryChannelLabel } from './lib/katana-model.ts'
   import { asciiPatchName } from './lib/patch-image.ts'
 
-  let { source, slots, names, disabled, onwrite, onstatus }: {
+  let {
+    source,
+    slots,
+    names,
+    disabled,
+    onwrite,
+    onstatus,
+  }: {
     source: Snapshot
     slots: readonly number[]
     names: string[]
@@ -69,8 +76,14 @@
     </label>
     <label class="type-select">
       <span>Patch name</span>
-      <input name="patch-name" bind:value={name} maxlength="16" required
-        pattern={'[ -~]*[!-~][ -~]*'} aria-describedby="write-current-name-hint" />
+      <input
+        name="patch-name"
+        bind:value={name}
+        maxlength="16"
+        required
+        pattern={'[ -~]*[!-~][ -~]*'}
+        aria-describedby="write-current-name-hint"
+      />
     </label>
     <p class="hint" id="write-current-name-hint">Use up to 16 printable ASCII characters.</p>
     {#if destination}
@@ -86,6 +99,11 @@
 </dialog>
 
 <style>
-  .write-current-patch:modal { overscroll-behavior: contain; }
-  .write-current-patch::backdrop { overflow: hidden; overscroll-behavior: contain; }
+  .write-current-patch:modal {
+    overscroll-behavior: contain;
+  }
+  .write-current-patch::backdrop {
+    overflow: hidden;
+    overscroll-behavior: contain;
+  }
 </style>

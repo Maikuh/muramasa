@@ -37,7 +37,7 @@
     <div class="tempo-input">
       <label for={id}>BPM</label>
       <div class="bpm-row">
-        <input id={id} type="number" min={MIN_BPM} max={MAX_BPM} step="1" bind:value={bpm} aria-invalid={!valid} />
+        <input {id} type="number" min={MIN_BPM} max={MAX_BPM} step="1" bind:value={bpm} aria-invalid={!valid} />
         <button class="button" onclick={tap}>Tap tempo</button>
       </div>
     </div>
@@ -51,9 +51,12 @@
     </div>
     <div class="tempo-action">
       <span class="tempo-result">{time ?? '—'} <small>ms</small></span>
-      <button class="button" disabled={time === undefined || time > MAX_DELAY || disabled}
+      <button
+        class="button"
+        disabled={time === undefined || time > MAX_DELAY || disabled}
         aria-label={`${live ? 'Set delay time' : 'Use time'} for ${delayName}`}
-        onclick={() => time !== undefined && onuse(time)}>{live ? 'Set delay time' : 'Use time'}</button>
+        onclick={() => time !== undefined && onuse(time)}>{live ? 'Set delay time' : 'Use time'}</button
+      >
     </div>
   </div>
   {#if !valid}

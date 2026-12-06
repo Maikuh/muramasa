@@ -20,8 +20,17 @@
   <div class="color-switches" role="group" aria-label="Effect color">
     {#each effectColors as color, index (color)}
       {@const model = layout.models.find(({ value }) => value === values[layout.assignment + index])}
-      <button class="button color-switch" class:current={active === index} type="button" aria-pressed={active === index}
-        disabled={busy} title={model?.label} onclick={() => { if (active !== index) onchange(layout.selector, index) }}>
+      <button
+        class="button color-switch"
+        class:current={active === index}
+        type="button"
+        aria-pressed={active === index}
+        disabled={busy}
+        title={model?.label}
+        onclick={() => {
+          if (active !== index) onchange(layout.selector, index)
+        }}
+      >
         <span class="effect-color-dot" data-color={color} aria-hidden="true"></span>{color}
       </button>
     {/each}
@@ -36,7 +45,11 @@
         <div class="color-assignment">
           <label class="type-select">
             <span>{color} model</span>
-            <select value={current} disabled={busy} {...keyboardSafeSelect((select) => onchange(offset, Number(select.value)))}>
+            <select
+              value={current}
+              disabled={busy}
+              {...keyboardSafeSelect((select) => onchange(offset, Number(select.value)))}
+            >
               {#if !layout.models.some(({ value }) => value === current)}
                 <option value={current} disabled>Type {current}</option>
               {/if}
@@ -47,8 +60,11 @@
             {@const layer = layerOffset + index}
             <label class="type-select">
               <span>{color} layer</span>
-              <select value={values[layer]} disabled={busy}
-                {...keyboardSafeSelect((select) => onchange(layer, Number(select.value)))}>
+              <select
+                value={values[layer]}
+                disabled={busy}
+                {...keyboardSafeSelect((select) => onchange(layer, Number(select.value)))}
+              >
                 {#each layerOptions as option (option.value)}
                   <option value={option.value}>{option.label}</option>
                 {/each}

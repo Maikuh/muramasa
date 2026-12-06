@@ -4,15 +4,17 @@ export class LibraryConflictError extends Error {
   }
 }
 
-const storageFullMessage = 'Browser storage is full. Remove Live Sets, patches, or presets you no longer need, then try again.'
+const storageFullMessage =
+  'Browser storage is full. Remove Live Sets, patches, or presets you no longer need, then try again.'
 
 function isQuotaError(error: unknown) {
-  return error instanceof DOMException && (error.name === 'QuotaExceededError' || error.name === 'NS_ERROR_DOM_QUOTA_REACHED')
+  return (
+    error instanceof DOMException &&
+    (error.name === 'QuotaExceededError' || error.name === 'NS_ERROR_DOM_QUOTA_REACHED')
+  )
 }
 
-type StoredLibrary<T> =
-  | { items: T[]; raw: string | null; invalid: number }
-  | { items: T[]; raw: undefined; invalid: 0 }
+type StoredLibrary<T> = { items: T[]; raw: string | null; invalid: number } | { items: T[]; raw: undefined; invalid: 0 }
 
 export function storedLibrary<T extends { id: string }>(key: string, isItem: (value: unknown) => value is T) {
   function read(): StoredLibrary<T> {

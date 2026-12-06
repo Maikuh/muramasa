@@ -1,6 +1,12 @@
 import {
-  mkiiDefaultBytes, originalAmpFields, originalAssignmentFields, originalDelayFields,
-  originalEffectFields, secondEffectUnmappedOffsets, originalRangeFields, originalRoutingFields,
+  mkiiDefaultBytes,
+  originalAmpFields,
+  originalAssignmentFields,
+  originalDelayFields,
+  originalEffectFields,
+  secondEffectUnmappedOffsets,
+  originalRangeFields,
+  originalRoutingFields,
   originalUtilityFields,
 } from './original-katana-layout.ts'
 import { asciiPatchName, patchImageLayout } from './patch-image.ts'
@@ -16,7 +22,9 @@ interface OriginalPatch {
 
 const chainPatterns = [0, 1, 3]
 const nameFields = Array.from({ length: 16 }, (_, index) => `patch_name${index + 1}`)
-const secondaryEffectFields = originalEffectFields.map((field, offset) => secondEffectUnmappedOffsets.includes(offset) ? '-' : field)
+const secondaryEffectFields = originalEffectFields.map((field, offset) =>
+  secondEffectUnmappedOffsets.includes(offset) ? '-' : field,
+)
 const assignmentGroups = [
   ['ExpPedalAsgn', 'ExpPedalAsgnMinMax', 'exp_pedal_assign_'],
   ['GafcExp1Asgn', 'GafcExp1AsgnMinMax', 'gafc_exp1_assign_'],
@@ -63,8 +71,12 @@ function convertOriginalPatch(patch: OriginalPatch, index: number) {
       const key = prefix + name
       if (name === '-' || !Object.hasOwn(fields, key)) return
       const value = fields[key]
-      const raw = typeof value === 'number' ? value
-        : typeof value === 'string' && /^\d+$/.test(value.trim()) ? Number(value) : NaN
+      const raw =
+        typeof value === 'number'
+          ? value
+          : typeof value === 'string' && /^\d+$/.test(value.trim())
+            ? Number(value)
+            : NaN
       const byte = key === 'chain_ptn' ? chainPatterns[raw] : raw
       if (!Number.isInteger(byte) || byte < 0 || byte > 127) {
         throw new Error(`Original Katana patch ${index + 1} has an invalid ${key} value.`)

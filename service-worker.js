@@ -16,12 +16,15 @@ self.addEventListener('message', (event) => {
 })
 
 self.addEventListener('activate', (event) => {
-  event.waitUntil((async () => {
-    const names = await caches.keys()
-    await Promise.all(names.filter((name) => name.startsWith(cachePrefix) && name !== cacheName)
-      .map((name) => caches.delete(name)))
-    await self.clients.claim()
-  })())
+  event.waitUntil(
+    (async () => {
+      const names = await caches.keys()
+      await Promise.all(
+        names.filter((name) => name.startsWith(cachePrefix) && name !== cacheName).map((name) => caches.delete(name)),
+      )
+      await self.clients.claim()
+    })(),
+  )
 })
 
 self.addEventListener('fetch', (event) => {
@@ -31,9 +34,11 @@ self.addEventListener('fetch', (event) => {
   url.search = ''
   const appNavigation = request.mode === 'navigate' && (url.href === scope || url.href === shell)
   if (!appNavigation && !assetUrls.has(request.url)) return
-  event.respondWith((async () => {
-    const cache = await caches.open(cacheName)
-    // Precache requests carry no Origin, but crossorigin asset loads do; hosts may send Vary: Origin.
-    return await cache.match(appNavigation ? shell : request, { ignoreVary: true }) ?? fetch(request)
-  })())
+  event.respondWith(
+    (async () => {
+      const cache = await caches.open(cacheName)
+      // Precache requests carry no Origin, but crossorigin asset loads do; hosts may send Vary: Origin.
+      return (await cache.match(appNavigation ? shell : request, { ignoreVary: true })) ?? fetch(request)
+    })(),
+  )
 })

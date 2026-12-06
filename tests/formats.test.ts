@@ -32,7 +32,11 @@ test('Tone Studio files preserve patch bytes and unknown fields when round-tripp
     assert.throws(() => exportTsl({ ...parsed, patches: Array(16).fill(parsed.patches[0]) }), /Split this set/)
     original.formatRev = '0000'
     const independent = patch.paramSet['UserPatch%Patch_2']
-    patch.paramSet['UserPatch%Patch_1'] = [...patch.paramSet['UserPatch%Patch_1'].slice(0, 50), ...Array(46).fill('00'), ...independent]
+    patch.paramSet['UserPatch%Patch_1'] = [
+      ...patch.paramSet['UserPatch%Patch_1'].slice(0, 50),
+      ...Array(46).fill('00'),
+      ...independent,
+    ]
     delete patch.paramSet['UserPatch%Patch_2']
     assert.deepEqual(importTsl(JSON.stringify(original), '', id).patches[0].image.Patch_2, image.Patch_2)
     original.formatRev = '0001'
@@ -63,10 +67,18 @@ test('converts original Katana tones with MkII defaults and moves the active wah
         note: 'Rock solo',
         logPatchName: 'Wah',
         params: {
-          chain_ptn: '1', preamp_a_gain: '72', delay_delay_time_h: 3, delay_delay_time_l: 116,
-          fxbox_sel_fx2b: 2, fxbox_asgn_fx2b_y: 2, fx2_on_off: 1,
-          fx2_sub_wah_type: 1, fx2_sub_wah_pedal_pos: 71, fx2_sub_wah_effect_level: 83,
-          gafc_exp2_assign_delay_max_h: 3, gafc_exp2_assign_delay_max_l: 100,
+          chain_ptn: '1',
+          preamp_a_gain: '72',
+          delay_delay_time_h: 3,
+          delay_delay_time_l: 116,
+          fxbox_sel_fx2b: 2,
+          fxbox_asgn_fx2b_y: 2,
+          fx2_on_off: 1,
+          fx2_sub_wah_type: 1,
+          fx2_sub_wah_pedal_pos: 71,
+          fx2_sub_wah_effect_level: 83,
+          gafc_exp2_assign_delay_max_h: 3,
+          gafc_exp2_assign_delay_max_l: 100,
         },
       },
       { params: { chain_ptn: 2, patch_name1: 75, patch_name2: '65' } },
@@ -85,20 +97,33 @@ test('converts original Katana tones with MkII defaults and moves the active wah
   assert.deepEqual(lead.image['Contour(1)'], [0, 50])
   assert.equal(second.image.Patch_2[0], 3)
   assert.deepEqual(second.image.PatchName.slice(0, 2), [75, 65])
-  assert.equal((lead.source?.memo as { note: string }).note, 'Rock solo')
+  assert.ok(lead.source)
+  assert.equal((lead.source.memo as { note: string }).note, 'Rock solo')
   const exported = exportTsl(set)
   assert.equal(JSON.parse(exported).device, 'KATANA MkII')
-  assert.deepEqual(importTsl(exported, '').patches.map(({ image }) => image), set.patches.map(({ image }) => image))
+  assert.deepEqual(
+    importTsl(exported, '').patches.map(({ image }) => image),
+    set.patches.map(({ image }) => image),
+  )
   assert.throws(() => importTsl(JSON.stringify({ ...source, version: '2.0.0' }), ''), /format 1.0.0/)
-  assert.throws(() => importTsl(JSON.stringify({
-    ...source, patchList: [{ params: { preamp_a_gain: 'anything' } }],
-  }), ''), /invalid preamp_a_gain/)
+  assert.throws(
+    () =>
+      importTsl(
+        JSON.stringify({
+          ...source,
+          patchList: [{ params: { preamp_a_gain: 'anything' } }],
+        }),
+        '',
+      ),
+    /invalid preamp_a_gain/,
+  )
 })
 
 test('recovers tones from a Tone Studio backup and skips empty memory entries', () => {
   const name = (text: string) => Array.from(text.padEnd(16), (char) => char.charCodeAt(0).toString(16))
   const backup = {
-    device: 'KATANA MkII', formatRev: '0003',
+    device: 'KATANA MkII',
+    formatRev: '0003',
     system: { 'System%System': ['32'] },
     userPatch: [
       { 'UserPatch%PatchName': name('Panel'), 'UserPatch%Patch_0': ['01', '0B'] },
@@ -108,12 +133,18 @@ test('recovers tones from a Tone Studio backup and skips empty memory entries', 
   }
   const set = importToneStudioBackup(JSON.stringify(backup), 'User backup')
   assert.equal(set.name, 'User backup')
-  assert.deepEqual(set.patches.map(({ image }) => patchImageName(image)), ['Panel', 'Second tone'])
+  assert.deepEqual(
+    set.patches.map(({ image }) => patchImageName(image)),
+    ['Panel', 'Second tone'],
+  )
   assert.deepEqual(set.patches[0].image.Patch_0.slice(0, 4), [1, 11, 50, 60])
   assert.deepEqual(set.patches[1].image['Contour(1)'], [0, 50])
   assert.ok(!exportTsl(set).includes('System%System'))
   assert.throws(() => importToneStudioBackup(JSON.stringify({ ...backup, userPatch: [null] }), ''), /contains no tones/)
-  assert.throws(() => importToneStudioBackup(JSON.stringify({ ...backup, userPatch: [false] }), ''), /invalid PatchName/)
+  assert.throws(
+    () => importToneStudioBackup(JSON.stringify({ ...backup, userPatch: [false] }), ''),
+    /invalid PatchName/,
+  )
   assert.throws(() => importToneStudioBackup(JSON.stringify({ ...backup, device: 'OTHER' }), ''), /Katana MkII/)
 })
 
@@ -130,17 +161,26 @@ test('memory backup restores each slot in order and stops after an unverified sl
     assert.ok(!amp.sent.some((message) => message[7] === 0x12 && message[8] === 0x10))
     const images = original.map((image, index) => renamePatchImage(image, `Backup tone ${index + 1}`))
     const names = await device.channelNames()
-    await assert.rejects(device.restoreMemories(images, [...names.slice(0, 8), 'Stale'], () => {}), /since confirmation/)
+    await assert.rejects(
+      device.restoreMemories(images, [...names.slice(0, 8), 'Stale'], () => {}),
+      /since confirmation/,
+    )
     assert.ok(!amp.sent.some((message) => message[7] === 0x12 && message[8] === 0x10))
 
     progress.length = 0
-    await assert.rejects(device.restoreMemories(images, names, (slot) => {
-      progress.push(slot)
-      if (slot === 2) amp.holdWrites = true
-    }), /Restore stopped at Bank A · CH 3. 2 earlier slots were verified/)
+    await assert.rejects(
+      device.restoreMemories(images, names, (slot) => {
+        progress.push(slot)
+        if (slot === 2) amp.holdWrites = true
+      }),
+      /Restore stopped at Bank A · CH 3. 2 earlier slots were verified/,
+    )
     assert.deepEqual(progress, [1, 2])
     const written = amp.sent.filter((message) => message[7] === 0x12 && message[8] === 0x10)
-    assert.deepEqual(written.map((message) => message[9]), [1, 2, 3])
+    assert.deepEqual(
+      written.map((message) => message[9]),
+      [1, 2, 3],
+    )
 
     amp.holdWrites = false
     progress.length = 0
@@ -184,8 +224,29 @@ test('All Data Backup captures Panel, memories, and system blocks and restores r
     assert.equal(backup.settings?.globalEq?.[0x3d], -1.5)
     assert.equal(backup.settings?.midi?.[0], 4)
     const progress: Array<string | number> = []
-    await device.restoreAmpBackup(backup, await device.channelNames(), (slot) => progress.push(slot), (section) => progress.push(section))
-    assert.deepEqual(progress, [0, 1, 2, 3, 4, 5, 6, 7, 8, 'globalEq', 'lineOut', 'powerAmpIn', 'usbAudio', 'midi', 'gafc'])
+    await device.restoreAmpBackup(
+      backup,
+      await device.channelNames(),
+      (slot) => progress.push(slot),
+      (section) => progress.push(section),
+    )
+    assert.deepEqual(progress, [
+      0,
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7,
+      8,
+      'globalEq',
+      'lineOut',
+      'powerAmpIn',
+      'usbAudio',
+      'midi',
+      'gafc',
+    ])
     const restored = await device.captureAmpBackup(() => {})
     assert.deepEqual(restored.patches, patches)
     assert.deepEqual(restored.system, { ...system, Info: [0, 5] })
@@ -207,20 +268,35 @@ test('full restore validates settings before writes and reports interrupted sett
   try {
     const names = await device.channelNames()
     const patch = renamePatchImage(await device.capturePatch(2), 'Restored tone')
-    await assert.rejects(device.restoreAmpBackup({
-      patches: [{ slot: 2, image: patch }],
-      settings: { powerAmpIn: { 1: 101 } },
-    }, names, () => {}), /Unsupported hpf frequency/)
+    await assert.rejects(
+      device.restoreAmpBackup(
+        {
+          patches: [{ slot: 2, image: patch }],
+          settings: { powerAmpIn: { 1: 101 } },
+        },
+        names,
+        () => {},
+      ),
+      /Unsupported hpf frequency/,
+    )
     assert.equal(patchImageName(await device.capturePatch(2)), 'Stored patch 2')
 
     const progress: Array<string | number> = []
-    await assert.rejects(device.restoreAmpBackup({
-      patches: [{ slot: 2, image: patch }],
-      settings: { globalEq: { 0x3d: -2 }, usbAudio: { 6: 1 }, midi: { 0: 5 } },
-    }, names, (slot) => progress.push(slot), (section) => {
-      progress.push(section)
-      amp.holdWrites = true
-    }), /Restore stopped at USB Audio. Verified memory slots: 1. Verified settings sections: 1./)
+    await assert.rejects(
+      device.restoreAmpBackup(
+        {
+          patches: [{ slot: 2, image: patch }],
+          settings: { globalEq: { 0x3d: -2 }, usbAudio: { 6: 1 }, midi: { 0: 5 } },
+        },
+        names,
+        (slot) => progress.push(slot),
+        (section) => {
+          progress.push(section)
+          amp.holdWrites = true
+        },
+      ),
+      /Restore stopped at USB Audio. Verified memory slots: 1. Verified settings sections: 1./,
+    )
     assert.deepEqual(progress, [2, 'globalEq'])
     assert.equal(systemMemory[0x3d], 20)
     assert.equal(systemMemory[6], 0)
@@ -237,20 +313,37 @@ test('older All Data Backups keep vacant slots and migrate the first global EQ',
   legacySystem[0x1e] = '14'
   const name = Array.from('Stored tone'.padEnd(16), (char) => char.charCodeAt(0).toString(16))
   const old = {
-    device: 'KATANA MkII', formatRev: '0002',
+    device: 'KATANA MkII',
+    formatRev: '0002',
     system: { 'System%System': legacySystem, 'System%Info': ['00', '01'] },
     userPatch: [null, { 'UserPatch%PatchName': name }],
   }
   const backup = decodeAmpBackup(JSON.stringify(old))
-  assert.deepEqual(backup.patches.map(({ slot }) => slot), [1])
+  assert.deepEqual(
+    backup.patches.map(({ slot }) => slot),
+    [1],
+  )
   assert.equal(backup.settings?.globalEq?.[0x31], 1)
   assert.equal(backup.settings?.globalEq?.[0x3d], -2)
   assert.ok(!backup.settings?.midi)
-  assert.throws(() => decodeAmpBackup(JSON.stringify({
-    ...old, userPatch: [...Array(9).fill(null), old.userPatch[1]],
-  })), /unknown MkII amp slot/)
-  assert.throws(() => decodeAmpBackup(JSON.stringify({
-    ...old, system: { 'System%LineoutCustom': ['ZZ'] },
-  })), /invalid LineoutCustom settings/)
+  assert.throws(
+    () =>
+      decodeAmpBackup(
+        JSON.stringify({
+          ...old,
+          userPatch: [...Array(9).fill(null), old.userPatch[1]],
+        }),
+      ),
+    /unknown MkII amp slot/,
+  )
+  assert.throws(
+    () =>
+      decodeAmpBackup(
+        JSON.stringify({
+          ...old,
+          system: { 'System%LineoutCustom': ['ZZ'] },
+        }),
+      ),
+    /invalid LineoutCustom settings/,
+  )
 })
-

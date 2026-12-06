@@ -18,19 +18,31 @@ export function mockAmp(modelCode = 0x06) {
   class Port extends EventTarget {
     name = 'KATANA'
     state = 'connected'
-    async open() { return this }
-    async close() { return this }
+    async open() {
+      return this
+    }
+    async close() {
+      return this
+    }
   }
 
   const amp = {
-    channel: 5, version: 8, holdWrites: false, rejectRecall: false,
-    droppedRecallReads: [] as string[], droppedReads: new Set<string>(), sent: [] as number[][], sentAt: [] as number[],
-    droppedChunks: new Set<number>(), beforePatchReply: undefined as (() => void) | undefined,
+    channel: 5,
+    version: 8,
+    holdWrites: false,
+    rejectRecall: false,
+    droppedRecallReads: [] as string[],
+    droppedReads: new Set<string>(),
+    sent: [] as number[][],
+    sentAt: [] as number[],
+    droppedChunks: new Set<number>(),
+    beforePatchReply: undefined as (() => void) | undefined,
   }
   const liveMemory = new Uint8Array(1992)
   const systemMemory = new Uint8Array(165)
-  const midiMemory = Uint8Array.from([0, 16, 17, 18, 19, 20, 21, 48, 49, 50, 51, 52, 4, 0, 1, 2, 3, 5, 6, 7, 8,
-    53, 54, 55, 56, 57, 58, 59, 60])
+  const midiMemory = Uint8Array.from([
+    0, 16, 17, 18, 19, 20, 21, 48, 49, 50, 51, 52, 4, 0, 1, 2, 3, 5, 6, 7, 8, 53, 54, 55, 56, 57, 58, 59, 60,
+  ])
   liveMemory.set([0, 11, 50, 50, 50, 0, 50, 60, 0], 0x10)
   liveMemory.set([8, 38, 10, 56, 48, 62, 42, 64], 0x21)
   for (const base of [0x40, 0x60]) {
@@ -74,11 +86,12 @@ export function mockAmp(modelCode = 0x06) {
   const input = new Port()
   const output = new Port()
 
-  const reply = (bytes: number[]) => queueMicrotask(() => {
-    const event = new Event('midimessage')
-    Object.defineProperty(event, 'data', { value: Uint8Array.from(bytes) })
-    input.dispatchEvent(event)
-  })
+  const reply = (bytes: number[]) =>
+    queueMicrotask(() => {
+      const event = new Event('midimessage')
+      Object.defineProperty(event, 'data', { value: Uint8Array.from(bytes) })
+      input.dispatchEvent(event)
+    })
 
   const encodedName = (name: string) => Array.from(name.padEnd(16).slice(0, 16), (letter) => letter.charCodeAt(0))
   const stored = Array.from({ length: 9 }, (_, slot) => {
@@ -158,8 +171,14 @@ export function mockAmp(modelCode = 0x06) {
       if (linear === 0) temporaryName = payload
       // MkII color commands load the selected model into the effect block.
       if (payload.length === 1) {
-        const colorGroups = [[825, 804, 0x10], [826, 807, 128], [827, 810, 384],
-          [828, 813, 640], [829, 816, 704], [829, 819, 672]]
+        const colorGroups = [
+          [825, 804, 0x10],
+          [826, 807, 128],
+          [827, 810, 384],
+          [828, 813, 640],
+          [829, 816, 704],
+          [829, 819, 672],
+        ]
         for (const [selector, assignments, base] of colorGroups) {
           const assigned = assignments + liveMemory[selector]
           if (linear === selector || linear === assigned) liveMemory[base + 1] = liveMemory[assigned]
@@ -175,11 +194,15 @@ export function mockAmp(modelCode = 0x06) {
 
   const access = Object.assign(new EventTarget(), {
     sysexEnabled: true,
-    inputs: new Map([['editor', input], ['control', Object.assign(new Port(), { name: 'KATANA CTRL' })]]),
+    inputs: new Map([
+      ['editor', input],
+      ['control', Object.assign(new Port(), { name: 'KATANA CTRL' })],
+    ]),
     outputs: new Map([['editor', Object.assign(output, { send })]]),
   })
   Object.defineProperty(globalThis, 'navigator', {
-    configurable: true, value: {
+    configurable: true,
+    value: {
       requestMIDIAccess: async (options: { sysex: boolean }) => {
         assert.deepEqual(options, { sysex: true })
         return access
@@ -189,7 +212,11 @@ export function mockAmp(modelCode = 0x06) {
   Object.defineProperty(globalThis, 'window', { configurable: true, value: { isSecureContext: true } })
 
   return {
-    amp, liveMemory, systemMemory, access, Port,
+    amp,
+    liveMemory,
+    systemMemory,
+    access,
+    Port,
     notify: reply,
     writes: () => amp.sent.filter((message) => message[7] === 0x12 && message[8] === 0x60),
     unplug() {

@@ -37,7 +37,7 @@ export class UsbConnection {
     const pending: Partial<Record<LiveBlock, Record<number, number>>> = {}
     for (const edit of this.controlEdits) {
       if (edit.kind !== 'settings' && (edit.kind === 'bypass' || !controlNeedsFullPatch(edit.block, edit.offset))) {
-        (pending[edit.block] ??= {})[edit.offset] = edit.value
+        ;(pending[edit.block] ??= {})[edit.offset] = edit.value
       }
     }
     return pending
@@ -51,10 +51,13 @@ export class UsbConnection {
     return pending
   })
 
-  readonly patchControlsBusy = $derived(this.needsRead || (this.busy && (
-    !this.controlEdits.length || this.controlEdits[0].kind === 'settings' ||
-    this.controlEdits.some((edit) => edit.kind === 'patch' && controlNeedsFullPatch(edit.block, edit.offset))
-  )))
+  readonly patchControlsBusy = $derived(
+    this.needsRead ||
+      (this.busy &&
+        (!this.controlEdits.length ||
+          this.controlEdits[0].kind === 'settings' ||
+          this.controlEdits.some((edit) => edit.kind === 'patch' && controlNeedsFullPatch(edit.block, edit.offset)))),
+  )
 
   readonly settingsControlsBusy = $derived(this.busy && this.controlEdits[0]?.kind !== 'settings')
 
@@ -73,16 +76,20 @@ export class UsbConnection {
     this.status = ''
     try {
       let connected: KatanaSession | undefined
-      connected = await KatanaSession.connect(() => {
-        if (!connected || this.session !== connected) return
-        this.end()
-        this.status = 'The USB connection ended. Reconnect the Katana to continue.'
-      }, (offset, data) => {
-        if (connected && this.session === connected) this.#schedulePatchSync(offset, data)
-      }, () => {
-        // A full read covers earlier notices. Keep notices received during the read.
-        if (connected && this.session === connected) this.#clearPatchUpdates()
-      })
+      connected = await KatanaSession.connect(
+        () => {
+          if (!connected || this.session !== connected) return
+          this.end()
+          this.status = 'The USB connection ended. Reconnect the Katana to continue.'
+        },
+        (offset, data) => {
+          if (connected && this.session === connected) this.#schedulePatchSync(offset, data)
+        },
+        () => {
+          // A full read covers earlier notices. Keep notices received during the read.
+          if (connected && this.session === connected) this.#clearPatchUpdates()
+        },
+      )
       this.session = connected
       this.snapshot = await connected.snapshot()
       this.channelNames = await connected.channelNames()
@@ -115,17 +122,22 @@ export class UsbConnection {
     this.status = ''
   }
 
-  readSettings = () => this.#run(async (device) => {
-    this.settings = await device.settings()
-    this.status = 'Read amp settings.'
-  }, 'settings')
+  readSettings = () =>
+    this.#run(async (device) => {
+      this.settings = await device.settings()
+      this.status = 'Read amp settings.'
+    }, 'settings')
 
-  readPatch = () => this.#run(async (device) => {
-    this.snapshot = await device.snapshot()
-    this.status = 'Read the current patch from the amp.'
-  })
+  readPatch = () =>
+    this.#run(async (device) => {
+      this.snapshot = await device.snapshot()
+      this.status = 'Read the current patch from the amp.'
+    })
 
-  runMemoryOperation = async <T>(operation: (device: KatanaSession) => Promise<T>, refreshNames?: 'always' | 'on-error') => {
+  runMemoryOperation = async <T>(
+    operation: (device: KatanaSession) => Promise<T>,
+    refreshNames?: 'always' | 'on-error',
+  ) => {
     const device = this.session
     if (!device || this.busy) throw new Error('Connect the Katana and wait for other USB operations to finish.')
     this.busy = true
@@ -179,19 +191,27 @@ export class UsbConnection {
   }
 
   restoreBackup = (backup: BackupRestore, names: string[], progress: (message: string) => void) =>
-    this.runMemoryOperation(async (device) => {
-      try {
-        await device.restoreAmpBackup(backup, names,
-          (slot) => progress(`Verified ${channels[slot]}…`),
-          (section) => progress(`Verified ${backupSettingTitles[section]}…`),
-        )
-      } finally {
-        await this.#refreshActiveSlot(device, backup.patches.map(({ slot }) => slot))
-        if (backup.settings && Object.keys(backup.settings).length) {
-          this.settings = undefined
+    this.runMemoryOperation(
+      async (device) => {
+        try {
+          await device.restoreAmpBackup(
+            backup,
+            names,
+            (slot) => progress(`Verified ${channels[slot]}…`),
+            (section) => progress(`Verified ${backupSettingTitles[section]}…`),
+          )
+        } finally {
+          await this.#refreshActiveSlot(
+            device,
+            backup.patches.map(({ slot }) => slot),
+          )
+          if (backup.settings && Object.keys(backup.settings).length) {
+            this.settings = undefined
+          }
         }
-      }
-    }, backup.patches.length ? 'always' : undefined)
+      },
+      backup.patches.length ? 'always' : undefined,
+    )
 
   previewPatch = (image: PatchImage) => {
     const expected = this.snapshot
@@ -215,9 +235,13 @@ export class UsbConnection {
   }
 
   enqueueControl = (edit: ControlEdit) => {
-    if (!this.session || (edit.kind === 'settings'
-      ? !this.settings || this.settingsControlsBusy
-      : !this.snapshot || this.patchControlsBusy)) return
+    if (
+      !this.session ||
+      (edit.kind === 'settings'
+        ? !this.settings || this.settingsControlsBusy
+        : !this.snapshot || this.patchControlsBusy)
+    )
+      return
     const tail = this.controlEdits.at(-1)
     // Replace an unsent edit to the same control without reordering other controls.
     const sameControl = tail?.kind === edit.kind && tail.block === edit.block && tail.offset === edit.offset
@@ -226,27 +250,35 @@ export class UsbConnection {
     this.controlEdits = [...(replace ? this.controlEdits.slice(0, -1) : this.controlEdits), edit]
     if (this.busy) return
 
-    void this.#run(async (device) => {
-      this.status = 'Updating amp…'
-      try {
-        while (this.session === device && this.controlEdits.length) {
-          const next = this.controlEdits[0]
-          if (next.kind === 'settings' && this.settings) {
-            const verified = await device.applySettings(next.block, { [next.offset]: next.value }, this.settings[next.block])
-            if (this.session === device) this.settings = { ...this.settings, [next.block]: verified }
-          } else if (next.kind !== 'settings' && this.snapshot) {
-            const verified = next.kind === 'bypass'
-              ? await device.setBlockEnabled(next.block, Boolean(next.value), this.snapshot)
-              : await device.applyControl(next.block, next.offset, next.value, this.snapshot)
-            if (this.session === device) this.snapshot = verified
+    void this.#run(
+      async (device) => {
+        this.status = 'Updating amp…'
+        try {
+          while (this.session === device && this.controlEdits.length) {
+            const next = this.controlEdits[0]
+            if (next.kind === 'settings' && this.settings) {
+              const verified = await device.applySettings(
+                next.block,
+                { [next.offset]: next.value },
+                this.settings[next.block],
+              )
+              if (this.session === device) this.settings = { ...this.settings, [next.block]: verified }
+            } else if (next.kind !== 'settings' && this.snapshot) {
+              const verified =
+                next.kind === 'bypass'
+                  ? await device.setBlockEnabled(next.block, Boolean(next.value), this.snapshot)
+                  : await device.applyControl(next.block, next.offset, next.value, this.snapshot)
+              if (this.session === device) this.snapshot = verified
+            }
+            this.controlEdits = this.controlEdits.slice(1)
           }
-          this.controlEdits = this.controlEdits.slice(1)
+          if (this.session === device) this.status = 'Changes verified on the amp.'
+        } finally {
+          this.controlEdits = []
         }
-        if (this.session === device) this.status = 'Changes verified on the amp.'
-      } finally {
-        this.controlEdits = []
-      }
-    }, edit.kind === 'settings' ? 'settings' : 'patch')
+      },
+      edit.kind === 'settings' ? 'settings' : 'patch',
+    )
   }
 
   toggleLive = (block: BypassBlock) => {
@@ -301,8 +333,15 @@ export class UsbConnection {
 
   #queuePatchSync() {
     const device = this.session
-    if (!device || !(this.#patchUpdates.size || this.#channelUpdates.size) || this.busy || this.needsRead
-      || this.#patchSyncTimer !== undefined || !this.snapshot) return
+    if (
+      !device ||
+      !(this.#patchUpdates.size || this.#channelUpdates.size) ||
+      this.busy ||
+      this.needsRead ||
+      this.#patchSyncTimer !== undefined ||
+      !this.snapshot
+    )
+      return
     this.#patchSyncTimer = window.setTimeout(() => {
       this.#patchSyncTimer = undefined
       const previous = this.snapshot

@@ -1,7 +1,13 @@
 <script lang="ts">
   import { download } from './lib/download.ts'
 
-  let { raw, invalid, label, filename, onrecover }: {
+  let {
+    raw,
+    invalid,
+    label,
+    filename,
+    onrecover,
+  }: {
     raw: string | null | undefined
     invalid: number
     label: string
@@ -21,7 +27,9 @@
 {#if raw === undefined}
   <p class="hint" role="status">Browser storage is unavailable for {label}.</p>
 {:else if invalid && raw !== null}
-  <p class="hint" role="status">{label} contains unreadable data. Download the original before keeping only the readable entries.</p>
+  <p class="hint" role="status">
+    {label} contains unreadable data. Download the original before keeping only the readable entries.
+  </p>
   <div class="page-actions">
     <button class="button" type="button" onclick={() => download(raw!, filename)}>Download original data</button>
     <button class="button" type="button" onclick={() => dialog.showModal()}>Keep readable entries</button>
@@ -31,7 +39,9 @@
 <dialog bind:this={dialog} aria-labelledby={`${id}-title`}>
   <form onsubmit={recover}>
     <h2 id={`${id}-title`}>Keep readable entries</h2>
-    <p class="hint">Replace the saved {label} with only the readable entries? Download the original first if you may need it.</p>
+    <p class="hint">
+      Replace the saved {label} with only the readable entries? Download the original first if you may need it.
+    </p>
     <div class="page-actions">
       <button class="button" type="button" onclick={() => dialog.close()}>Cancel</button>
       <button class="button primary" type="submit">Keep readable entries</button>

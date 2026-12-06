@@ -11,7 +11,8 @@ export class AppUpdates {
     const checkForUpdate = () => {
       if (document.visibilityState === 'visible') void registration?.update().catch(() => {})
     }
-    void navigator.serviceWorker.register(workerUrl)
+    void navigator.serviceWorker
+      .register(workerUrl)
       .then((registered) => {
         registration = registered
         this.#watchForUpdate(registered)
@@ -20,11 +21,15 @@ export class AppUpdates {
       .then(async (ready) => {
         // Offline reloads need the worker to control this page, which can lag behind activation.
         if (!navigator.serviceWorker.controller) {
-          await new Promise((resolve) => navigator.serviceWorker.addEventListener('controllerchange', resolve, { once: true }))
+          await new Promise((resolve) =>
+            navigator.serviceWorker.addEventListener('controllerchange', resolve, { once: true }),
+          )
         }
         this.offlineReady = ready.scope === new URL('./', workerUrl).href
       })
-      .catch(() => { this.offlineReady = false })
+      .catch(() => {
+        this.offlineReady = false
+      })
     document.addEventListener('visibilitychange', checkForUpdate)
     return () => document.removeEventListener('visibilitychange', checkForUpdate)
   }

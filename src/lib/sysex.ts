@@ -21,7 +21,7 @@ export function pack7(value: number, width: number) {
 function checksum(body: number[] | Uint8Array) {
   let sum = 0
   for (const byte of body) sum += byte
-  return (128 - sum % 128) % 128
+  return (128 - (sum % 128)) % 128
 }
 
 function frame(device: number, command: number, address: Address, data: number[]) {
@@ -39,19 +39,35 @@ export function setData(device: number, address: Address, data: number[]) {
 }
 
 export function katanaIdentity(message: Uint8Array) {
-  if (message.length !== 15 || message[0] !== 0xf0 || message[1] !== 0x7e
-    || message[3] !== 0x06 || message[4] !== 0x02 || message[5] !== 0x41
-    || message[6] !== 0x33 || message[7] !== 0x03 || message[14] !== 0xf7
-    || !message.subarray(2, 14).every(isDataByte)) return undefined
+  if (
+    message.length !== 15 ||
+    message[0] !== 0xf0 ||
+    message[1] !== 0x7e ||
+    message[3] !== 0x06 ||
+    message[4] !== 0x02 ||
+    message[5] !== 0x41 ||
+    message[6] !== 0x33 ||
+    message[7] !== 0x03 ||
+    message[14] !== 0xf7 ||
+    !message.subarray(2, 14).every(isDataByte)
+  )
+    return undefined
   return { device: message[2], modelCode: message[10] }
 }
 
 export function parseData(message: Uint8Array, device: number, address: Address, size: number) {
-  if (message.length !== size + 14 || message[0] !== 0xf0 || message[1] !== 0x41
-    || message[2] !== device || message[7] !== 0x12 || message.at(-1) !== 0xf7
-    || !katanaModel.every((byte, index) => message[index + 3] === byte)
-    || !address.every((byte, index) => message[index + 8] === byte)
-    || !message.subarray(2, -1).every(isDataByte)
-    || checksum(message.subarray(8, -2)) !== message.at(-2)) return undefined
+  if (
+    message.length !== size + 14 ||
+    message[0] !== 0xf0 ||
+    message[1] !== 0x41 ||
+    message[2] !== device ||
+    message[7] !== 0x12 ||
+    message.at(-1) !== 0xf7 ||
+    !katanaModel.every((byte, index) => message[index + 3] === byte) ||
+    !address.every((byte, index) => message[index + 8] === byte) ||
+    !message.subarray(2, -1).every(isDataByte) ||
+    checksum(message.subarray(8, -2)) !== message.at(-2)
+  )
+    return undefined
   return message.slice(12, -2)
 }

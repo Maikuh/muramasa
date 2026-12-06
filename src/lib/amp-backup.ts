@@ -3,6 +3,7 @@ import type { KatanaModel } from './katana-model.ts'
 import { parameterBytes, parameterValue, systemFields, systemRegions } from './mkii.ts'
 import type { SystemSection } from './mkii.ts'
 import type { PatchImage } from './patch-image.ts'
+import { hexByte, isHexByte } from './text.ts'
 import { encodeToneStudioPatch, readToneStudioBackup } from './tsl.ts'
 
 export const backupSystemLayout = [
@@ -37,14 +38,14 @@ type ModelSpecificBlock = 'GafcSetting' | 'SysPwrAdj'
 export type BackupSystemImage = Record<Exclude<BackupBlock, ModelSpecificBlock>, number[]>
   & Partial<Record<ModelSpecificBlock, number[]>>
 export type AmpBackupImage = { patches: (PatchImage | null)[]; system: BackupSystemImage; model: KatanaModel }
-export type StoredTone = { slot: number; image: PatchImage }
-export type BackupSettings = Partial<Record<SystemSection, Record<number, number>>>
+type StoredTone = { slot: number; image: PatchImage }
+type BackupSettings = Partial<Record<SystemSection, Record<number, number>>>
 export type BackupRestore = { patches: StoredTone[]; settings?: BackupSettings }
 
 export function encodeAmpBackup(tones: (PatchImage | null)[], image: BackupSystemImage, model?: KatanaModel) {
   const system = Object.fromEntries(backupSystemLayout.flatMap(({ key }) => image[key] ? [[
     `System%${key}`,
-    image[key].map((byte) => byte.toString(16).padStart(2, '0').toUpperCase()),
+    image[key].map(hexByte),
   ]] : []))
   const userPatch = tones.map((tone) => tone && encodeToneStudioPatch(tone).paramSet)
   return JSON.stringify({ system, userPatch, formatRev: '0003', device: 'KATANA MkII', model: model?.backupName ?? 'KATANA Mk II' })
@@ -58,9 +59,7 @@ export function decodeAmpBackup(text: string): BackupRestore {
     if (key === 'Info') continue
     const raw = system[`System%${key}`]
     if (raw === undefined) continue
-    if (!Array.isArray(raw) || !raw.slice(0, size).every(
-      (byte) => typeof byte === 'string' && /^[0-7]?[0-9a-f]$/i.test(byte),
-    )) {
+    if (!Array.isArray(raw) || !raw.slice(0, size).every(isHexByte)) {
       throw new Error(`The backup has invalid ${key} settings.`)
     }
     raw.slice(0, size).forEach((byte, offset) => image.set(base + offset, Number.parseInt(byte, 16)))

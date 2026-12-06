@@ -16,7 +16,7 @@ export function libraryId(): string {
     (byte) => byte.toString(16).padStart(2, '0')).join('')
 }
 
-export function isLiveSet(value: unknown): value is LiveSet {
+function isLiveSet(value: unknown): value is LiveSet {
   if (!value || typeof value !== 'object') return false
   const set = value as Partial<LiveSet>
   return typeof set.id === 'string' && typeof set.name === 'string' && !!set.name.trim()

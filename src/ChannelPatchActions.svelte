@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { errorMessage } from './lib/text.ts'
   import { readImportFile } from './lib/import-file.ts'
   import { download } from './lib/download.ts'
   import { memoryChannelLabel } from './lib/katana-model.ts'
@@ -51,7 +52,7 @@
       if (set.patches.length === 1) patchId = set.patches[0].id
     } catch (error) {
       if (input.files?.[0] === file && importDialog.open) {
-        importError = error instanceof Error ? error.message : 'Could not open the patch file.'
+        importError = errorMessage(error, 'Could not open the patch file.')
       }
     }
   }
@@ -67,7 +68,7 @@
       await onwrite(slot, image, destinationName)
       onstatus(`Imported ${patchImageName(image) || 'the patch'} into ${channel}. Switch away and back to load it.`)
     } catch (error) {
-      onstatus(error instanceof Error ? error.message : 'Could not import the patch.')
+      onstatus(errorMessage(error, 'Could not import the patch.'))
     }
   }
 
@@ -80,7 +81,7 @@
       download(exportTsl({ id: channel, name: patchName, patches: [{ id: channel, image }] }), filename)
       onstatus(`Exported ${channel} as ${filename}.`)
     } catch (error) {
-      onstatus(error instanceof Error ? error.message : 'Could not export the patch.')
+      onstatus(errorMessage(error, 'Could not export the patch.'))
     }
   }
 
@@ -101,7 +102,7 @@
       await onrename(slot, nextName, previous)
       onstatus(`Renamed stored ${channel} to “${nextName}”.`)
     } catch (error) {
-      onstatus(error instanceof Error ? error.message : 'Could not rename the patch.')
+      onstatus(errorMessage(error, 'Could not rename the patch.'))
     }
   }
 </script>

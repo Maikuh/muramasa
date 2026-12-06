@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { errorMessage } from './lib/text.ts'
   import LibraryRecovery from './LibraryRecovery.svelte'
   import { backupSettingSections, backupSettingTitles, decodeAmpBackup, encodeAmpBackup } from './lib/amp-backup.ts'
   import type { AmpBackupImage, BackupRestore } from './lib/amp-backup.ts'
@@ -60,7 +61,7 @@
       return true
     } catch (error) {
       savedSets = liveSetLibrary.read()
-      status = error instanceof Error ? error.message : 'The browser could not save these Live Set changes.'
+      status = errorMessage(error, 'The browser could not save these Live Set changes.')
       return false
     }
   }
@@ -91,7 +92,7 @@
       await persist(sets.map((set) => set.id === target
         ? { ...set, patches: [...set.patches, ...patches] } : set), message)
     } catch (error) {
-      status = error instanceof Error ? error.message : 'Could not capture the patch.'
+      status = errorMessage(error, 'Could not capture the patch.')
     }
   }
 
@@ -104,7 +105,7 @@
           patch.id === patchId ? { ...patch, image: renamePatchImage(patch.image, name.trim()) } : patch),
       } : set), 'Renamed the captured patch.')
     } catch (error) {
-      status = error instanceof Error ? error.message : 'Could not rename the patch.'
+      status = errorMessage(error, 'Could not rename the patch.')
     }
   }
 
@@ -203,7 +204,7 @@
       await onwrite(slot, image, names[slot] || channels[slot])
       status = `Wrote and verified ${patchImageName(image) || 'the patch'} in ${channels[slot]}.`
     } catch (error) {
-      status = error instanceof Error ? error.message : 'Could not write the patch.'
+      status = errorMessage(error, 'Could not write the patch.')
     }
   }
 
@@ -216,7 +217,7 @@
       const set = importer(await readImportFile(file), file.name.replace(/\.(tsl|alb)$/i, ''))
       if (await persist([...sets, set], `Imported ${set.patches.length} patches into ${set.name}.`)) setId = set.id
     } catch (error) {
-      status = error instanceof Error ? error.message : 'Could not import the Live Set.'
+      status = errorMessage(error, 'Could not import the Live Set.')
     }
   }
 
@@ -225,7 +226,7 @@
     try {
       download(exportTsl(selected), `${selected.name.replace(/[^\w .-]/g, '_')}.tsl`)
     } catch (error) {
-      status = error instanceof Error ? error.message : 'Could not export the Live Set.'
+      status = errorMessage(error, 'Could not export the Live Set.')
     }
   }
 
@@ -241,7 +242,7 @@
       download(encodeAmpBackup(backupImage.patches, backupImage.system, backupImage.model), `muramasa-backup-${date}.alb`)
       backupStatus = `Downloaded an amp backup with Panel, all ${count} memories, and amp-wide settings.`
     } catch (error) {
-      backupStatus = error instanceof Error ? error.message : 'Could not back up the amp.'
+      backupStatus = errorMessage(error, 'Could not back up the amp.')
     }
   }
 
@@ -262,7 +263,7 @@
       backupStatus = `Loaded ${file.name}. Review the restore before writing.`
     } catch (error) {
       if (selection === backupSelection) {
-        backupStatus = error instanceof Error ? error.message : 'Could not open the backup.'
+        backupStatus = errorMessage(error, 'Could not open the backup.')
       }
     }
   }
@@ -299,7 +300,7 @@
       await onrestore(restoreSource, restoreNames, (message) => { backupStatus = message })
       backupStatus = `Restored and verified ${restoreSource.name}.`
     } catch (error) {
-      backupStatus = error instanceof Error ? error.message : 'Could not restore the amp backup.'
+      backupStatus = errorMessage(error, 'Could not restore the amp backup.')
     }
   }
 </script>

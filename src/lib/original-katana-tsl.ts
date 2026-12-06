@@ -3,8 +3,9 @@ import {
   originalEffectFields, secondEffectUnmappedOffsets, originalRangeFields, originalRoutingFields,
   originalUtilityFields,
 } from './original-katana-layout.ts'
-import { patchImageLayout } from './patch-image.ts'
+import { asciiPatchName, patchImageLayout } from './patch-image.ts'
 import type { PatchImage, PatchRegion } from './patch-image.ts'
+import { hexByte } from './text.ts'
 
 interface OriginalPatch {
   name?: unknown
@@ -21,10 +22,6 @@ const assignmentGroups = [
   ['GafcExp1Asgn', 'GafcExp1AsgnMinMax', 'gafc_exp1_assign_'],
   ['GafcExp2Asgn', 'GafcExp2AsgnMinMax', 'gafc_exp2_assign_'],
 ] as const
-
-function byteHex(byte: number) {
-  return byte.toString(16).padStart(2, '0').toUpperCase()
-}
 
 function copyWahToPedalFx(image: PatchImage) {
   const routing = image.Patch_2
@@ -77,7 +74,7 @@ function convertOriginalPatch(patch: OriginalPatch, index: number) {
   }
 
   if (typeof patch.name === 'string' && !nameFields.some((field) => Object.hasOwn(fields, field))) {
-    const name = patch.name.replace(/[^\x20-\x7e]/g, '?').slice(0, 16).padEnd(16)
+    const name = asciiPatchName(patch.name, '?').padEnd(16)
     image.PatchName = Array.from(name, (character) => character.charCodeAt(0))
   }
   transfer('PatchName', nameFields)
@@ -101,7 +98,7 @@ function convertOriginalPatch(patch: OriginalPatch, index: number) {
     ...(typeof patch.note === 'string' && patch.note ? { note: patch.note } : {}),
     ...(typeof patch.logPatchName === 'string' && patch.logPatchName ? { logPatchName: patch.logPatchName } : {}),
   }
-  const paramSet = Object.fromEntries(patchImageLayout.map(({ key }) => [`UserPatch%${key}`, image[key].map(byteHex)]))
+  const paramSet = Object.fromEntries(patchImageLayout.map(({ key }) => [`UserPatch%${key}`, image[key].map(hexByte)]))
   return { memo, paramSet }
 }
 

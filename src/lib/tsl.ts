@@ -5,6 +5,7 @@ import { mkiiDefaultBytes } from './original-katana-layout.ts'
 import { convertOriginalTsl } from './original-katana-tsl.ts'
 import { gafcPatchLayout, patchImageLayout, soloDelayLayout } from './patch-image.ts'
 import type { PatchImage } from './patch-image.ts'
+import { hexByte, isHexByte } from './text.ts'
 
 const device = 'KATANA MkII'
 const revision = '0002'
@@ -16,8 +17,6 @@ function object(value: unknown): Record<string, unknown> | undefined {
 }
 
 const keyFor = (block: string) => `UserPatch%${block}`
-const hex = (byte: number) => byte.toString(16).padStart(2, '0').toUpperCase()
-const isHex = (byte: unknown): byte is string => typeof byte === 'string' && /^[0-7]?[0-9a-f]$/i.test(byte)
 
 function parseFile(text: string) {
   try {
@@ -98,14 +97,14 @@ function readMkIIPatch(cell: unknown, index: number, formatRev: string, fillMiss
     const stored = params[keyFor(key)]
     const bytes = stored === undefined && fillMissingBlocks && key !== 'PatchName' ? [] : stored
     if (!Array.isArray(bytes) || (!fillMissingBlocks && bytes.length < size) || (key === 'PatchName' && bytes.length !== size)
-      || !bytes.slice(0, size).every(isHex)) {
+      || !bytes.slice(0, size).every(isHexByte)) {
       throw new Error(`Patch ${index + 1} has missing or invalid ${key} data.`)
     }
     const supplied = bytes.slice(0, size).map((byte) => Number.parseInt(byte, 16))
     image[key] = supplied.length < size ? [...supplied, ...mkiiDefaultBytes(key).slice(supplied.length)] : supplied
     if (key === 'Patch_Mk2V2') {
       const delay = bytes.slice(size, size + soloDelayLayout.size)
-      if (delay.length === soloDelayLayout.size && delay.every(isHex)) {
+      if (delay.length === soloDelayLayout.size && delay.every(isHexByte)) {
         image.SoloDelay = delay.map((byte) => Number.parseInt(byte, 16))
       }
     }
@@ -114,7 +113,7 @@ function readMkIIPatch(cell: unknown, index: number, formatRev: string, fillMiss
     const stored = params[keyFor(key)]
     if (!Array.isArray(stored) || stored.length < size) continue
     const bytes = stored.slice(0, size)
-    if (bytes.every(isHex)) image[key] = bytes.map((byte) => Number.parseInt(byte, 16))
+    if (bytes.every(isHexByte)) image[key] = bytes.map((byte) => Number.parseInt(byte, 16))
   }
   return { image, source: { ...item, paramSet: params } }
 }
@@ -130,7 +129,7 @@ export function encodeToneStudioPatch(image: PatchImage, source?: Record<string,
     // Tone Studio appends Solo Delay to the existing MkII Solo EQ block.
     const delay = key === 'Patch_Mk2V2' ? image.SoloDelay ?? [] : []
     const end = Array.isArray(stored) ? stored.slice(size + delay.length) : []
-    paramSet[paramKey] = [...bytes.map(hex), ...delay.map(hex), ...end]
+    paramSet[paramKey] = [...bytes.map(hexByte), ...delay.map(hexByte), ...end]
   }
   return { memo: '', ...source, paramSet }
 }

@@ -1,6 +1,8 @@
 <script lang="ts">
+  import { errorMessage } from './lib/text.ts'
   import type { Snapshot } from './lib/katana.ts'
   import { channels, memoryChannelLabel } from './lib/katana-model.ts'
+  import { asciiPatchName } from './lib/patch-image.ts'
 
   let { source, slots, names, disabled, onwrite, onstatus }: {
     source: Snapshot
@@ -24,7 +26,7 @@
     sourceSlot = source.slot
     destination = slots.includes(sourceSlot) ? sourceSlot : 0
     destinationNames = [...names]
-    name = source.name.replace(/[^\x20-\x7e]/g, ' ').trim().slice(0, 16) || 'Untitled'
+    name = asciiPatchName(source.name.trim(), ' ').trim() || 'Untitled'
     dialog.showModal()
     cancelButton.focus()
   }
@@ -46,7 +48,7 @@
       await onwrite(sourceSlot, slot, patchName, destinationNames[slot] || channels[slot])
       onstatus(`Saved “${patchName}” to ${label} and verified it on the amp.`)
     } catch (error) {
-      onstatus(error instanceof Error ? error.message : 'Could not save the current sound to the amp.')
+      onstatus(errorMessage(error, 'Could not save the current sound to the amp.'))
     }
   }
 </script>

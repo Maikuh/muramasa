@@ -17,7 +17,7 @@ function level(key: string, label: string): Control {
   return { key, label, min: 0, max: 100 }
 }
 
-export const delayTime: Control = {
+const delayTime: Control = {
   key: 'time', label: 'Delay time', min: MIN_DELAY, max: MAX_DELAY, unit: 'ms',
 }
 
@@ -55,7 +55,7 @@ export const blocks: Record<BlockId, { label: string; symbol: string; types: str
   },
 }
 
-export interface BlockSettings {
+interface BlockSettings {
   type: string
   enabled: boolean
   values: Record<string, number>

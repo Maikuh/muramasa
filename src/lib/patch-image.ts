@@ -58,6 +58,10 @@ export function decodePatchName(bytes: Iterable<number>) {
   return String.fromCharCode(...bytes).replace(/[\x00-\x1f\x7f]/g, '').trim()
 }
 
+export function asciiPatchName(text: string, replacement: string) {
+  return text.replace(/[^\x20-\x7e]/g, replacement).slice(0, 16)
+}
+
 export function patchImageName(image: PatchImage) {
   return decodePatchName(image.PatchName)
 }

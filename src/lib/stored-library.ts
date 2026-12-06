@@ -1,4 +1,4 @@
-export type StoredLibrary<T> =
+type StoredLibrary<T> =
   | { items: T[]; raw: string | null; invalid: number }
   | { items: T[]; raw: undefined; invalid: 0 }
 

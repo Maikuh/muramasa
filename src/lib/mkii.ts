@@ -76,7 +76,7 @@ export const effectColorLayout = {
   delay2: { assignment: 15, selector: 25, models: delayTypes },
 } as const
 export type ColorBlock = keyof typeof effectColorLayout
-export const effectColorBlocks = Object.keys(effectColorLayout) as ColorBlock[]
+const effectColorBlocks = Object.keys(effectColorLayout) as ColorBlock[]
 export const layerOffset = 18
 export const layerOptions = options(['Delay 2', 'Delay 2 + Reverb', 'Reverb'])
 
@@ -588,15 +588,6 @@ export function expressionRangeAssignment(offset: number) {
       return offset === heel || offset === heel + range.width
     })
     if (index >= 0) return input.parameter + index
-  }
-}
-
-export function expressionAssignmentLimits(offset: number) {
-  for (const input of expressionInputs) {
-    const range = expressionRanges[offset - input.parameter]
-    if (!range) continue
-    const heel = input.limits + range.min
-    return [heel, heel + range.width] as const
   }
 }
 

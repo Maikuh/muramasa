@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { errorMessage } from './lib/text.ts'
   import { onDestroy, onMount } from 'svelte'
   import licenseUrl from '../LICENSE.txt?url'
   import noticesUrl from '../THIRD_PARTY_NOTICES.txt?url&no-inline'
@@ -155,7 +156,7 @@
       saveDialog.close()
     } catch (error) {
       savedLibrary = demoLibrary.read()
-      saveError = error instanceof Error ? error.message : 'The browser could not save this preset.'
+      saveError = errorMessage(error, 'The browser could not save this preset.')
     } finally {
       savingTone = false
     }
@@ -174,7 +175,7 @@
       status = `Saved “${edited.name}” in this browser.`
     } catch (error) {
       savedLibrary = demoLibrary.read()
-      status = error instanceof Error ? error.message : 'The browser could not save this preset.'
+      status = errorMessage(error, 'The browser could not save this preset.')
     } finally {
       savingTone = false
     }
@@ -191,7 +192,7 @@
   }
 
   function errorText(error: unknown) {
-    return error instanceof Error ? error.message : 'The Katana connection failed.'
+    return errorMessage(error, 'The Katana connection failed.')
   }
 
   const patchUpdates = new Map<number, number>()

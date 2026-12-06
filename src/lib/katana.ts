@@ -1,3 +1,4 @@
+import { errorMessage } from './text.ts'
 import { identityRequest, katanaIdentity, parseData, requestData, setData, unpack7 } from './sysex.ts'
 import type { Address } from './sysex.ts'
 import { channels, hasSlot, katanaModel } from './katana-model.ts'
@@ -408,7 +409,7 @@ export class KatanaSession {
         try {
           await this.writeStoredPatch(slot, image, expectedNames[slot])
         } catch (error) {
-          const reason = error instanceof Error ? error.message : 'The amp write failed.'
+          const reason = errorMessage(error, 'The amp write failed.')
           const finished = index === 0 ? 'No earlier slots were written.'
             : index === 1 ? 'One earlier slot was verified.' : `${index} earlier slots were verified.`
           throw new Error(`Restore stopped at ${channels[slot]}. ${finished} ${reason}`, { cause: error })
@@ -419,7 +420,7 @@ export class KatanaSession {
         try {
           await this.writeSettings(section, values, current)
         } catch (error) {
-          const reason = error instanceof Error ? error.message : 'The settings write failed.'
+          const reason = errorMessage(error, 'The settings write failed.')
           throw new Error(`Restore stopped at ${backupSettingTitles[section]}. Verified memory slots: ${patches.length}. Verified settings sections: ${index}. Inspect the amp before retrying. ${reason}`, { cause: error })
         }
         onSettings?.(section)
@@ -709,7 +710,7 @@ export class KatanaSession {
       return verified
     } catch (error) {
       if (sent === 0) throw error
-      const message = error instanceof Error ? error.message : 'The amp did not confirm the edit.'
+      const message = errorMessage(error, 'The amp did not confirm the edit.')
       throw new Error(`${message} Read the current patch to see which changes took effect.`, { cause: error })
     }
   }

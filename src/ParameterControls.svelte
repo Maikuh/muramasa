@@ -1,5 +1,6 @@
 <script lang="ts">
   import KnobControl from './KnobControl.svelte'
+  import { keyboardSafeSelect } from './lib/keyboard-safe-select.ts'
   import type { Parameter } from './lib/mkii.ts'
 
   interface Props {
@@ -20,10 +21,10 @@
       {@const value = valueFor(field)}
       {@const choices = field.options ?? []}
       {@const groups = [...new Set(choices.flatMap((choice) => choice.group ? [choice.group] : []))]}
+      {@const handlers = keyboardSafeSelect((select) => onupdate(field.offset, Number(select.value)))}
       <label class="type-select">
         <span>{field.label}</span>
-        <select {value} {disabled}
-          onchange={(event) => onupdate(field.offset, Number(event.currentTarget.value))}>
+        <select {value} {disabled} {...handlers}>
           {#if !choices.some((option) => option.value === value)}
             <option value={value} disabled>Value {value}</option>
           {/if}

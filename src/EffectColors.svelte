@@ -1,6 +1,7 @@
 <script lang="ts">
   import { effectColors, effectColorLayout, layerOffset, layerOptions } from './lib/mkii.ts'
   import type { ColorBlock } from './lib/mkii.ts'
+  import { keyboardSafeSelect } from './lib/keyboard-safe-select.ts'
 
   interface Props {
     block: ColorBlock
@@ -35,7 +36,7 @@
         <div class="color-assignment">
           <label class="type-select">
             <span>{color} model</span>
-            <select value={current} disabled={busy} onchange={(event) => onchange(offset, Number(event.currentTarget.value))}>
+            <select value={current} disabled={busy} {...keyboardSafeSelect((select) => onchange(offset, Number(select.value)))}>
               {#if !layout.models.some(({ value }) => value === current)}
                 <option value={current} disabled>Type {current}</option>
               {/if}
@@ -47,7 +48,7 @@
             <label class="type-select">
               <span>{color} layer</span>
               <select value={values[layer]} disabled={busy}
-                onchange={(event) => onchange(layer, Number(event.currentTarget.value))}>
+                {...keyboardSafeSelect((select) => onchange(layer, Number(select.value)))}>
                 {#each layerOptions as option (option.value)}
                   <option value={option.value}>{option.label}</option>
                 {/each}

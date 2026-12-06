@@ -1,5 +1,6 @@
 import { expect, test } from '@playwright/test'
 import type { Page } from '@playwright/test'
+import { gafcPatchLayout, patchImageLayout } from '../../src/lib/patch-image.ts'
 
 const liveSetsKey = 'muramasa.live-sets.v1'
 const demoKey = 'tone-relay.library.v1'
@@ -48,6 +49,37 @@ test('adds to Live Sets saved elsewhere but rejects a stale rename', async ({ pa
   await expect(page.getByText(/Another tab changed this library/)).toBeVisible()
   await expect(name).toHaveValue('This tab')
   expect(await stored()).toMatchObject([{ name: 'Renamed elsewhere' }, { name: 'This tab' }])
+})
+
+function storedPatch(id: string, name: string) {
+  const image = Object.fromEntries([...patchImageLayout, ...gafcPatchLayout].map(({ key, size }) => [key, Array(size).fill(0)]))
+  image.PatchName = Array.from(name.padEnd(16), (letter) => letter.charCodeAt(0))
+  return { id, image }
+}
+
+test('runs a Live Set action only after Apply', async ({ page }) => {
+  const sets = [
+    { id: 'gig', name: 'Gig', patches: [storedPatch('one', 'One'), storedPatch('two', 'Two')] },
+    { id: 'spare', name: 'Spare', patches: [] },
+  ]
+  await page.addInitScript(({ key, sets }) => {
+    if (!localStorage.getItem(key)) localStorage.setItem(key, JSON.stringify(sets))
+  }, { key: liveSetsKey, sets })
+  await page.goto('/')
+  await openLibrary(page)
+  const actions = page.getByRole('combobox', { name: 'Actions for One' })
+  await actions.selectOption({ label: 'Move down' })
+  const stored = () => page.evaluate((key) => JSON.parse(localStorage.getItem(key)!), liveSetsKey)
+  expect((await stored())[0].patches.map(({ id }: { id: string }) => id)).toEqual(['one', 'two'])
+  await actions.locator('xpath=ancestor::div[contains(@class, "action-picker")]').getByRole('button', { name: 'Apply' }).click()
+  await expect(page.getByText('Reordered the Live Set.')).toBeVisible()
+  expect((await stored())[0].patches.map(({ id }: { id: string }) => id)).toEqual(['two', 'one'])
+
+  await page.getByRole('combobox', { name: 'Actions for One' }).selectOption('copy:spare')
+  await page.getByRole('combobox', { name: 'Actions for One' }).locator('xpath=ancestor::div[contains(@class, "action-picker")]')
+    .getByRole('button', { name: 'Apply' }).click()
+  await expect(page.getByText('Copied 1 patch.')).toBeVisible()
+  expect((await stored())[1].patches).toHaveLength(1)
 })
 
 test('preserves unreadable storage until the user explicitly recovers', async ({ page }) => {
@@ -420,6 +452,26 @@ test('sends patch and amp settings as soon as a dropdown option is chosen', asyn
   await expect(page.locator('html')).toHaveAttribute('data-system-write', '1')
   await expect(page.getByText('Changes verified on the amp.')).toBeVisible()
   await expect(airFeel).toHaveValue('1')
+})
+
+test('sends a keyboard-browsed dropdown choice once, on blur', async ({ page }) => {
+  await page.addInitScript(installAmp, { holdFirstSystemRead: false })
+  await page.goto('/')
+  await page.getByRole('button', { name: 'Connect USB', exact: true }).click()
+  await expect(page.getByRole('heading', { name: 'Current patch 5' })).toBeVisible()
+  await page.getByRole('button', { name: 'Edit routing' }).click()
+  const pattern = page.getByRole('combobox', { name: 'Chain pattern' })
+  await pattern.focus()
+  await pattern.dispatchEvent('keydown', { key: 'ArrowDown' })
+  await pattern.selectOption({ label: 'Chain 2-1' })
+  await pattern.dispatchEvent('keydown', { key: 'ArrowDown' })
+  await pattern.selectOption({ label: 'Chain 3-1' })
+  await page.waitForTimeout(200)
+  await expect(page.locator('html')).not.toHaveAttribute('data-patch-writes', /.+/)
+  await pattern.blur()
+  await expect(page.locator('html')).toHaveAttribute('data-patch-writes', '1')
+  await expect(page.getByText('Changes verified on the amp.')).toBeVisible()
+  await expect(pattern).toHaveValue('2')
 })
 
 test('drops queued edits if the amp changes channels during readback', async ({ page }) => {

@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onMount } from 'svelte'
   import { errorMessage } from './lib/text.ts'
+  import ActionPicker from './ActionPicker.svelte'
   import LibraryRecovery from './LibraryRecovery.svelte'
   import { backupSettingSections, backupSettingTitles, decodeAmpBackup, encodeAmpBackup } from './lib/amp-backup.ts'
   import type { AmpBackupImage, BackupRestore } from './lib/amp-backup.ts'
@@ -181,6 +182,13 @@
     }), `${copy ? 'Copied' : 'Moved'} ${patches.length} ${patches.length === 1 ? 'patch' : 'patches'}.`)) {
       clearSelection(patchIds)
     }
+  }
+
+  function transferActions(currentSet: string) {
+    return [
+      ...sets.map((set) => ({ value: `copy:${set.id}`, label: set.name, group: 'Copy to Live Set' })),
+      ...sets.filter(({ id }) => id !== currentSet).map((set) => ({ value: `move:${set.id}`, label: set.name, group: 'Move to Live Set' })),
+    ]
   }
 
   function clearSelection(patchIds: string[]) {
@@ -374,26 +382,20 @@
           <input type="text" value={selected.name} required maxlength="64"
             onchange={(event) => renameSet(event.currentTarget)} />
         </label>
-        <label class="type-select">
-          <span>Live Set actions</span>
-          <select value="" disabled={busy} onchange={(event) => {
-            const select = event.currentTarget
-            const action = select.value
-            select.value = ''
-            if (action === 'remove') confirmRemove(selected.name)
-            else if (action === 'restore') confirmRestore({
-              name: selected.name,
-              patches: selected.patches.map(({ image }, index) => ({ slot: memorySlots[index], image })),
-            })
-            else if (action) moveSet(Number(action))
-          }}>
-            <option value="">Choose an action</option>
-            {#if sets[0]?.id !== selected.id}<option value="-1">Move set up</option>{/if}
-            {#if sets.at(-1)?.id !== selected.id}<option value="1">Move set down</option>{/if}
-            {#if connected && selected.patches.length === memorySlots.length}<option value="restore">Review all {memorySlots.length} for restore</option>{/if}
-            <option value="remove">Remove set</option>
-          </select>
-        </label>
+        <ActionPicker label="Live Set actions" placeholder="Choose an action" disabled={busy} actions={[
+          ...(sets[0]?.id !== selected.id ? [{ value: '-1', label: 'Move set up' }] : []),
+          ...(sets.at(-1)?.id !== selected.id ? [{ value: '1', label: 'Move set down' }] : []),
+          ...(connected && selected.patches.length === memorySlots.length
+            ? [{ value: 'restore', label: `Review all ${memorySlots.length} for restore` }] : []),
+          { value: 'remove', label: 'Remove set' },
+        ]} onapply={(action) => {
+          if (action === 'remove') confirmRemove(selected.name)
+          else if (action === 'restore') confirmRestore({
+            name: selected.name,
+            patches: selected.patches.map(({ image }, index) => ({ slot: memorySlots[index], image })),
+          })
+          else moveSet(Number(action))
+        }} />
       </div>
       <div class="live-set-actions">
         <label class="type-select">
@@ -410,31 +412,14 @@
       </div>
       {#if selected.patches.length}
         {#if selection.length}
-          <label class="type-select">
-            <span>{selection.length} selected</span>
-            <select value="" disabled={busy} onchange={(event) => {
-              const select = event.currentTarget
-              const [action, target] = select.value.split(':')
-              select.value = ''
+          <ActionPicker label={`${selection.length} selected`} placeholder="Choose an action for the selection" disabled={busy}
+            actions={[...transferActions(selected.id), { value: 'remove', label: 'Remove selected patches' }, { value: 'clear', label: 'Clear selection' }]}
+            onapply={(choice) => {
+              const [action, target] = choice.split(':')
               if (action === 'remove') confirmRemove(`${selection.length} selected ${selection.length === 1 ? 'patch' : 'patches'}`, selection)
               else if (action === 'clear') checked = []
               else if (target) transfer(selection, target, action === 'copy')
-            }}>
-              <option value="">Choose an action for the selection</option>
-              <optgroup label="Copy to Live Set">
-                {#each sets as set (set.id)}<option value={`copy:${set.id}`}>{set.name}</option>{/each}
-              </optgroup>
-              {#if sets.length > 1}
-                <optgroup label="Move to Live Set">
-                  {#each sets as set (set.id)}
-                    {#if set.id !== selected.id}<option value={`move:${set.id}`}>{set.name}</option>{/if}
-                  {/each}
-                </optgroup>
-              {/if}
-              <option value="remove">Remove selected patches</option>
-              <option value="clear">Clear selection</option>
-            </select>
-          </label>
+            }} />
         {/if}
         <ul class="captured-patches" aria-label="Captured patches">
           {#each selected.patches as patch, index (patch.id)}
@@ -448,32 +433,17 @@
                 <span>Patch name</span>
                 <input type="text" value={name} maxlength="16" onchange={(event) => rename(patch.id, event.currentTarget, name)} />
               </label>
-              <label class="type-select">
-                <span>Patch actions</span>
-                <select value="" aria-label={`Actions for ${name}`} disabled={busy} onchange={(event) => {
-                  const select = event.currentTarget
-                  const [action, target] = select.value.split(':')
-                  select.value = ''
-                  if (action === 'position') movePatch(patch.id, Number(target))
-                  else if (action === 'remove') confirmRemove(name, [patch.id])
-                  else if (target) transfer([patch.id], target, action === 'copy')
-                }}>
-                  <option value="">Choose an action</option>
-                  {#if index > 0}<option value={`position:${index - 1}`}>Move up</option>{/if}
-                  {#if index < selected.patches.length - 1}<option value={`position:${index + 1}`}>Move down</option>{/if}
-                  <optgroup label="Copy to Live Set">
-                    {#each sets as set (set.id)}<option value={`copy:${set.id}`}>{set.name}</option>{/each}
-                  </optgroup>
-                  {#if sets.length > 1}
-                    <optgroup label="Move to Live Set">
-                      {#each sets as set (set.id)}
-                        {#if set.id !== selected.id}<option value={`move:${set.id}`}>{set.name}</option>{/if}
-                      {/each}
-                    </optgroup>
-                  {/if}
-                  <option value="remove">Remove patch</option>
-                </select>
-              </label>
+              <ActionPicker label={`Actions for ${name}`} placeholder="Choose an action" disabled={busy} actions={[
+                ...(index > 0 ? [{ value: `position:${index - 1}`, label: 'Move up' }] : []),
+                ...(index < selected.patches.length - 1 ? [{ value: `position:${index + 1}`, label: 'Move down' }] : []),
+                ...transferActions(selected.id),
+                { value: 'remove', label: 'Remove patch' },
+              ]} onapply={(choice) => {
+                const [action, target] = choice.split(':')
+                if (action === 'position') movePatch(patch.id, Number(target))
+                else if (action === 'remove') confirmRemove(name, [patch.id])
+                else if (target) transfer([patch.id], target, action === 'copy')
+              }} />
               <button class="button" type="button" disabled={!connected || busy}
                 aria-label={`Try ${name} on amp`} onclick={() => confirmPreview(patch.image)}>Try on amp</button>
               <button class="button" type="button" disabled={!connected || busy}

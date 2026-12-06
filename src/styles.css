@@ -535,3 +535,4 @@ dialog .page-actions { margin-top: 17px; }
   *, *::before, *::after { transition: none !important; }
 }
 .update-ready { display: inline-flex; align-items: center; gap: 8px; color: var(--accent); }
+.action-picker { display: flex; align-items: end; gap: 8px; }

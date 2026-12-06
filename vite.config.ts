@@ -1,10 +1,10 @@
 import { createHash } from 'node:crypto'
-import { readFileSync } from 'node:fs'
+import { readdirSync, readFileSync } from 'node:fs'
 import { svelte } from '@sveltejs/vite-plugin-svelte'
 import { defineConfig } from 'vite'
 import type { Plugin } from 'vite'
 
-const publicAssets = ['brand-mark.svg', 'manifest.webmanifest', 'app-192.png', 'app-512.png']
+const publicAssets = readdirSync(new URL('./public', import.meta.url)).filter((name) => !name.startsWith('.')).sort()
 
 const offline: Plugin = {
   name: 'muramasa-offline',

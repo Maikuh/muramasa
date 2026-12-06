@@ -40,6 +40,9 @@ class KatanaReplyTimeout extends Error {
   }
 }
 
+// The edit was refused before anything was sent, so the amp still matches the snapshot.
+export class EditRejectedError extends Error {}
+
 export interface Snapshot {
   slot: number
   channel: string
@@ -52,13 +55,17 @@ type PatchChanged = (offset: number | undefined, data: Uint8Array) => void
 
 function parameterEdits(fields: Parameter[], draft: Record<number, number>, previous: Uint8Array) {
   if (Object.keys(draft).some((offset) => !fields.some((field) => field.offset === Number(offset)))) {
-    throw new Error('The selected section does not support that control.')
+    throw new EditRejectedError('The selected section does not support that control.')
   }
   // Follow the device map's write order so preset data is set before activating it.
   return fields.filter((field) => Object.hasOwn(draft, field.offset))
     .map((field) => {
       const value = draft[field.offset]
-      return { field, value, bytes: parameterBytes(field, value) }
+      try {
+        return { field, value, bytes: parameterBytes(field, value) }
+      } catch (error) {
+        throw new EditRejectedError(errorMessage(error, 'Unsupported value.'), { cause: error })
+      }
     })
     .filter(({ field, value }) => parameterValue(previous, field) !== value)
 }
@@ -635,7 +642,7 @@ export class KatanaSession {
 
   private async writeBlockEnabled(block: BypassBlock, enabled: boolean, expected: Snapshot): Promise<Snapshot> {
     if (!supportsPatchField(this.model, block, bypassOffset)) {
-      throw new Error(block === 'loop' ? 'This Katana does not have an effects loop.' : 'Solo Delay requires a Katana-Artist MkII.')
+      throw new EditRejectedError(block === 'loop' ? 'This Katana does not have an effects loop.' : 'Solo Delay requires a Katana-Artist MkII.')
     }
     const { base, fields: [field] } = regions[block]
     const address = patchAddress(base + bypassOffset)
@@ -669,12 +676,12 @@ export class KatanaSession {
 
     const typeOffset = modelOffset(block)
     if (typeOffset !== undefined && edits.length > 1 && edits.some(({ field }) => field.offset === typeOffset)) {
-      throw new Error('Apply the effect type before changing its parameters.')
+      throw new EditRejectedError('Apply the effect type before changing its parameters.')
     }
     if (block === 'assignments' && edits.some(({ field }) => {
       const selector = expressionRangeAssignment(field.offset)
       return selector !== undefined && edits.some(({ field: other }) => other.offset === selector)
-    })) throw new Error('Apply the pedal parameter before adjusting its heel and toe values.')
+    })) throw new EditRejectedError('Apply the pedal parameter before adjusting its heel and toe values.')
 
     if (!edits.length && !fullReadback) return expected
 
@@ -725,9 +732,8 @@ export class KatanaSession {
       if (this.editorEnabled && this.output.state === 'connected') {
         this.output.send(setData(this.device!, editorMode, [0]))
       }
-    } catch (error) {
-      // The output can disappear between the state check and send.
-      if (!(error instanceof DOMException && error.name === 'InvalidStateError')) throw error
+    } catch {
+      // The output can disappear between the state check and send. Closing must still finish.
     } finally {
       void this.input.close().catch(() => {})
       void this.output.close().catch(() => {})

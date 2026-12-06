@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { onMount } from 'svelte'
   import { errorMessage } from './lib/text.ts'
   import LibraryRecovery from './LibraryRecovery.svelte'
   import { backupSettingSections, backupSettingTitles, decodeAmpBackup, encodeAmpBackup } from './lib/amp-backup.ts'
@@ -54,6 +55,8 @@
   const selected = $derived(sets.find(({ id }) => id === setId) ?? sets[0])
   const selection = $derived(selected?.patches.filter(({ id }) => checked.includes(id)).map(({ id }) => id) ?? [])
 
+  onMount(() => liveSetLibrary.watch(() => { savedSets = liveSetLibrary.read() }))
+
   async function persist(next: LiveSet[], message: string, recover = false) {
     try {
       savedSets = await liveSetLibrary.save(savedSets, next, recover)
@@ -96,23 +99,28 @@
     }
   }
 
-  async function rename(patchId: string, name: string) {
+  async function rename(patchId: string, input: HTMLInputElement, previous: string) {
     if (!selected) return
     const target = selected
+    let renamed = false
     try {
-      await persist(sets.map((set) => set.id === target.id ? {
+      renamed = await persist(sets.map((set) => set.id === target.id ? {
         ...set, patches: set.patches.map((patch) =>
-          patch.id === patchId ? { ...patch, image: renamePatchImage(patch.image, name.trim()) } : patch),
+          patch.id === patchId ? { ...patch, image: renamePatchImage(patch.image, input.value.trim()) } : patch),
       } : set), 'Renamed the captured patch.')
     } catch (error) {
       status = errorMessage(error, 'Could not rename the patch.')
     }
+    if (!renamed) input.value = previous
   }
 
-  async function renameSet(name: string) {
+  async function renameSet(input: HTMLInputElement) {
     const target = selected
-    if (!target || !name.trim()) return
-    await persist(sets.map((set) => set.id === target.id ? { ...set, name: name.trim() } : set), 'Renamed the Live Set.')
+    if (!target) return
+    const name = input.value.trim()
+    if (!name || !await persist(sets.map((set) => set.id === target.id ? { ...set, name } : set), 'Renamed the Live Set.')) {
+      input.value = target.name
+    }
   }
 
   async function moveSet(direction: number) {
@@ -341,7 +349,7 @@
         <label class="type-select">
           <span>Live Set name</span>
           <input type="text" value={selected.name} required maxlength="64"
-            onchange={(event) => renameSet(event.currentTarget.value)} />
+            onchange={(event) => renameSet(event.currentTarget)} />
         </label>
         <label class="type-select">
           <span>Live Set actions</span>
@@ -415,7 +423,7 @@
               {/if}
               <label class="type-select">
                 <span>Patch name</span>
-                <input type="text" value={name} maxlength="16" onchange={(event) => rename(patch.id, event.currentTarget.value)} />
+                <input type="text" value={name} maxlength="16" onchange={(event) => rename(patch.id, event.currentTarget, name)} />
               </label>
               <label class="type-select">
                 <span>Patch actions</span>

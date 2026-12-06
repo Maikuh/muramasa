@@ -42,5 +42,14 @@ export function storedLibrary<T extends { id: string }>(key: string, isItem: (va
     })
   }
 
-  return { read, save }
+  // Another tab saved this library. Returns a function that stops listening.
+  function watch(changed: () => void) {
+    const listener = (event: StorageEvent) => {
+      if (event.key === key || event.key === null) changed()
+    }
+    window.addEventListener('storage', listener)
+    return () => window.removeEventListener('storage', listener)
+  }
+
+  return { read, save, watch }
 }

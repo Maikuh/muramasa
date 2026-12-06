@@ -15,7 +15,8 @@
   const id = $props.id()
   let drag: { pointer: number; x: number; y: number; value: number } | undefined
   let preview = $state<number>()
-  const displayValue = $derived(preview ?? value)
+  let deferred = $state<number>()
+  const displayValue = $derived(preview ?? deferred ?? value)
   const fraction = $derived((displayValue - min) / (max - min))
 
   function start(event: PointerEvent) {
@@ -41,8 +42,17 @@
     const next = preview
     drag = undefined
     preview = undefined
-    if (event.type === 'pointerup' && !disabled && next !== undefined && next !== value) onupdate(next)
+    if (event.type !== 'pointerup' || next === undefined || next === value) return
+    if (disabled) deferred = next
+    else onupdate(next)
   }
+
+  $effect(() => {
+    if (disabled || deferred === undefined) return
+    const next = deferred
+    deferred = undefined
+    if (next !== value) onupdate(next)
+  })
 
   function enter(input: HTMLInputElement) {
     const entered = input.valueAsNumber

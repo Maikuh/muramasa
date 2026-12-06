@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { afterEach, test } from 'bun:test'
 import { backupSystemLayout, decodeAmpBackup, encodeAmpBackup } from '../src/lib/amp-backup.ts'
-import { KatanaSession, usbUnavailableReason } from '../src/lib/katana.ts'
+import { EditRejectedError, KatanaSession, usbUnavailableReason } from '../src/lib/katana.ts'
 import { channels } from '../src/lib/katana-model.ts'
 import { pack7, parseData, requestData, setData, unpack7 } from '../src/lib/sysex.ts'
 import type { Address } from '../src/lib/sysex.ts'
@@ -1158,8 +1158,11 @@ test('USB rejects stale channels, changed algorithms, and writes without readbac
     await assert.rejects(session.apply('delay1', { 2: 500 }, patch), /patch changed/)
     liveMemory[0x22] = 55
     await assert.rejects(session.apply('amp', { 1: 45 }, patch), /patch changed/)
-    await assert.rejects(session.apply('routing', { 0: 7 }, patch), /Unsupported chain pattern/)
-    await assert.rejects(session.apply('delay1', { 1: 7, 2: 750 }, patch), /Apply the effect type/)
+    await assert.rejects(session.apply('routing', { 0: 7 }, patch), (error) =>
+      error instanceof EditRejectedError && /Unsupported chain pattern/.test(error.message))
+    await assert.rejects(session.apply('delay1', { 1: 7, 2: 750 }, patch), (error) =>
+      error instanceof EditRejectedError && /Apply the effect type/.test(error.message))
+    await assert.rejects(session.apply('amp', { 1: 45 }, patch), (error) => !(error instanceof EditRejectedError))
     assert.equal(writes().length, 0)
     liveMemory[641] = 0
     amp.holdWrites = true

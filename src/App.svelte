@@ -17,7 +17,7 @@
   import PowerButton from './PowerButton.svelte'
   import TempoPanel from './TempoPanel.svelte'
   import WriteCurrentPatch from './WriteCurrentPatch.svelte'
-  import { KatanaSession, usbUnavailableReason } from './lib/katana.ts'
+  import { EditRejectedError, KatanaSession, usbUnavailableReason } from './lib/katana.ts'
   import { channels } from './lib/katana-model.ts'
   import type { Snapshot } from './lib/katana.ts'
   import { libraryId } from './lib/live-sets.ts'
@@ -279,7 +279,9 @@
       await action(session)
       if (scope === 'patch') usbNeedsRead = false
     } catch (error) {
-      if (scope === 'settings') settings = undefined
+      if (error instanceof EditRejectedError) {
+        // Nothing reached the amp, so the current readback stays valid.
+      } else if (scope === 'settings') settings = undefined
       else usbNeedsRead = !!session
       usbStatus = errorText(error)
     } finally {
@@ -342,6 +344,7 @@
     await runMemoryOperation(async (device) => {
       const verified = await device.writeMemory(slot, image, expectedName)
       if (session === device) channelNames[slot] = patchImageName(verified) || channels[slot]
+      await refreshActiveSlot(device, [slot])
     }, 'on-error')
   }
 
@@ -349,7 +352,19 @@
     await runMemoryOperation(async (device) => {
       const verified = await device.writeCurrentPatch(sourceSlot, slot, name, expectedName)
       if (session === device) channelNames[slot] = patchImageName(verified) || channels[slot]
+      await refreshActiveSlot(device, [slot])
     }, 'on-error')
+  }
+
+  // Reread the sound in the editor when a write may have replaced the slot it shows.
+  async function refreshActiveSlot(device: KatanaSession, slots: readonly number[]) {
+    if (session !== device || !snapshot || !slots.includes(snapshot.slot)) return
+    try {
+      const current = await device.snapshot()
+      if (session === device) snapshot = current
+    } catch {
+      if (session === device) usbNeedsRead = true
+    }
   }
 
   async function renameMemory(slot: number, name: string, expectedName: string) {
@@ -367,6 +382,7 @@
           (section) => progress(`Verified ${backupSettingTitles[section]}…`),
         )
       } finally {
+        await refreshActiveSlot(device, backup.patches.map(({ slot }) => slot))
         if (backup.settings && Object.keys(backup.settings).length) {
           settings = undefined
         }
@@ -471,6 +487,8 @@
   }
 
   onDestroy(endSession)
+
+  onMount(() => demoLibrary.watch(() => { savedLibrary = demoLibrary.read() }))
 
   onMount(() => {
     if (!import.meta.env.PROD || !window.isSecureContext || !('serviceWorker' in navigator)) return

@@ -13,7 +13,7 @@ async function createSet(page: Page, name: string) {
   await page.getByRole('button', { name: 'Create set' }).click()
 }
 
-test('rejects a stale save from another tab and preserves both sets after retry', async ({ page, context }) => {
+test('shows Live Sets saved in another tab before saving more', async ({ page, context }) => {
   const other = await context.newPage()
   await page.goto('/')
   await other.goto('/')
@@ -22,12 +22,24 @@ test('rejects a stale save from another tab and preserves both sets after retry'
 
   await createSet(page, 'First tab')
   await expect(page.getByRole('status').filter({ hasText: 'Created First tab.' })).toBeVisible()
+  await expect(other.getByText('This Live Set is empty.')).toBeVisible()
   await createSet(other, 'Second tab')
-  await expect(other.getByText(/Another tab changed this library/)).toBeVisible()
-  await other.getByRole('button', { name: 'Create set' }).click()
   await expect(other.getByText('Created Second tab.')).toBeVisible()
   expect(await page.evaluate((key) => JSON.parse(localStorage.getItem(key)!), liveSetsKey))
     .toMatchObject([{ name: 'First tab' }, { name: 'Second tab' }])
+})
+
+test('rejects a stale Live Set save and preserves both sets after retry', async ({ page }) => {
+  await page.goto('/')
+  await openLibrary(page)
+  // A write from this document raises no storage event, so the page keeps its stale copy.
+  await page.evaluate((key) => localStorage.setItem(key, JSON.stringify([{ id: 'other', name: 'Other tab', patches: [] }])), liveSetsKey)
+  await createSet(page, 'This tab')
+  await expect(page.getByText(/Another tab changed this library/)).toBeVisible()
+  await page.getByRole('button', { name: 'Create set' }).click()
+  await expect(page.getByText('Created This tab.')).toBeVisible()
+  expect(await page.evaluate((key) => JSON.parse(localStorage.getItem(key)!), liveSetsKey))
+    .toMatchObject([{ name: 'Other tab' }, { name: 'This tab' }])
 })
 
 test('preserves unreadable storage until the user explicitly recovers', async ({ page }) => {
@@ -47,22 +59,28 @@ test('preserves unreadable storage until the user explicitly recovers', async ({
     .toMatchObject([{ id: 'good', name: 'Readable set', patches: [] }])
 })
 
-test('rejects a stale demo preset save and keeps the draft name available for retry', async ({ page, context }) => {
+test('rejects a stale demo preset save and keeps the draft name available for retry', async ({ page }) => {
+  await page.goto('/')
+  await page.evaluate((key) => localStorage.setItem(key, '[]'), demoKey)
+  await page.getByRole('button', { name: 'Save a copy' }).click()
+  await page.getByLabel('Preset name').fill('Second preset')
+  await page.getByRole('button', { name: 'Save preset' }).click()
+  await expect(page.getByText(/Another tab changed this library/)).toBeVisible()
+  await expect(page.getByLabel('Preset name')).toHaveValue('Second preset')
+  await page.getByRole('button', { name: 'Save preset' }).click()
+  await expect(page.getByRole('dialog', { name: 'Save a copy' })).toBeHidden()
+  expect(await page.evaluate((key) => JSON.parse(localStorage.getItem(key)!), demoKey))
+    .toMatchObject([{ name: 'Second preset' }])
+})
+
+test('lists demo presets saved in another tab', async ({ page, context }) => {
   const other = await context.newPage()
   await page.goto('/')
   await other.goto('/')
-  for (const [tab, name] of [[page, 'First preset'], [other, 'Second preset']] as const) {
-    await tab.getByRole('button', { name: 'Save a copy' }).click()
-    await tab.getByLabel('Preset name').fill(name)
-    await tab.getByRole('button', { name: 'Save preset' }).click()
-    if (tab === page) await expect(tab.getByText('Saved “First preset” in this browser.')).toBeVisible()
-  }
-  await expect(other.getByText(/Another tab changed this library/)).toBeVisible()
-  await expect(other.getByLabel('Preset name')).toHaveValue('Second preset')
-  await other.getByRole('button', { name: 'Save preset' }).click()
-  await expect(other.getByRole('dialog', { name: 'Save a copy' })).toBeHidden()
-  expect(await page.evaluate((key) => JSON.parse(localStorage.getItem(key)!), demoKey))
-    .toMatchObject([{ name: 'First preset' }, { name: 'Second preset' }])
+  await page.getByRole('button', { name: 'Save a copy' }).click()
+  await page.getByLabel('Preset name').fill('First preset')
+  await page.getByRole('button', { name: 'Save preset' }).click()
+  await expect(other.getByRole('button', { name: 'First preset' })).toBeVisible()
 })
 
 const backup = JSON.stringify({

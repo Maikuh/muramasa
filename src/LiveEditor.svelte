@@ -10,7 +10,7 @@
   import {
     bypassOffset, cabinetOffsets, canMoveChainBlock, contourBases, delayTimeOffset, effectColorLayout, effectColors,
     eq2PositionOffset, expressionLimitFields, footswitchOffset, gafcControlOffset,
-    hasEffectColors, modelOffset, moveChainBlock, panelKnobOffset, parameterValue, parameters, signalChain, supportsPatchField,
+    hasEffectColors, moveChainBlock, panelKnobOffset, parameterValue, parameters, signalChain, supportsPatchField,
     visibleModulationFields,
   } from './lib/mkii.ts'
   import type { BypassBlock, ChainNode, LiveBlock, Parameter } from './lib/mkii.ts'
@@ -22,14 +22,10 @@
     model: KatanaModel
     snapshot: Snapshot
     busy: boolean
-    pendingModel?: { block: LiveBlock; value: number }
-    draft: Partial<Record<LiveBlock, Record<number, number>>>
+    pending: Partial<Record<LiveBlock, Record<number, number>>>
     tempo: TempoSettings
-    onstage: (block: LiveBlock, offset: number, value: number) => void
-    onmodel: (block: LiveBlock, value: number) => void
-    onapply: (block: LiveBlock) => void
+    onedit: (block: LiveBlock, offset: number, value: number) => void
     ontoggle: (block: BypassBlock) => void
-    oncolor: (offset: number, value: number) => void
   }
 
   const utilityNodes = {
@@ -39,13 +35,13 @@
     loop: { label: 'Effects loop', short: 'Loop', symbol: '↻' },
   }
 
-  let { model, snapshot, busy, pendingModel, draft, tempo = $bindable(), onstage, onmodel, onapply, ontoggle, oncolor }: Props = $props()
+  let { model, snapshot, busy, pending, tempo = $bindable(), onedit, ontoggle }: Props = $props()
   let selected = $state<ChainNode | 'routing' | 'cabinet' | 'solo' | 'soloDelay' | 'assignments'>('amp')
   let assignmentEffect = $state(0)
   let assignmentInput = $state(0)
   let dragged = $state<BlockId>()
-  const routing = $derived(Array.from(snapshot.patch.routing, (value, index) => draft.routing?.[index] ?? value))
-  const eq2Position = $derived(draft.eq2?.[eq2PositionOffset] ?? snapshot.patch.eq2[eq2PositionOffset])
+  const routing = $derived(Array.from(snapshot.patch.routing, (value, index) => pending.routing?.[index] ?? value))
+  const eq2Position = $derived(pending.eq2?.[eq2PositionOffset] ?? snapshot.patch.eq2[eq2PositionOffset])
   const chain = $derived(signalChain(routing, eq2Position).filter((node) => node !== 'loop' || model.effectsLoop))
   const fields = $derived(parameters(selected, snapshot.patch[selected])
     .filter(({ offset }) => supportsPatchField(model, selected, offset)))
@@ -64,7 +60,7 @@
     : selected === 'assignments' ? 'Control assignments'
     : isUtility(selected) ? utilityNodes[selected].label : blocks[selected].label)
   const contourBase = $derived(contourBases[
-    draft.cabinet?.[cabinetOffsets.contourPreset] ?? snapshot.patch.cabinet[cabinetOffsets.contourPreset]
+    pending.cabinet?.[cabinetOffsets.contourPreset] ?? snapshot.patch.cabinet[cabinetOffsets.contourPreset]
   ])
   const visibleFields = $derived.by(() => {
     if (selected === 'cabinet') {
@@ -74,19 +70,10 @@
     const active = inspectedBlock ? fields.filter((field) => field.offset !== bypassOffset) : fields
     if (selected === 'assignments') return active.filter(({ offset }) => offset < 5 || offset >= footswitchOffset)
     if (selected === 'mod' || selected === 'fx') {
-      return visibleModulationFields(selected, snapshot.patch[selected], active, draft[selected])
+      return visibleModulationFields(selected, snapshot.patch[selected], active, pending[selected])
     }
     return active
   })
-  const typeOffset = $derived(modelOffset(selected))
-  const pending = $derived(fields.some((field) => field.offset !== typeOffset
-    && valueFor(field) !== parameterValue(snapshot.patch[selected], field)))
-  const routingPending = $derived(routing.some((value, index) => snapshot.patch.routing[index] !== value))
-  const cabinetPending = $derived(Object.entries(draft.cabinet ?? {}).some(
-    ([offset, value]) => parameters('cabinet', snapshot.patch.cabinet).some(
-      (field) => field.offset === Number(offset) && value !== parameterValue(snapshot.patch.cabinet, field),
-    ),
-  ))
   const delay = $derived(selected === 'delay1' || selected === 'delay2' ? selected : undefined)
   const assignmentControls = $derived.by(() => {
     if (selected !== 'assignments') return []
@@ -101,8 +88,7 @@
   })
 
   function valueFor(field: Parameter) {
-    if (pendingModel?.block === selected && field.offset === typeOffset) return pendingModel.value
-    return draft[selected]?.[field.offset] ?? parameterValue(snapshot.patch[selected], field)
+    return pending[selected]?.[field.offset] ?? parameterValue(snapshot.patch[selected], field)
   }
 
   function isUtility(node: ChainNode): node is keyof typeof utilityNodes {
@@ -111,7 +97,7 @@
 
   function describe(id: ChainNode) {
     const bytes = snapshot.patch[id]
-    const enabled = bytes[bypassOffset] === 1
+    const enabled = (pending[id]?.[bypassOffset] ?? bytes[bypassOffset]) === 1
     if (isUtility(id)) {
       const mode = parameters(id, bytes).find((field) => field.offset === 1)
       const name = mode?.options?.find((option) => option.value === bytes[1])?.label ?? 'On'
@@ -147,7 +133,7 @@
     const pattern = dragged && moveChainBlock(routing, dragged, node)
     if (pattern !== undefined) {
       chooseRouting()
-      onstage('routing', 0, pattern)
+      onedit('routing', 0, pattern)
     }
     dragged = undefined
   }
@@ -163,10 +149,10 @@
     <div class="chain-actions">
       <span class="drag-help" id="drag-help"><span aria-hidden="true">⠿</span> Drag marked blocks</span>
       <button class="button" class:current={selected === 'routing'} aria-pressed={selected === 'routing'}
-        onclick={chooseRouting}>Edit routing{#if routingPending}<span class="staged-dot" aria-label="Edits staged"></span>{/if}</button>
+        onclick={chooseRouting}>Edit routing</button>
       <button class="button" class:current={selected === 'cabinet'} aria-pressed={selected === 'cabinet'}
         onclick={() => { selected = 'cabinet' }}>
-        Cabinet{#if cabinetPending}<span class="staged-dot" aria-label="Edits staged"></span>{/if}
+        Cabinet
       </button>
       <button class="button" class:current={selected === 'solo'} aria-pressed={selected === 'solo'}
         onclick={() => { selected = 'solo' }}>Solo</button>
@@ -208,26 +194,17 @@
     <div class="inspector-actions">
       {#if inspectedBlock}
         {@const block = inspectedBlock}
-        <PowerButton label={inspectorTitle} enabled={snapshot.patch[block][bypassOffset] === 1} {busy}
+        <PowerButton label={inspectorTitle} enabled={(pending[block]?.[bypassOffset] ?? snapshot.patch[block][bypassOffset]) === 1} {busy}
           ontoggle={() => ontoggle(block)} />
       {/if}
-      <button class="button primary" onclick={() => onapply(selected)} disabled={busy || !pending} aria-describedby="live-edit-help">Apply to amp</button>
     </div>
   </div>
   <div class="inspector-body">
-    <p class="hint" id="live-edit-help">
-      Use Apply to amp to hear pending changes in this section. Power, model, and color changes take effect immediately.
-      {#if pending}<strong role="status">Changes waiting to be applied.</strong>{/if}
-    </p>
     {#if hasEffectColors(selected)}
-      <EffectColors block={selected} values={snapshot.patch.colors} {busy} onchange={oncolor} />
+      <EffectColors block={selected} values={snapshot.patch.colors} {busy} onchange={(offset, value) => onedit('colors', offset, value)} />
     {/if}
     <ParameterControls fields={visibleFields} {valueFor} disabled={busy}
-      queuedOffset={pendingModel?.block === selected ? typeOffset : undefined}
-      onupdate={(offset, value) => {
-        if (offset === typeOffset) onmodel(selected, value)
-        else onstage(selected, offset, value)
-      }} />
+      onupdate={(offset, value) => onedit(selected, offset, value)} />
     {#if selected === 'assignments'}
       <div class="parameter-selects">
         <label class="type-select">
@@ -249,12 +226,12 @@
         </label>
       </div>
       <ParameterControls fields={assignmentControls} {valueFor} disabled={busy}
-        onupdate={(offset, value) => onstage('assignments', offset, value)} />
+        onupdate={(offset, value) => onedit('assignments', offset, value)} />
       {#if gafcJackFields.length}
         <details class="assignment-jacks">
           <summary>GA-FC EX jack functions</summary>
           <ParameterControls fields={gafcJackFields} {valueFor} disabled={busy}
-            onupdate={(offset, value) => onstage('assignments', offset, value)} />
+            onupdate={(offset, value) => onedit('assignments', offset, value)} />
         </details>
       {/if}
     {/if}
@@ -262,6 +239,6 @@
   {#if delay}
     {@const target = delay}
     <TempoPanel delay={target} live={true} bind:bpm={tempo.bpm} bind:division={tempo.divisions[target]}
-      disabled={busy} onuse={(time) => onstage(target, delayTimeOffset, time)} />
+      disabled={busy} onuse={(time) => onedit(target, delayTimeOffset, time)} />
   {/if}
 </section>

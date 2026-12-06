@@ -3,7 +3,7 @@ import type { Address } from './sysex.ts'
 import { channels, hasSlot, katanaModel } from './katana-model.ts'
 import type { KatanaModel } from './katana-model.ts'
 import {
-  algorithmParameters, basicMidiLength, bypassOffset, expressionRangeAssignment, liveBlocks, midiProgramOffset, modelOffset,
+  algorithmParameters, basicMidiLength, bypassOffset, controlNeedsFullPatch, expressionRangeAssignment, liveBlocks, midiProgramOffset, modelOffset,
   parameterBytes, parameters, parameterValue,
   patchAddress, regions, supportsPatchField, systemAddress, systemFields, systemRegions,
 } from './mkii.ts'
@@ -623,7 +623,11 @@ export class KatanaSession {
     return this.enqueue(() => this.writePatch(block, draft, expected))
   }
 
-  private async writePatch(block: LiveBlock, draft: Record<number, number>, expected: Snapshot) {
+  applyControl(block: LiveBlock, offset: number, value: number, expected: Snapshot) {
+    return this.enqueue(() => this.writePatch(block, { [offset]: value }, expected, controlNeedsFullPatch(block, offset)))
+  }
+
+  private async writePatch(block: LiveBlock, draft: Record<number, number>, expected: Snapshot, fullReadback = true) {
     const base = regions[block].base
     const previous = expected.patch[block]
     const fields = parameters(block, previous).filter(({ offset }) => supportsPatchField(this.model, block, offset))
@@ -637,6 +641,8 @@ export class KatanaSession {
       const selector = expressionRangeAssignment(field.offset)
       return selector !== undefined && edits.some(({ field: other }) => other.offset === selector)
     })) throw new Error('Apply the pedal parameter before adjusting its heel and toe values.')
+
+    if (!edits.length && !fullReadback) return expected
 
     let sent = 0
     try {
@@ -652,6 +658,15 @@ export class KatanaSession {
         const address = patchAddress(base + field.offset)
         sent++
         await this.writeParameter(address, field, bytes, value, expected.slot)
+      }
+      if (!fullReadback) {
+        const updated = await this.readBlock(block)
+        await this.requireChannel(expected.slot)
+        if ((typeOffset !== undefined && updated[typeOffset] !== previous[typeOffset])
+          || edits.some(({ field, value }) => parameterValue(updated, field) !== value)) {
+          throw new Error('The amp settings changed during verification.')
+        }
+        return { ...expected, patch: { ...expected.patch, [block]: updated } }
       }
       const verified = await this.readSnapshot()
       if (verified.slot !== expected.slot

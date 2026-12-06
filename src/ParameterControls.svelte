@@ -6,11 +6,10 @@
     fields: Parameter[]
     valueFor: (field: Parameter) => number
     disabled: boolean
-    queuedOffset?: number
     onupdate: (offset: number, value: number) => void
   }
 
-  let { fields, valueFor, disabled, queuedOffset, onupdate }: Props = $props()
+  let { fields, valueFor, disabled, onupdate }: Props = $props()
   const selects = $derived(fields.filter((field) => field.options))
   const knobs = $derived(fields.filter((field) => !field.options))
 </script>
@@ -23,7 +22,7 @@
       {@const groups = [...new Set(choices.flatMap((choice) => choice.group ? [choice.group] : []))]}
       <label class="type-select">
         <span>{field.label}</span>
-        <select {value} disabled={disabled && queuedOffset !== field.offset}
+        <select {value} {disabled}
           onchange={(event) => onupdate(field.offset, Number(event.currentTarget.value))}>
           {#if !choices.some((option) => option.value === value)}
             <option value={value} disabled>Value {value}</option>
@@ -47,7 +46,7 @@
   <div class="control-grid">
     {#each knobs as field (field.offset)}
       <KnobControl label={field.label} min={field.min} max={field.max} step={field.step} unit={field.unit}
-        value={Math.max(field.min, Math.min(field.max, valueFor(field)))} {disabled}
+        value={Math.max(field.min, Math.min(field.max, valueFor(field)))} {disabled} commitOnRelease
         onupdate={(value) => onupdate(field.offset, value)} />
     {/each}
   </div>

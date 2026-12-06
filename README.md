@@ -54,12 +54,12 @@ If another tab saves first, Muramasa refreshes the library and asks you to revie
 1. Connect the powered Katana over USB and close BOSS Tone Studio or any other amp editor.
 2. Select **Connect USB** and grant MIDI with System Exclusive (SysEx) access when your browser asks. Firefox may also ask you to approve a site permission add-on.
 3. Choose **Panel** or a memory in **Amp channels**. Muramasa follows the amp’s MIDI receive channel and program assignments by default.
-4. Select a block to edit it. Model changes, effect color changes, and power buttons take effect immediately. Knob and routing changes are staged until you select **Apply to amp**.
-5. The editor refreshes the patch when the amp reports a change. If a change conflicts with staged edits, use **Refresh patch** to discard those edits and reload.
+4. Select a block to edit it. Dropdowns, on/off buttons, and color switches send changes immediately. Drag a knob and release it to send its new value, or use the arrow keys or numeric input.
+5. If a write fails, use **Refresh patch** to read the latest sound from the amp. For amp-wide settings, use **Read settings**.
 
-Hover over a block or focus it with the keyboard to reveal its power button. On touchscreens the button stays visible. In **Edit routing**, drag blocks marked with a grip or choose a pattern from the menu. For tempo, open either delay, select **Stage time**, then **Apply to amp**.
+Hover over a block or focus it with the keyboard to reveal its power button. On touchscreens the button stays visible. In **Edit routing**, drop a marked block in its new position or choose a pattern from the menu. For tempo, open either delay and choose **Set delay time** when the tempo and division are ready.
 
-**Apply to amp** sends the selected section’s pending edits to the sound the Katana is currently playing. That working sound is the *temporary patch*. Stored channels keep their saved settings, and recalls can replace the working sound. To keep it, capture the current patch under **Library → Amp Live Sets**. Use **Write to amp** on the captured tone to save it to an amp memory.
+Edits affect the sound the Katana is currently playing. Stored channels keep their saved settings, and recalls can replace the working sound. To keep it, capture the current patch under **Library → Amp Live Sets**. Use **Write to amp** on the captured tone to save it to an amp memory.
 
 ## Save, share, and back up tones
 

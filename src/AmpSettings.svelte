@@ -7,13 +7,12 @@
   interface Props {
     model: KatanaModel
     settings: SystemSettings
-    draft: Partial<Record<SystemSection, Record<number, number>>>
+    pending: Partial<Record<SystemSection, Record<number, number>>>
     busy: boolean
-    onstage: (section: SystemSection, offset: number, value: number) => void
-    onapply: (section: SystemSection) => void
+    onedit: (section: SystemSection, offset: number, value: number) => void
   }
 
-  let { model, settings, draft, busy, onstage, onapply }: Props = $props()
+  let { model, settings, pending, busy, onedit }: Props = $props()
   const sections = [
     { id: 'globalEq', title: 'Global EQ' },
     { id: 'lineOut', title: 'Line Out' },
@@ -26,18 +25,18 @@
   const visibleSections = $derived(sections.filter(({ id }) => systemFields(id, model).length))
 
   function valueFor(section: SystemSection, field: Parameter) {
-    return draft[section]?.[field.offset] ?? parameterValue(settings[section], field)
+    return pending[section]?.[field.offset] ?? parameterValue(settings[section], field)
   }
 
-  function stagedByte(section: SystemSection, offset: number) {
-    return draft[section]?.[offset] ?? settings[section][offset]
+  function displayByte(section: SystemSection, offset: number) {
+    return pending[section]?.[offset] ?? settings[section][offset]
   }
 
   function visibleFields(section: SystemSection) {
     const fields = systemFields(section, model)
     if (section === 'globalEq') {
-      const preset = eqPresetBases[stagedByte(section, systemOffsets.eqPreset)]
-      const graphic = stagedByte(section, preset) === 1
+      const preset = eqPresetBases[displayByte(section, systemOffsets.eqPreset)]
+      const graphic = displayByte(section, preset) === 1
       return [
         ...fields.filter(({ offset }) => offset === systemOffsets.eqSwitch || offset === systemOffsets.eqPreset),
         ...fields.filter(({ offset }) => offset >= preset && offset < preset + 24
@@ -45,8 +44,8 @@
       ]
     }
     if (section !== 'lineOut') return fields
-    const custom = stagedByte(section, systemOffsets.customSwitch) === 1
-    const memory = micPresetBases[stagedByte(section, systemOffsets.customPreset)]
+    const custom = displayByte(section, systemOffsets.customSwitch) === 1
+    const memory = micPresetBases[displayByte(section, systemOffsets.customPreset)]
     return [
       ...fields.filter(({ offset }) => offset === systemOffsets.customSwitch
         || offset === (custom ? systemOffsets.customPreset : systemOffsets.airFeel)),
@@ -57,16 +56,13 @@
 
 <div class="settings-sections">
   {#each visibleSections as { id, title } (id)}
-    {@const pending = systemFields(id, model).some((field) => valueFor(id, field) !== parameterValue(settings[id], field))}
     <section class="inspector" aria-labelledby={id}>
       <div class="inspector-head">
         <h2 id={id}>{title}</h2>
-        <button class="button primary" aria-label={`Apply ${title} edits`} disabled={busy || !pending}
-          onclick={() => onapply(id)}>Apply edits</button>
       </div>
       <div class="inspector-body">
         <ParameterControls fields={visibleFields(id)} valueFor={(field) => valueFor(id, field)} disabled={busy}
-          onupdate={(offset, value) => onstage(id, offset, value)} />
+          onupdate={(offset, value) => onedit(id, offset, value)} />
       </div>
     </section>
   {/each}

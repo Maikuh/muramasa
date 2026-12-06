@@ -20,7 +20,7 @@
     {#each effectColors as color, index (color)}
       {@const model = layout.models.find(({ value }) => value === values[layout.assignment + index])}
       <button class="button color-switch" class:current={active === index} type="button" aria-pressed={active === index}
-        disabled={busy} title={model?.label} onclick={() => onchange(layout.selector, index)}>
+        disabled={busy} title={model?.label} onclick={() => { if (active !== index) onchange(layout.selector, index) }}>
         <span class="effect-color-dot" data-color={color} aria-hidden="true"></span>{color}
       </button>
     {/each}

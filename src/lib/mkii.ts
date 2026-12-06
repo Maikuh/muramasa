@@ -690,3 +690,7 @@ export function canMoveChainBlock(routing: ArrayLike<number>, node: ChainNode): 
   const pattern = patterns[routing[0]]
   return !!pattern && pattern.some((target) => moveChainBlock(routing, node, target) !== undefined)
 }
+
+export function controlNeedsFullPatch(block: LiveBlock, offset: number) {
+  return block === 'colors' || block === 'assignments' || offset === modelOffset(block)
+}

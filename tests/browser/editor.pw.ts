@@ -106,7 +106,8 @@ test('rejects an oversized backup before reading it', async ({ page }) => {
   await expect(page.getByText(/no larger than 2 MiB/)).toBeVisible()
 })
 
-function installAmp() {
+function installAmp(holdFirstSystemRead: boolean | undefined) {
+  holdFirstSystemRead ??= true
   class Port extends EventTarget {
     name = 'KATANA'
     state = 'connected'
@@ -116,10 +117,12 @@ function installAmp() {
 
   localStorage.setItem('muramasa.usb-setup-acknowledged.v1', 'true')
   let slot = 5
-  let holdFirstSystemRead = true
   let failNameRefresh = false
   const storedNames = new Map<number, number[]>()
   const live = new Uint8Array(2048)
+  const system = new Uint8Array(128 ** 3)
+  let holdNextControlReply = false
+  document.addEventListener('hold-control-reply', () => { holdNextControlReply = true })
   const fxColor = 804 + 23
   let colorWrites = 0
   let snapshotReads = 0
@@ -160,6 +163,11 @@ function installAmp() {
         document.documentElement.dataset.patchWrites = String(Number(document.documentElement.dataset.patchWrites ?? 0) + 1)
         return
       }
+      if (bytes[7] === 0x12 && high === 0) {
+        system.set(bytes.slice(12, -2), middle * 128 ** 2 + linear)
+        document.documentElement.dataset.systemWrite = String(bytes[12])
+        return
+      }
       if (bytes[7] !== 0x11) return
       if (high === 0x10 && middle === 1 && failNameRefresh) {
         failNameRefresh = false
@@ -175,6 +183,12 @@ function installAmp() {
         data = (high === 0x10 ? storedNames.get(middle) : undefined)
           ?? Array.from(name.padEnd(16), (letter) => letter.charCodeAt(0))
       } else if (high === 0x60) data = Array.from(live.subarray(linear, linear + size))
+      else if (high === 0) data = Array.from(system.subarray(middle * 128 ** 2 + linear, middle * 128 ** 2 + linear + size))
+      if (high === 0x60 && linear === 0x22 && holdNextControlReply) {
+        holdNextControlReply = false
+        document.addEventListener('release-control-reply', () => reply(address, data), { once: true })
+        return
+      }
       if (high === 0 && middle === 0 && holdFirstSystemRead) {
         holdFirstSystemRead = false
         document.addEventListener('release-backup', () => reply(address, data), { once: true })
@@ -244,23 +258,87 @@ test('switches FX color once without a second snapshot for echoed updates', asyn
   await expect(root).toHaveAttribute('data-snapshot-reads', '2', { timeout: 500 })
 })
 
-test('keeps knob edits pending until Apply to amp', async ({ page }) => {
+test('sends a knob drag on release and accepts a second edit during readback', async ({ page }) => {
   await page.addInitScript(installAmp)
   await page.goto('/')
   await page.getByRole('button', { name: 'Connect USB', exact: true }).click()
   await expect(page.getByText('USB · Current amp sound')).toBeVisible()
-  const apply = page.getByRole('button', { name: 'Apply to amp' })
-  await expect(apply).toBeDisabled()
+  const gain = page.getByRole('slider', { name: 'Gain', exact: true })
+  await gain.scrollIntoViewIfNeeded()
+  const bounds = (await gain.boundingBox())!
+  const x = bounds.x + bounds.width / 2
+  const y = bounds.y + bounds.height / 2
+  await page.evaluate(() => document.dispatchEvent(new Event('hold-control-reply')))
+  await page.mouse.move(x, y)
+  await page.mouse.down()
+  await page.mouse.move(x, y - 60, { steps: 4 })
+  await expect(gain).toHaveValue('40')
+  await expect(page.locator('html[data-patch-writes]')).toHaveCount(0)
+  await page.mouse.up()
+
+  await expect(page.locator('html')).toHaveAttribute('data-patch-writes', '1')
+  await expect(page.getByText('Updating amp…')).toBeVisible()
+  const volume = page.getByRole('spinbutton', { name: 'Volume value', exact: true })
+  await expect(volume).toBeEnabled()
+  await volume.fill('45')
+  await volume.press('Tab')
+  await expect(page.locator('html')).toHaveAttribute('data-patch-writes', '1')
+  await page.evaluate(() => document.dispatchEvent(new Event('release-control-reply')))
+
+  await expect(page.getByText('Changes verified on the amp.')).toBeVisible()
+  await expect(page.locator('html')).toHaveAttribute('data-patch-writes', '2')
+  await expect(page.locator('html')).toHaveAttribute('data-snapshot-reads', '1')
+  await expect(gain).toHaveValue('40')
+  await expect(volume).toHaveValue('45')
+
+  await gain.press('ArrowUp')
+  await expect(page.locator('html')).toHaveAttribute('data-patch-writes', '3')
+  await expect(gain).toHaveValue('41')
+})
+
+test('sends patch and amp settings as soon as a dropdown option is chosen', async ({ page }) => {
+  await page.addInitScript(installAmp, false)
+  await page.goto('/')
+  await page.getByRole('button', { name: 'Connect USB', exact: true }).click()
+  await expect(page.getByRole('heading', { name: 'Current patch 5' })).toBeVisible()
+  await page.getByRole('button', { name: 'Edit routing' }).click()
+  const pattern = page.getByRole('combobox', { name: 'Chain pattern' })
+  await pattern.selectOption({ label: 'Chain 2-1' })
+  await expect(page.locator('html')).toHaveAttribute('data-patch-writes', '1')
+  await expect(page.getByText('Changes verified on the amp.')).toBeVisible()
+  await expect(pattern).toHaveValue('1')
+
+  await page.getByRole('button', { name: 'Amp settings', exact: true }).click()
+  const airFeel = page.getByRole('combobox', { name: 'Air Feel' })
+  await airFeel.selectOption({ label: 'Live' })
+  await expect(page.locator('html')).toHaveAttribute('data-system-write', '1')
+  await expect(page.getByText('Changes verified on the amp.')).toBeVisible()
+  await expect(airFeel).toHaveValue('1')
+})
+
+test('drops queued edits if the amp changes channels during readback', async ({ page }) => {
+  await page.addInitScript(installAmp)
+  await page.goto('/')
+  await page.getByRole('button', { name: 'Connect USB', exact: true }).click()
+  await expect(page.getByRole('heading', { name: 'Current patch 5' })).toBeVisible()
+  await page.evaluate(() => document.dispatchEvent(new Event('hold-control-reply')))
 
   const gain = page.getByRole('spinbutton', { name: 'Gain value', exact: true })
-  await gain.fill('45')
+  await gain.fill('40')
   await gain.press('Tab')
-  await expect(page.getByText('Changes waiting to be applied.')).toBeVisible()
-  await expect(page.locator('html[data-patch-writes]')).toHaveCount(0)
-
-  await apply.click()
-  await expect(page.getByText('Changes verified on the amp.')).toBeVisible()
   await expect(page.locator('html')).toHaveAttribute('data-patch-writes', '1')
-  await expect(apply).toBeDisabled()
-  await expect(gain).toHaveValue('45')
+  const volume = page.getByRole('spinbutton', { name: 'Volume value', exact: true })
+  await volume.fill('45')
+  await volume.press('Tab')
+
+  await page.evaluate(() => {
+    document.dispatchEvent(new Event('change-amp-channel'))
+    document.dispatchEvent(new Event('release-control-reply'))
+  })
+  await expect(page.getByText(/The amp changed channels/)).toBeVisible()
+  await expect(volume).toBeDisabled()
+  await expect(page.locator('html')).toHaveAttribute('data-patch-writes', '1')
+  await page.getByRole('button', { name: 'Refresh patch' }).click()
+  await expect(page.getByRole('heading', { name: 'Current patch 6' })).toBeVisible()
+  await expect(volume).toHaveValue('0')
 })

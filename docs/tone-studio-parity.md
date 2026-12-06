@@ -27,7 +27,7 @@ See the [ordered implementation plan](parity-plan.md) for the implementation ord
 | Send/return loop | Placement, mode, and levels | Available | Placement, bypass, Series or Parallel mode, and independent send and return levels |
 | Amp Solo | Solo, Solo level, and Solo EQ | Available | Independent Solo switch, level, and three-band EQ |
 | Artist Solo Delay | Dedicated Solo Delay with carryover, filter, and modulation | Available on Artist MkII and Artist MkII Head | Separate editor and bypass. Edits and file round-trips verified with simulated MIDI |
-| Sync after amp-side changes | Connected editor refreshes its current state | Available | Refreshes from patch and channel messages the amp reports, preserves unrelated staged edits, and flags conflicting edits |
+| Sync after amp-side changes | Connected editor refreshes its current state | Available | Refreshes from patch and channel messages the amp reports and stops queued writes when the amp changes a control being edited |
 
 ## Memories and library
 

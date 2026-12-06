@@ -349,7 +349,6 @@ select {
 .chain-actions { display: flex; align-items: center; }
 .chain-actions { flex-wrap: wrap; justify-content: flex-end; gap: 7px 13px; }
 .chain-actions .button { white-space: nowrap; position: relative; }
-.staged-dot { position: absolute; inset: 5px 5px auto auto; width: 5px; height: 5px; border-radius: 50%; background: var(--accent); }
 .toggling-bypass :is(.topnav button, .connection-button, .patch-refresh):disabled { opacity: 1; }
 .drag-help { color: var(--muted); font-size: .78rem; }
 .drag-grip, .drag-help span { font: 700 1rem/1 var(--mono); color: var(--bright); }

@@ -7,13 +7,16 @@
     step?: number
     unit?: string
     disabled?: boolean
+    commitOnRelease?: boolean
     onupdate: (value: number) => void
   }
 
-  let { label, value, min, max, step = 1, unit, disabled = false, onupdate }: Props = $props()
+  let { label, value, min, max, step = 1, unit, disabled = false, commitOnRelease = false, onupdate }: Props = $props()
   const id = $props.id()
   let drag: { pointer: number; x: number; y: number; value: number } | undefined
-  const fraction = $derived((value - min) / (max - min))
+  let preview = $state<number>()
+  const displayValue = $derived(preview ?? value)
+  const fraction = $derived((displayValue - min) / (max - min))
 
   function start(event: PointerEvent) {
     if (event.button !== 0 || !event.isPrimary || disabled) return
@@ -28,11 +31,17 @@
     if (!drag || drag.pointer !== event.pointerId || disabled) return
     const travel = event.pointerType === 'touch' ? event.clientX - drag.x : drag.y - event.clientY
     const sensitivity = event.shiftKey ? 1800 : 180
-    onupdate(quantize(drag.value + travel * (max - min) / sensitivity))
+    const next = quantize(drag.value + travel * (max - min) / sensitivity)
+    if (commitOnRelease) preview = next
+    else onupdate(next)
   }
 
   function stop(event: PointerEvent) {
-    if (drag?.pointer === event.pointerId) drag = undefined
+    if (drag?.pointer !== event.pointerId) return
+    const next = preview
+    drag = undefined
+    preview = undefined
+    if (event.type === 'pointerup' && !disabled && next !== undefined && next !== value) onupdate(next)
   }
 
   function enter(input: HTMLInputElement) {
@@ -59,17 +68,18 @@
       {min}
       {max}
       {step}
-      {value}
+      value={displayValue}
       {disabled}
-      aria-valuetext={unit ? `${value} ${unit}` : undefined}
+      aria-valuetext={unit ? `${displayValue} ${unit}` : undefined}
       oninput={(event) => onupdate(event.currentTarget.valueAsNumber)}
       onpointerdown={start}
       onpointermove={turn}
+      onpointerup={stop}
       onlostpointercapture={stop}
     />
   </div>
   <span class="knob-value">
-    <input type="number" {min} {max} {step} {value} {disabled} aria-label={`${label} value${unit ? ` in ${unit}` : ''}`}
+    <input type="number" {min} {max} {step} value={displayValue} {disabled} aria-label={`${label} value${unit ? ` in ${unit}` : ''}`}
       onchange={(event) => enter(event.currentTarget)}
       onblur={(event) => enter(event.currentTarget)}
       onkeydown={(event) => { if (event.key === 'Enter') event.currentTarget.blur() }} />

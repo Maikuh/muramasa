@@ -52,8 +52,8 @@
     <div class="tempo-action">
       <span class="tempo-result">{time ?? '—'} <small>ms</small></span>
       <button class="button" disabled={time === undefined || time > MAX_DELAY || disabled}
-        aria-label={`${live ? 'Stage time' : 'Use time'} for ${delayName}`}
-        onclick={() => time !== undefined && onuse(time)}>{live ? 'Stage time' : 'Use time'}</button>
+        aria-label={`${live ? 'Set delay time' : 'Use time'} for ${delayName}`}
+        onclick={() => time !== undefined && onuse(time)}>{live ? 'Set delay time' : 'Use time'}</button>
     </div>
   </div>
   {#if !valid}

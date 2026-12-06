@@ -19,8 +19,7 @@
   import { channels } from './lib/katana-model.ts'
   import type { Snapshot } from './lib/katana.ts'
   import { libraryId } from './lib/live-sets.ts'
-  import { bypassOffset, effectColorBlocks, expressionAssignmentLimits, liveBlocks, modelOffset, parameters,
-    parameterValue, regions, signalChain } from './lib/mkii.ts'
+  import { bypassOffset, controlNeedsFullPatch, liveBlocks, parameters, regions, signalChain } from './lib/mkii.ts'
   import type { BypassBlock, LiveBlock, SystemSection, SystemSettings } from './lib/mkii.ts'
   import type { PatchImage } from './lib/patch-image.ts'
   import type { TempoSettings } from './lib/tempo.ts'
@@ -49,16 +48,38 @@
   let status = $state('')
   let usbStatus = $state('')
   let usbBusy = $state(false)
-  let togglingBypass = $state(false)
   let usbNeedsRead = $state(false)
   let usbSetupAcknowledged = readUsbSetupAcknowledgement()
   let offlineReady = $state(false)
-  let pendingModel = $state.raw<{ block: LiveBlock; value: number }>()
   let tempo = $state<TempoSettings>({ bpm: 120, divisions: { delay1: 1, delay2: 0.75 } })
   let snapshot = $state<Snapshot>()
-  let liveDraft = $state<Partial<Record<LiveBlock, Record<number, number>>>>({})
   let settings = $state<SystemSettings>()
-  let settingsDraft = $state<Partial<Record<SystemSection, Record<number, number>>>>({})
+  type ControlEdit =
+    | { kind: 'patch'; block: LiveBlock; offset: number; value: number }
+    | { kind: 'bypass'; block: BypassBlock; offset: number; value: number }
+    | { kind: 'settings'; block: SystemSection; offset: number; value: number }
+  let controlEdits = $state.raw<ControlEdit[]>([])
+  const livePending = $derived.by(() => {
+    const pending: Partial<Record<LiveBlock, Record<number, number>>> = {}
+    for (const edit of controlEdits) {
+      if (edit.kind !== 'settings' && (edit.kind === 'bypass' || !controlNeedsFullPatch(edit.block, edit.offset))) {
+        (pending[edit.block] ??= {})[edit.offset] = edit.value
+      }
+    }
+    return pending
+  })
+  const settingsPending = $derived.by(() => {
+    const pending: Partial<Record<SystemSection, Record<number, number>>> = {}
+    for (const edit of controlEdits) {
+      if (edit.kind === 'settings') (pending[edit.block] ??= {})[edit.offset] = edit.value
+    }
+    return pending
+  })
+  const patchControlsBusy = $derived(usbNeedsRead || (usbBusy && (
+    !controlEdits.length || controlEdits[0].kind === 'settings' ||
+    controlEdits.some((edit) => edit.kind === 'patch' && controlNeedsFullPatch(edit.block, edit.offset))
+  )))
+  const settingsControlsBusy = $derived(usbBusy && controlEdits[0]?.kind !== 'settings')
   let channelNames = $state<string[]>([])
   let channelNamesStale = $state(false)
   let showLive = $state(false)
@@ -179,10 +200,8 @@
     session = undefined
     snapshot = undefined
     usbNeedsRead = false
-    pendingModel = undefined
-    liveDraft = {}
+    controlEdits = []
     settings = undefined
-    settingsDraft = {}
     channelNames = []
     channelNamesStale = false
   }
@@ -227,7 +246,6 @@
       session = connected
       snapshot = await connected.snapshot()
       channelNames = await connected.channelNames()
-      liveDraft = {}
       showLive = true
       page = 'editor'
     } catch (error) {
@@ -259,7 +277,6 @@
   function readSettings() {
     return runUsb(async (device) => {
       settings = await device.settings()
-      settingsDraft = {}
       usbStatus = 'Read amp settings.'
     }, 'settings')
   }
@@ -270,28 +287,9 @@
     else usbStatus = ''
   }
 
-  function stageSettings(section: SystemSection, offset: number, value: number) {
-    if (!settings || usbBusy) return
-    settingsDraft[section] = { ...settingsDraft[section], [offset]: value }
-    usbStatus = ''
-  }
-
-  function applySettings(section: SystemSection) {
-    const expected = settings
-    const edits = settingsDraft[section]
-    if (!expected || !edits) return
-    return runUsb(async (device) => {
-      const verified = await device.applySettings(section, edits, expected[section])
-      settings = { ...expected, [section]: verified }
-      delete settingsDraft[section]
-      usbStatus = 'Amp settings verified.'
-    }, 'settings')
-  }
-
   function readPatch() {
     return runUsb(async (device) => {
       snapshot = await device.snapshot()
-      liveDraft = {}
       usbStatus = 'Read the current patch from the amp.'
     })
   }
@@ -341,7 +339,6 @@
       } finally {
         if (backup.settings && Object.keys(backup.settings).length) {
           settings = undefined
-          settingsDraft = {}
         }
       }
     }, backup.patches.length > 0)
@@ -354,7 +351,6 @@
     page = 'editor'
     void runUsb(async (device) => {
       snapshot = await device.previewPatch(image, expected.slot)
-      liveDraft = {}
       usbStatus = 'Loaded the Live Set tone into the temporary patch.'
     })
   }
@@ -399,19 +395,6 @@
       void runUsb(async () => {
         const current = await device.snapshot()
         const channelChanged = current.slot !== previous.slot
-        const draftBlocks = Object.keys(liveDraft) as LiveBlock[]
-        if (draftBlocks.some((block) => {
-          if (channelChanged) return true
-          const before = previous.patch[block]
-          const after = current.patch[block]
-          const type = modelOffset(block)
-          return (type !== undefined && before[type] !== after[type]) || parameters(block, before).some(
-            (field) => Object.hasOwn(liveDraft[block]!, field.offset)
-              && parameterValue(before, field) !== parameterValue(after, field),
-          )
-        })) {
-          throw new Error('The amp changed while edits were staged. Refresh patch to discard the staged edits and reload.')
-        }
         snapshot = current
         if (channelChanged) usbStatus = `Recalled ${current.channel} on the amp.`
       }, 'sync')
@@ -425,77 +408,47 @@
     if (slot === snapshot?.slot && !usbNeedsRead) return
     return runUsb(async (device) => {
       snapshot = await device.recall(slot, midiChannel)
-      liveDraft = {}
       usbStatus = `Recalled ${snapshot.channel}.`
     })
   }
 
-  function stage(block: LiveBlock, offset: number, value: number) {
-    if (usbNeedsRead || usbBusy) return
-    const next = { ...liveDraft[block], [offset]: value }
-    if (block === 'assignments') {
-      for (const limit of expressionAssignmentLimits(offset) ?? []) delete next[limit]
-    }
-    liveDraft[block] = next
-    usbStatus = ''
-  }
-
-  async function changeModel(block: LiveBlock, value: number) {
-    const offset = modelOffset(block)
-    if (offset === undefined || !session || !snapshot || usbNeedsRead) return
-    if (usbBusy && pendingModel?.block !== block) return
-    pendingModel = { block, value }
+  function enqueueControl(edit: ControlEdit) {
+    if (!session || (edit.kind === 'settings' ? !settings || settingsControlsBusy : !snapshot || patchControlsBusy)) return
+    const tail = controlEdits.at(-1)
+    // Replace an unsent edit to the same control without reordering other controls.
+    const sameControl = tail?.kind === edit.kind && tail.block === edit.block && tail.offset === edit.offset
+    if (sameControl && tail.value === edit.value) return
+    const replace = controlEdits.length > 1 && sameControl
+    controlEdits = [...(replace ? controlEdits.slice(0, -1) : controlEdits), edit]
     if (usbBusy) return
 
-    try {
-      await runUsb(async (device) => {
-        while (pendingModel && snapshot) {
-          const request = pendingModel
-          if (snapshot.patch[block][offset] !== request.value) {
-            snapshot = await device.apply(block, { [offset]: request.value }, snapshot)
-            delete liveDraft[block]
+    void runUsb(async (device) => {
+      usbStatus = 'Updating amp…'
+      try {
+        while (session === device && controlEdits.length) {
+          const next = controlEdits[0]
+          if (next.kind === 'settings' && settings) {
+            const verified = await device.applySettings(next.block, { [next.offset]: next.value }, settings[next.block])
+            if (session === device) settings = { ...settings, [next.block]: verified }
+          } else if (next.kind !== 'settings' && snapshot) {
+            const verified = next.kind === 'bypass'
+              ? await device.setBlockEnabled(next.block, Boolean(next.value), snapshot)
+              : await device.applyControl(next.block, next.offset, next.value, snapshot)
+            if (session === device) snapshot = verified
           }
-          if (pendingModel === request) break
+          controlEdits = controlEdits.slice(1)
         }
-        usbStatus = block === 'amp' ? 'Amp model updated.' : 'Effect model updated.'
-      })
-    } finally {
-      pendingModel = undefined
-    }
+        if (session === device) usbStatus = 'Changes verified on the amp.'
+      } finally {
+        controlEdits = []
+      }
+    }, edit.kind === 'settings' ? 'settings' : 'patch')
   }
 
   function toggleLive(block: BypassBlock) {
-    const expected = snapshot
-    if (!expected || !session || usbNeedsRead || usbBusy) return
-    const enabled = expected.patch[block][bypassOffset] === 0
-    togglingBypass = true
-    return runUsb(async (device) => {
-      snapshot = await device.setBlockEnabled(block, enabled, expected)
-    }).finally(() => { togglingBypass = false })
-  }
-
-  function applyLive(block: LiveBlock) {
-    const expected = snapshot
-    const edits = liveDraft[block]
-    if (!expected || !edits || usbNeedsRead) return
-    return runUsb(async (device) => {
-      snapshot = await device.apply(block, edits, expected)
-      delete liveDraft[block]
-      usbStatus = 'Changes verified on the amp.'
-    })
-  }
-
-  function changeColor(offset: number, value: number) {
-    const expected = snapshot
-    if (!expected || usbNeedsRead || expected.patch.colors[offset] === value) return
-    return runUsb(async (device) => {
-      const updated = await device.apply('colors', { [offset]: value }, expected)
-      for (const block of effectColorBlocks) {
-        const type = modelOffset(block)!
-        if (updated.patch[block][type] !== expected.patch[block][type]) delete liveDraft[block]
-      }
-      snapshot = updated
-    })
+    if (!snapshot) return
+    const current = livePending[block]?.[bypassOffset] ?? snapshot.patch[block][bypassOffset]
+    enqueueControl({ kind: 'bypass', block, offset: bypassOffset, value: Number(current === 0) })
   }
 
   function disconnect() {
@@ -520,7 +473,7 @@
 <svelte:window onpagehide={disconnect} />
 <a class="skip-link" href="#content">Skip to editor</a>
 
-<div class="app" class:toggling-bypass={togglingBypass}>
+<div class="app" class:toggling-bypass={controlEdits[0]?.kind === 'bypass'}>
   <header class="topbar">
     <button class="brand" aria-label="Muramasa editor" onclick={() => { page = 'editor' }}>
       <span class="brand-mark" aria-hidden="true"></span>
@@ -603,7 +556,8 @@
           <button class="button" onclick={readSettings} disabled={usbBusy || !session}>Read settings</button>
         </div>
         {#if settings && session}
-          <AmpSettings model={session.model} {settings} draft={settingsDraft} busy={usbBusy} onstage={stageSettings} onapply={applySettings} />
+          <AmpSettings model={session.model} {settings} pending={settingsPending} busy={settingsControlsBusy}
+            onedit={(block, offset, value) => enqueueControl({ kind: 'settings', block, offset, value })} />
         {/if}
       {:else if page === 'library'}
         <div class="page-heading">
@@ -649,7 +603,7 @@
             {/if}
           </div>
           <button class="button patch-refresh" onclick={readPatch} disabled={usbBusy || !session}
-            title="Reload the amp’s current patch and clear staged edits">Refresh patch</button>
+            title="Reload the current sound from the amp">Refresh patch</button>
         </div>
         {#if snapshot && session}
           {#if snapshot.slot > 0 && !usbNeedsRead}
@@ -660,8 +614,9 @@
                 onwrite={writeMemory} onrename={renameMemory} />
             {/key}
           {/if}
-          <LiveEditor model={session.model} {snapshot} {pendingModel} busy={usbBusy || usbNeedsRead} draft={liveDraft}
-            bind:tempo onstage={stage} onmodel={changeModel} onapply={applyLive} ontoggle={toggleLive} oncolor={changeColor} />
+          <LiveEditor model={session.model} {snapshot} busy={patchControlsBusy} pending={livePending}
+            bind:tempo ontoggle={toggleLive}
+            onedit={(block, offset, value) => enqueueControl({ kind: 'patch', block, offset, value })} />
         {/if}
       {:else}
         <div class="page-heading">

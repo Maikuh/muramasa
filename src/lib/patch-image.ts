@@ -54,8 +54,12 @@ export function isPatchImage(value: unknown): value is PatchImage {
     && [...gafcPatchLayout, soloDelayLayout].every(({ key, size }) => !Object.hasOwn(image, key) || validBytes(image[key], size))
 }
 
+export function decodePatchName(bytes: Iterable<number>) {
+  return String.fromCharCode(...bytes).replace(/[\x00-\x1f\x7f]/g, '').trim()
+}
+
 export function patchImageName(image: PatchImage) {
-  return String.fromCharCode(...image.PatchName).replace(/[\x00-\x1f\x7f]/g, '').trim()
+  return decodePatchName(image.PatchName)
 }
 
 export function patchNameBytes(name: string) {

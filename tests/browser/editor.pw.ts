@@ -106,8 +106,9 @@ test('rejects an oversized backup before reading it', async ({ page }) => {
   await expect(page.getByText(/no larger than 2 MiB/)).toBeVisible()
 })
 
-function installAmp(holdFirstSystemRead: boolean | undefined) {
-  holdFirstSystemRead ??= true
+function installAmp(options?: { modelCode?: number; holdFirstSystemRead?: boolean }) {
+  const modelCode = options?.modelCode ?? 0x06
+  let holdFirstSystemRead = options?.holdFirstSystemRead ?? true
   class Port extends EventTarget {
     name = 'KATANA'
     state = 'connected'
@@ -136,6 +137,8 @@ function installAmp(holdFirstSystemRead: boolean | undefined) {
   const fxColor = 804 + 23
   let colorWrites = 0
   let snapshotReads = 0
+  let storedNameReads = 0
+  const currentName = () => Array.from(`Current patch ${slot}`.padEnd(16), (letter) => letter.charCodeAt(0))
   const input = new Port()
   const emit = (bytes: number[]) => queueMicrotask(() => {
     input.dispatchEvent(new MessageEvent('midimessage', { data: Uint8Array.from(bytes) }))
@@ -145,23 +148,53 @@ function installAmp(holdFirstSystemRead: boolean | undefined) {
     const checksum = (128 - body.reduce((sum, byte) => sum + byte, 0) % 128) % 128
     emit([0xf0, 0x41, 0, 0, 0, 0, 0x33, 0x12, ...body, checksum, 0xf7])
   }
+  function streamCurrentPatch() {
+    reply([0, 1, 0, 0], [0, slot])
+    const bytes = live.slice(0, 241)
+    bytes.set(currentName())
+    reply([0x60, 0, 0, 0], Array.from(bytes))
+  }
+  document.addEventListener('repeat-recalled-patch', streamCurrentPatch)
+  document.addEventListener('change-gain-in-shared-stream', () => {
+    live[0x22] = 79
+    streamCurrentPatch()
+  })
+  document.addEventListener('change-model-and-gain', () => {
+    live[0x21] = 1
+    live[0x22] = 80
+    reply([0x60, 0, 0, 0x22], [80])
+  })
+  document.addEventListener('change-panel-gain', () => {
+    live[0x22] = 78
+    reply([0x60, 0, 0, 0x22], [78])
+  })
+  document.addEventListener('rename-memory-externally', () => {
+    stored[5].set(Array.from('External B1'.padEnd(16), (letter) => letter.charCodeAt(0)))
+  })
+
+  function recallSlot(target: number) {
+    slot = target
+    live.set(stored[slot])
+    document.documentElement.dataset.recalls = String(++recalls)
+    streamCurrentPatch()
+  }
   const output = Object.assign(new Port(), {
     send(bytes: number[]) {
       if ((bytes[0] & 0xf0) === 0xc0) {
-        slot = programs.indexOf(bytes[1])
-        live.set(stored[slot])
-        document.documentElement.dataset.recalls = String(++recalls)
-        reply([0, 1, 0, 0], [0, slot])
-        reply([0x60, 0, 0, 0], Array.from(live.subarray(0, 241)))
+        recallSlot(programs.indexOf(bytes[1]))
         return
       }
       if (bytes[1] === 0x7e) {
-        emit([0xf0, 0x7e, 0, 6, 2, 0x41, 0x33, 3, 0, 0, 0x06, 0, 0, 0, 0xf7])
+        emit([0xf0, 0x7e, 0, 6, 2, 0x41, 0x33, 3, 0, 0, modelCode, 0, 0, 0, 0xf7])
         return
       }
       const address = bytes.slice(8, 12)
       const [high, middle, low, offset] = address
       const linear = low * 128 + offset
+      if (bytes[7] === 0x12 && high === 0x7f && middle === 0 && low === 1 && offset === 0) {
+        recallSlot(bytes[13])
+        return
+      }
       if (bytes[7] === 0x12 && high === 0x10) {
         stored[middle].set(bytes.slice(12, -2), linear)
         const root = document.documentElement
@@ -197,10 +230,12 @@ function installAmp(holdFirstSystemRead: boolean | undefined) {
       let data = Array<number>(size).fill(0)
       if (high === 0x7f) data = [8]
       else if (high === 0 && middle === 1) data = [0, slot]
-      else if (high === 0x10) data = Array.from(stored[middle].subarray(linear, linear + size))
-      else if (high === 0x60 && linear === 0 && size === 16) {
+      else if (high === 0x10) {
+        if (linear === 0 && size === 16) document.documentElement.dataset.storedNameReads = String(++storedNameReads)
+        data = Array.from(stored[middle].subarray(linear, linear + size))
+      } else if (high === 0x60 && linear === 0 && size === 16) {
         document.documentElement.dataset.snapshotReads = String(++snapshotReads)
-        data = Array.from(`Current patch ${slot}`.padEnd(16), (letter) => letter.charCodeAt(0))
+        data = currentName()
       } else if (high === 0x60) data = Array.from(live.subarray(linear, linear + size))
       else if (high === 0) data = Array.from(system.subarray(middle * 128 ** 2 + linear, middle * 128 ** 2 + linear + size))
       if (high === 0x60 && linear === 0x22 && holdNextControlReply) {
@@ -250,19 +285,39 @@ test('refreshes the live patch after a channel notification during backup', asyn
   await expect(page.getByRole('heading', { name: 'Current patch 6' })).toBeVisible()
 })
 
-test('keeps a verified rename when channel-name refresh fails and offers retry', async ({ page }) => {
+test('updates the verified memory name without reading all channel names again', async ({ page }) => {
+  await page.addInitScript(installAmp)
+  await page.goto('/')
+  await page.getByRole('button', { name: 'Connect USB', exact: true }).click()
+  await expect(page.getByRole('heading', { name: 'Current patch 5' })).toBeVisible()
+  const root = page.locator('html')
+  await expect(root).toHaveAttribute('data-stored-name-reads', '8')
+  await page.getByRole('button', { name: 'Rename', exact: true }).click()
+  await page.getByRole('dialog', { name: 'Rename B1' }).getByLabel('Patch name').fill('New stored name')
+  await page.getByRole('button', { name: 'Save name' }).click()
+  await expect(page.getByText(/Renamed stored .* to “New stored name”/)).toBeVisible()
+  await expect(page.getByRole('button', { name: /New stored name/ })).toBeVisible()
+  // The destination guard and write verification each read only B1.
+  await expect(root).toHaveAttribute('data-stored-name-reads', '10')
+})
+
+test('offers a channel-name retry after recovering from a changed destination', async ({ page }) => {
   await page.addInitScript(installAmp)
   await page.goto('/')
   await page.getByRole('button', { name: 'Connect USB', exact: true }).click()
   await expect(page.getByRole('heading', { name: 'Current patch 5' })).toBeVisible()
   await page.getByRole('button', { name: 'Rename', exact: true }).click()
   await page.getByRole('dialog', { name: 'Rename B1' }).getByLabel('Patch name').fill('New stored name')
-  await page.evaluate(() => document.dispatchEvent(new Event('fail-name-refresh')))
+  await page.evaluate(() => {
+    document.dispatchEvent(new Event('rename-memory-externally'))
+    document.dispatchEvent(new Event('fail-name-refresh'))
+  })
   await page.getByRole('button', { name: 'Save name' }).click()
-  await expect(page.getByText(/Renamed stored .* to “New stored name”/)).toBeVisible()
+  await expect(page.getByText(/The destination changed on the amp/)).toBeVisible()
   await expect(page.getByText('Could not refresh stored channel names.')).toBeVisible()
+  await expect(page.locator('html[data-stored-write-slot]')).toHaveCount(0)
   await page.getByRole('button', { name: 'Retry channel names' }).click()
-  await expect(page.getByRole('button', { name: /New stored name/ })).toBeVisible()
+  await expect(page.getByRole('button', { name: /External B1/ })).toBeVisible()
   await expect(page.getByRole('button', { name: 'Retry channel names' })).toBeHidden()
 })
 
@@ -322,7 +377,7 @@ test('sends a knob drag on release and accepts a second edit during readback', a
 })
 
 test('sends patch and amp settings as soon as a dropdown option is chosen', async ({ page }) => {
-  await page.addInitScript(installAmp, false)
+  await page.addInitScript(installAmp, { holdFirstSystemRead: false })
   await page.goto('/')
   await page.getByRole('button', { name: 'Connect USB', exact: true }).click()
   await expect(page.getByRole('heading', { name: 'Current patch 5' })).toBeVisible()
@@ -443,4 +498,51 @@ test('applies an amp-side change that arrives after recall readback starts', asy
   await expect(page.getByRole('heading', { name: 'Current patch 1' })).toBeVisible()
   await expect(page.getByRole('slider', { name: 'Gain', exact: true })).toHaveValue('68')
   await expect(page.locator('html')).toHaveAttribute('data-recalls', '1')
+})
+
+for (const [model, modelCode] of [['Katana-100 MkII', 0x06], ['Katana-50 MkII', 0x05]] as const) {
+  test(`going to Panel on ${model} ignores a late channel echo and multi-block patch stream`, async ({ page }) => {
+    await page.addInitScript(installAmp, { modelCode })
+    await page.goto('/')
+    await page.getByRole('button', { name: 'Connect USB', exact: true }).click()
+    await expect(page.getByRole('heading', { name: 'Current patch 5' })).toBeVisible()
+    await page.clock.install()
+    await page.getByRole('button', { name: 'Panel', exact: true }).click()
+    await expect(page.getByRole('heading', { name: 'Current patch 0' })).toBeVisible()
+    await page.evaluate(() => document.dispatchEvent(new Event('repeat-recalled-patch')))
+    await page.clock.fastForward(250)
+    const root = page.locator('html')
+    await expect(root).toHaveAttribute('data-recalls', '1')
+    await expect(root).toHaveAttribute('data-snapshot-reads', '2', { timeout: 500 })
+  })
+}
+
+test('amp-side gain changes refresh the affected block without reading a full patch', async ({ page }) => {
+  await page.addInitScript(installAmp)
+  await page.goto('/')
+  await page.getByRole('button', { name: 'Connect USB', exact: true }).click()
+  await expect(page.getByRole('heading', { name: 'Current patch 5' })).toBeVisible()
+  await page.evaluate(() => document.dispatchEvent(new Event('change-panel-gain')))
+  await expect(page.getByRole('slider', { name: 'Gain', exact: true })).toHaveValue('78')
+  await expect(page.locator('html')).toHaveAttribute('data-snapshot-reads', '1')
+})
+
+test('picks up a changed tone in a patch stream for the same channel', async ({ page }) => {
+  await page.addInitScript(installAmp)
+  await page.goto('/')
+  await page.getByRole('button', { name: 'Connect USB', exact: true }).click()
+  await expect(page.getByRole('heading', { name: 'Current patch 5' })).toBeVisible()
+  await page.evaluate(() => document.dispatchEvent(new Event('change-gain-in-shared-stream')))
+  await expect(page.getByRole('slider', { name: 'Gain', exact: true })).toHaveValue('79')
+  await expect(page.locator('html')).toHaveAttribute('data-snapshot-reads', '1')
+})
+
+test('rereads the full patch if a scoped refresh discovers a model change', async ({ page }) => {
+  await page.addInitScript(installAmp)
+  await page.goto('/')
+  await page.getByRole('button', { name: 'Connect USB', exact: true }).click()
+  await expect(page.getByRole('heading', { name: 'Current patch 5' })).toBeVisible()
+  await page.evaluate(() => document.dispatchEvent(new Event('change-model-and-gain')))
+  await expect(page.getByRole('slider', { name: 'Gain', exact: true })).toHaveValue('80')
+  await expect(page.locator('html')).toHaveAttribute('data-snapshot-reads', '2')
 })

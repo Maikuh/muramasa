@@ -20,9 +20,12 @@
   import { channels } from './lib/katana-model.ts'
   import type { Snapshot } from './lib/katana.ts'
   import { libraryId } from './lib/live-sets.ts'
-  import { bypassOffset, controlNeedsFullPatch, liveBlocks, parameters, regions, signalChain } from './lib/mkii.ts'
+  import { bypassOffset, controlNeedsFullPatch, regions, signalChain } from './lib/mkii.ts'
   import type { BypassBlock, LiveBlock, SystemSection, SystemSettings } from './lib/mkii.ts'
+  import { patchImageName } from './lib/patch-image.ts'
   import type { PatchImage } from './lib/patch-image.ts'
+  import { planPatchRefresh } from './lib/patch-sync.ts'
+  import { unpack7 } from './lib/sysex.ts'
   import type { TempoSettings } from './lib/tempo.ts'
   import { blocks, blockIds, defaultNoise, factoryTones, demoLibrary } from './lib/tones.ts'
   import type { BlockId, Tone } from './lib/tones.ts'
@@ -191,10 +194,16 @@
     return error instanceof Error ? error.message : 'The Katana connection failed.'
   }
 
-  const patchUpdates = new Map<number | undefined, Uint8Array>()
+  const patchUpdates = new Map<number, number>()
+  const channelUpdates = new Set<number>()
+
+  function clearPatchUpdates() {
+    patchUpdates.clear()
+    channelUpdates.clear()
+  }
 
   function endSession() {
-    patchUpdates.clear()
+    clearPatchUpdates()
     window.clearTimeout(patchSyncTimer)
     patchSyncTimer = undefined
     session?.close()
@@ -243,6 +252,9 @@
         usbStatus = 'The USB connection ended. Reconnect the Katana to continue.'
       }, (offset, data) => {
         if (connected && session === connected) schedulePatchSync(offset, data)
+      }, () => {
+        // A full read covers earlier notices. Keep notices received during the read.
+        if (connected && session === connected) clearPatchUpdates()
       })
       session = connected
       snapshot = await connected.snapshot()
@@ -295,15 +307,18 @@
     })
   }
 
-  async function runMemoryOperation<T>(operation: (device: KatanaSession) => Promise<T>, refreshNames = false) {
+  async function runMemoryOperation<T>(operation: (device: KatanaSession) => Promise<T>, refreshNames?: 'always' | 'on-error') {
     const device = session
     if (!device || usbBusy) throw new Error('Connect the Katana and wait for other USB operations to finish.')
     usbBusy = true
     try {
       return await operation(device)
+    } catch (error) {
+      if (refreshNames === 'on-error' && session === device) await refreshChannelNames(device)
+      throw error
     } finally {
       try {
-        if (refreshNames && session === device) await refreshChannelNames(device)
+        if (refreshNames === 'always' && session === device) await refreshChannelNames(device)
       } finally {
         usbBusy = false
         queuePatchSync()
@@ -323,15 +338,24 @@
   }
 
   async function writeMemory(slot: number, image: PatchImage, expectedName: string) {
-    await runMemoryOperation((device) => device.writeMemory(slot, image, expectedName), true)
+    await runMemoryOperation(async (device) => {
+      const verified = await device.writeMemory(slot, image, expectedName)
+      if (session === device) channelNames[slot] = patchImageName(verified) || channels[slot]
+    }, 'on-error')
   }
 
   async function writeCurrentPatch(sourceSlot: number, slot: number, name: string, expectedName: string) {
-    await runMemoryOperation((device) => device.writeCurrentPatch(sourceSlot, slot, name, expectedName), true)
+    await runMemoryOperation(async (device) => {
+      const verified = await device.writeCurrentPatch(sourceSlot, slot, name, expectedName)
+      if (session === device) channelNames[slot] = patchImageName(verified) || channels[slot]
+    }, 'on-error')
   }
 
   async function renameMemory(slot: number, name: string, expectedName: string) {
-    await runMemoryOperation((device) => device.renameMemory(slot, name, expectedName), true)
+    await runMemoryOperation(async (device) => {
+      const verified = await device.renameMemory(slot, name, expectedName)
+      if (session === device) channelNames[slot] = verified
+    }, 'on-error')
   }
 
   function restoreBackup(backup: BackupRestore, names: string[], progress: (message: string) => void) {
@@ -346,7 +370,7 @@
           settings = undefined
         }
       }
-    }, backup.patches.length > 0)
+    }, backup.patches.length ? 'always' : undefined)
   }
 
   function previewPatch(image: PatchImage) {
@@ -361,47 +385,29 @@
   }
 
   function schedulePatchSync(offset: number | undefined, data: Uint8Array) {
-    if (usbNeedsRead) return
-    patchUpdates.set(offset, data)
-    queuePatchSync()
-  }
-
-  function needsPatchSync(current: Snapshot, offset: number | undefined, data: Uint8Array) {
-    // Channel and name notifications can require a read of the whole patch.
-    if (offset === undefined || offset < 16) return true
-    if (data.length > 1) {
-      return !liveBlocks.some((block) => {
-        const bytes = current.patch[block]
-        const start = offset - regions[block].base
-        return start >= 0 && start + data.length <= bytes.length
-          && data.every((value, index) => value === bytes[start + index])
-      })
+    if (offset === undefined) {
+      if (data.length === 2) channelUpdates.add(unpack7(data))
+    } else {
+      data.forEach((value, index) => patchUpdates.set(offset + index, value))
     }
-    return liveBlocks.some((block) => {
-      const bytes = current.patch[block]
-      const relativeOffset = offset - regions[block].base
-      if (relativeOffset < 0 || relativeOffset >= bytes.length || data[0] === bytes[relativeOffset]) return false
-      return parameters(block, bytes).some(
-        (field) => relativeOffset >= field.offset && relativeOffset < field.offset + (field.width ?? 1),
-      )
-    })
+    queuePatchSync()
   }
 
   function queuePatchSync() {
     const device = session
-    if (!device || !patchUpdates.size || usbBusy || usbNeedsRead || patchSyncTimer !== undefined || !snapshot) return
+    if (!device || !(patchUpdates.size || channelUpdates.size) || usbBusy || usbNeedsRead
+      || patchSyncTimer !== undefined || !snapshot) return
     patchSyncTimer = window.setTimeout(() => {
       patchSyncTimer = undefined
       const previous = snapshot
       if (session !== device || !previous || usbNeedsRead || usbBusy) return
-      const needsRead = Array.from(patchUpdates).some(([offset, data]) => needsPatchSync(previous, offset, data))
-      patchUpdates.clear()
-      if (!needsRead) return
+      const refresh = planPatchRefresh(previous, device.model, channelUpdates, patchUpdates)
+      clearPatchUpdates()
+      if (refresh !== 'snapshot' && !refresh.length) return
       void runUsb(async () => {
-        const current = await device.snapshot()
-        const channelChanged = current.slot !== previous.slot
+        const current = refresh === 'snapshot' ? await device.snapshot() : await device.refreshBlocks(previous, refresh)
         snapshot = current
-        if (channelChanged) usbStatus = `Recalled ${current.channel} on the amp.`
+        if (current.slot !== previous.slot) usbStatus = `Recalled ${current.channel} on the amp.`
       }, 'sync')
     }, 180)
   }
@@ -412,10 +418,7 @@
     page = 'editor'
     if (slot === snapshot?.slot && !usbNeedsRead) return
     return runUsb(async (device) => {
-      snapshot = await device.recall(slot, midiChannel, () => {
-        // The readback covers earlier recall notifications. Keep changes received during the read.
-        patchUpdates.clear()
-      })
+      snapshot = await device.recall(slot, midiChannel)
       usbStatus = `Recalled ${snapshot.channel}.`
     })
   }

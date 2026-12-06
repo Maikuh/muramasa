@@ -10,7 +10,7 @@ import {
 import type { BypassBlock, LiveBlock, Parameter, Patch, Region, SystemSection, SystemSettings } from './mkii.ts'
 import { backupSettingSections, backupSettingTitles, backupSystemLayout } from './amp-backup.ts'
 import type { BackupRestore, BackupSystemImage } from './amp-backup.ts'
-import { gafcPatchLayout, isPatchImage, patchImageLayout, patchImageName, patchNameBytes, soloDelayLayout } from './patch-image.ts'
+import { decodePatchName, gafcPatchLayout, isPatchImage, patchImageLayout, patchImageName, patchNameBytes, soloDelayLayout } from './patch-image.ts'
 import type { PatchImage } from './patch-image.ts'
 
 const editorMode = [0x7f, 0, 0, 1] as const
@@ -43,14 +43,11 @@ export interface Snapshot {
   slot: number
   channel: string
   name: string
+  nameBytes: Uint8Array
   patch: Patch
 }
 
 type PatchChanged = (offset: number | undefined, data: Uint8Array) => void
-
-function patchName(bytes: Uint8Array) {
-  return String.fromCharCode(...bytes).replace(/[\x00-\x1f\x7f]/g, '').trim()
-}
 
 function parameterEdits(fields: Parameter[], draft: Record<number, number>, previous: Uint8Array) {
   if (Object.keys(draft).some((offset) => !fields.some((field) => field.offset === Number(offset)))) {
@@ -97,6 +94,7 @@ export class KatanaSession {
     output: MIDIOutput,
     disconnected: () => void,
     patchChanged?: PatchChanged,
+    private readonly onSnapshotStart?: () => void,
   ) {
     this.access = access
     this.input = input
@@ -107,7 +105,7 @@ export class KatanaSession {
     access.addEventListener('statechange', this.onStateChange)
   }
 
-  static async connect(disconnected: () => void, patchChanged?: PatchChanged) {
+  static async connect(disconnected: () => void, patchChanged?: PatchChanged, onSnapshotStart?: () => void) {
     const unavailable = usbUnavailableReason()
     if (unavailable) throw new Error(unavailable)
 
@@ -130,7 +128,7 @@ export class KatanaSession {
     }
     const [input] = inputs
     const [output] = outputs
-    const session = new KatanaSession(access, input, output, disconnected, patchChanged)
+    const session = new KatanaSession(access, input, output, disconnected, patchChanged, onSnapshotStart)
 
     try {
       await input.open()
@@ -330,7 +328,7 @@ export class KatanaSession {
     const names = Array<string>(channels.length).fill('')
     names[0] = channels[0]
     for (const slot of this.model.memorySlots) {
-      names[slot] = patchName(await this.read([0x10, slot, 0, 0], 16)) || channels[slot]
+      names[slot] = decodePatchName(await this.read([0x10, slot, 0, 0], 16)) || channels[slot]
     }
     return names
   }
@@ -473,15 +471,16 @@ export class KatanaSession {
     return this.enqueue(async () => {
       const address = this.patchImageAddress(0, slot)
       const current = await this.read(address, bytes.length)
-      if ((patchName(current) || channels[slot]) !== expectedName) {
+      if ((decodePatchName(current) || channels[slot]) !== expectedName) {
         throw new Error('The destination changed on the amp. Reload its name before renaming.')
       }
-      if (current.every((byte, index) => byte === bytes[index])) return
+      if (current.every((byte, index) => byte === bytes[index])) return name
       await this.sendParameter(address, bytes)
       const verified = await this.read(address, bytes.length)
       if (verified.some((byte, index) => byte !== bytes[index])) {
         throw new Error('The amp returned a different patch name.')
       }
+      return decodePatchName(verified)
     })
   }
 
@@ -560,26 +559,42 @@ export class KatanaSession {
     return this.enqueue(() => this.readSnapshot())
   }
 
-  private async readSnapshot(onPatchReadStart?: () => void): Promise<Snapshot> {
-    const slot = await this.readChannel()
-    onPatchReadStart?.()
-    const name = patchName(await this.read(nameAddress, 16))
+  refreshBlocks(expected: Snapshot, blocks: readonly LiveBlock[]) {
+    return this.enqueue(async () => {
+      const slot = await this.readChannel()
+      if (slot !== expected.slot) return this.readSnapshot(slot)
+      const patch = { ...expected.patch }
+      for (const block of blocks) patch[block] = await this.readBlock(block)
+      const currentSlot = await this.readChannel()
+      const modelChanged = blocks.some((block) => {
+        const offset = modelOffset(block)
+        return offset !== undefined && patch[block][offset] !== expected.patch[block][offset]
+      })
+      return currentSlot === slot && !modelChanged ? { ...expected, patch } : this.readSnapshot(currentSlot)
+    })
+  }
+
+  private async readSnapshot(confirmedSlot?: number, nameTimeoutMs?: number): Promise<Snapshot> {
+    const slot = confirmedSlot ?? await this.readChannel()
+    this.onSnapshotStart?.()
+    const nameBytes = await this.read(nameAddress, 16, nameTimeoutMs)
+    const name = decodePatchName(nameBytes)
     const patch = {} as Patch
     for (const block of liveBlocks) patch[block] = await this.readBlock(block)
     await this.requireChannel(slot)
-    return { slot, name: name || channels[slot], channel: channels[slot], patch }
+    return { slot, name: name || channels[slot], nameBytes, channel: channels[slot], patch }
   }
 
-  recall(slot: number, midiChannel?: number, onPatchReadStart?: () => void) {
-    return this.enqueue(() => this.recallChannel(slot, midiChannel, onPatchReadStart))
+  recall(slot: number, midiChannel?: number) {
+    return this.enqueue(() => this.recallChannel(slot, midiChannel))
   }
 
-  private async recallChannel(slot: number, midiChannel?: number, onPatchReadStart?: () => void) {
+  private async recallChannel(slot: number, midiChannel?: number) {
     if (!hasSlot(this.model, slot)
       || (midiChannel !== undefined && (!Number.isInteger(midiChannel) || midiChannel < 1 || midiChannel > 16))) {
       throw new RangeError('Unknown Katana slot or MIDI channel.')
     }
-    if (await this.readChannel() === slot) return this.readSnapshot(onPatchReadStart)
+    if (await this.readChannel() === slot) return this.readSnapshot(slot)
 
     if (this.model.directRecall) {
       // Tone Studio selects the MkII's fixed slot directly over USB, including the gaps on the 50.
@@ -599,10 +614,11 @@ export class KatanaSession {
       await new Promise<void>((resolve) => setTimeout(resolve, 50))
       try {
         if (await this.readChannel(150) !== slot) continue
+        // The first name request can be lost during the recall stream. Retry it promptly,
+        // then use the normal timeout on subsequent attempts.
+        const nameTimeoutMs = confirmed ? undefined : 250
         confirmed = true
-        const current = await this.readSnapshot(onPatchReadStart)
-        if (current.slot === slot) return current
-        break
+        return await this.readSnapshot(slot, nameTimeoutMs)
       } catch (error) {
         // The MkII streams the recalled patch over USB and can drop read requests during that transfer.
         if (!(error instanceof KatanaReplyTimeout)) throw error

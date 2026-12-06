@@ -2,7 +2,6 @@ import assert from 'node:assert/strict'
 import { test } from 'bun:test'
 import { backupSystemLayout, decodeAmpBackup, encodeAmpBackup } from '../src/lib/amp-backup.ts'
 import { KatanaSession } from '../src/lib/katana.ts'
-import { factoryTones, demoLibrary } from '../src/lib/tones.ts'
 import { decodeMemoryBackup, encodeMemoryBackup, patchImageName, renamePatchImage } from '../src/lib/patch-image.ts'
 import { exportTsl, importToneStudioBackup, importTsl } from '../src/lib/tsl.ts'
 import { mockAmp, restoreMidiGlobals } from './support/mock-amp.ts'
@@ -255,23 +254,3 @@ test('older All Data Backups keep vacant slots and migrate the first global EQ',
   })), /invalid LineoutCustom settings/)
 })
 
-test('saved demo tones accept old presets and round-trip new routing and noise settings', () => {
-  const originalStorage = Object.getOwnPropertyDescriptor(globalThis, 'localStorage')
-  const values = new Map<string, string>()
-  Object.defineProperty(globalThis, 'localStorage', {
-    configurable: true,
-    value: { getItem: (key: string) => values.get(key) ?? null, setItem: (key: string, value: string) => values.set(key, value) },
-  })
-  try {
-    const oldTone = factoryTones[0]
-    const revised = {
-      ...oldTone, id: 'new-demo', chainPattern: 6,
-      noise: { enabled: true, threshold: 45, release: 25 },
-    }
-    values.set('tone-relay.library.v1', JSON.stringify([oldTone, revised]))
-    assert.deepEqual(demoLibrary.read().items, [oldTone, revised])
-  } finally {
-    if (originalStorage) Object.defineProperty(globalThis, 'localStorage', originalStorage)
-    else Reflect.deleteProperty(globalThis, 'localStorage')
-  }
-})

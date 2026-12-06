@@ -1,6 +1,6 @@
 <script lang="ts">
   import { delayFor, divisions, MAX_BPM, MAX_DELAY, MIN_BPM, tapTempo } from './lib/tempo.ts'
-  import type { DelayId } from './lib/tones.ts'
+  import type { DelayId } from './lib/blocks.ts'
 
   interface Props {
     delay: DelayId

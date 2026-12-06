@@ -57,4 +57,4 @@ See the [ordered implementation plan](parity-plan.md) for the implementation ord
 | --- | --- |
 | Sneaky Amps | 21 additional models in the Amp type menu |
 | Tap tempo and note divisions | One editor BPM with independent divisions for both delays. Use Set delay time to send the calculated value to the selected delay. Recall loads the stored delay times |
-| Browser demo and offline use | Four editable demo tones, local presets, and an installable production app |
+| Offline use | Installable production app; Live Sets and patch files work without an amp |

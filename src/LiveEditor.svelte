@@ -15,8 +15,8 @@
   import { parameterValue } from './lib/parameter-codec.ts'
   import { canMoveChainBlock, moveChainBlock, signalChain } from './lib/signal-chain.ts'
   import type { BypassBlock, ChainNode, LiveBlock, Parameter } from './lib/mkii.ts'
-  import { blocks } from './lib/tones.ts'
-  import type { BlockId } from './lib/tones.ts'
+  import { blocks } from './lib/blocks.ts'
+  import type { BlockId } from './lib/blocks.ts'
   import type { TempoSettings } from './lib/tempo.ts'
 
   interface Props {

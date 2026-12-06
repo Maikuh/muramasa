@@ -2,7 +2,7 @@ import { expressionInputs, expressionRanges, panelKnobTargets } from './assignme
 import { hasSlot } from './katana-model.ts'
 import type { KatanaModel } from './katana-model.ts'
 import { soloDelayLayout } from './patch-image.ts'
-import type { BlockId } from './tones.ts'
+import type { BlockId } from './blocks.ts'
 import { MAX_DELAY, MIN_DELAY } from './tempo.ts'
 
 export type ChainNode = BlockId | 'ns' | 'eq' | 'eq2' | 'pedal' | 'loop'

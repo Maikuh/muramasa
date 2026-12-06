@@ -1,6 +1,6 @@
 # Muramasa – Editor for BOSS Katana
 
-Edit your Katana over USB from a browser. Muramasa is currently tested on the **Katana-100 MkII with firmware v2.00**. You can explore the demo editor without an amp.
+Edit your Katana over USB from a browser. Muramasa is currently tested on the **Katana-100 MkII with firmware v2.00**.
 
 Open the [GitHub Pages editor](https://maikuh.github.io/muramasa/) for tagged releases or [run the current checkout locally](#run-locally).
 
@@ -13,7 +13,7 @@ Open the [GitHub Pages editor](https://maikuh.github.io/muramasa/) for tagged re
 - Edit both patch EQs, Amp Solo, the effects loop, Pedal FX, and expression and footswitch assignments, including GA-FC EX on compatible amps.
 - Configure **Global EQ**, **Line Out**, **Power Amp In**, USB audio, and MIDI in Amp settings.
 - Organize amp tones into Live Sets, exchange MkII `.tsl` files, and back up or restore Panel, stored memories, and amp-wide settings.
-- Try four editable demo tones, save copies in the browser library, and install the production app for offline use.
+- Install the production app for offline use. Live Sets and patch files work without an amp.
 
 See the [Tone Studio feature comparison](docs/tone-studio-parity.md) for coverage and gaps.
 
@@ -29,7 +29,7 @@ See the [Tone Studio feature comparison](docs/tone-studio-parity.md) for coverag
 | MkII firmware other than v2.00 | Pending hardware testing |
 | Original Katana, Katana Gen 3, and other Katana families | Unsupported |
 
-| Browser | USB editing | Demo and library |
+| Browser | USB editing | Library |
 | --- | --- | --- |
 | Chrome, Edge, and Firefox on desktop | Yes, with Web MIDI and SysEx permission | Yes |
 | Safari and browsers on iOS | Unavailable | Yes |
@@ -45,7 +45,7 @@ bun install --frozen-lockfile
 bun run dev
 ```
 
-Open the localhost URL printed in the terminal. To try the editor without hardware, pick a demo tone, open a block, and adjust its controls. Use **Save a copy** to add it to the **Library** in this browser.
+Open the localhost URL printed in the terminal and select **Connect USB**. Without an amp, open **Library** to organize Live Sets and open `.tsl` and `.alb` files.
 
 If another tab saves first, Muramasa refreshes the library and asks you to review and retry your change. If saved data cannot be read, open **Library** to download the original data or keep only the readable entries. Library saves require HTTPS or localhost.
 

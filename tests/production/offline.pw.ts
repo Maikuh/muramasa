@@ -7,7 +7,7 @@ test('caches the production app for offline use', async ({ page, context }) => {
   await expect(page.getByText('Offline ready')).toBeVisible()
   await context.setOffline(true)
   await page.reload()
-  await expect(page.getByRole('heading', { name: 'Glass & Air' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Connect your Katana' })).toBeVisible()
   await expect(page.getByText('Muramasa v')).toBeVisible()
   expect(errors).toEqual([])
 })

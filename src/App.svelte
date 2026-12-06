@@ -6,16 +6,11 @@
   import AmpChannels from './AmpChannels.svelte'
   import AmpSettings from './AmpSettings.svelte'
   import ChannelPatchActions from './ChannelPatchActions.svelte'
-  import DemoEditor from './DemoEditor.svelte'
-  import DemoLibrary from './DemoLibrary.svelte'
   import LiveEditor from './LiveEditor.svelte'
   import LiveSets from './LiveSets.svelte'
   import WriteCurrentPatch from './WriteCurrentPatch.svelte'
   import { AppUpdates } from './lib/app-updates.svelte.ts'
-  import { DemoPresets } from './lib/demo-presets.svelte.ts'
   import type { TempoSettings } from './lib/tempo.ts'
-  import { factoryTones } from './lib/tones.ts'
-  import type { Tone } from './lib/tones.ts'
   import { UsbConnection } from './lib/usb-connection.svelte.ts'
 
   const usbSetupKey = 'muramasa.usb-setup-acknowledged.v1'
@@ -23,26 +18,13 @@
   const sourceTag = import.meta.env.VITE_SOURCE_TAG
   const sourceUrl = sourceTag ? `${repositoryUrl}/tree/${encodeURIComponent(sourceTag)}` : repositoryUrl
 
-  const presets = new DemoPresets()
   const updates = new AppUpdates()
-  const usb = new UsbConnection(() => {
-    showLive = true
-    page = 'editor'
-  })
+  const usb = new UsbConnection(() => { page = 'editor' })
   let page = $state<'editor' | 'library' | 'settings'>('editor')
-  let showLive = $state(false)
   let licenseDialog: HTMLDialogElement
   let usbDialog: HTMLDialogElement
-  let status = $state('')
   let usbSetupAcknowledged = readUsbSetupAcknowledgement()
   let tempo = $state<TempoSettings>({ bpm: 120, divisions: { delay1: 1, delay2: 0.75 } })
-
-  function openTone(item: Tone) {
-    presets.open(item)
-    page = 'editor'
-    showLive = false
-    status = ''
-  }
 
   function readUsbSetupAcknowledgement() {
     try {
@@ -69,7 +51,6 @@
   }
 
   function connect() {
-    status = ''
     void usb.connect()
   }
 
@@ -81,16 +62,14 @@
 
   function disconnect() {
     usb.disconnect()
-    showLive = false
     if (page === 'settings') page = 'editor'
   }
 
   onDestroy(usb.end)
-  onMount(presets.watch)
   onMount(updates.start)
 </script>
 
-<svelte:window onpagehide={disconnect} onbeforeunload={(event) => { if (presets.unsavedDrafts) event.preventDefault() }} />
+<svelte:window onpagehide={disconnect} />
 <a class="skip-link" href="#content">Skip to editor</a>
 
 <div class="app" class:toggling-bypass={usb.controlEdits[0]?.kind === 'bypass'}>
@@ -122,7 +101,7 @@
     <aside class="sidebar" aria-label="Preset sources">
       <div class="sidebar-model"><strong>{usb.session?.model.name ?? 'Katana MkII'}</strong></div>
       {#if usb.session}
-        <AmpChannels active={showLive && page === 'editor' && !usb.needsRead ? usb.snapshot?.slot : undefined}
+        <AmpChannels active={page === 'editor' && !usb.needsRead ? usb.snapshot?.slot : undefined}
           model={usb.session.model} names={usb.channelNames} busy={usb.busy} onrecall={usb.recall} />
         {#if usb.channelNamesStale}
           <p class="hint" role="status">Could not refresh stored channel names.</p>
@@ -130,42 +109,15 @@
             onclick={() => usb.runMemoryOperation(usb.refreshChannelNames)}>Retry channel names</button>
         {/if}
       {/if}
-      <div class="sidebar-group presets">
-        <h2>Demo presets</h2>
-        <ul role="list">
-          {#each factoryTones as item (item.id)}
-            <li>
-              <button class:chosen={!showLive && page === 'editor' && presets.selected === item.id}
-                aria-current={!showLive && page === 'editor' && presets.selected === item.id ? 'true' : undefined}
-                onclick={() => openTone(item)}>
-                <span class="preset-icon" aria-hidden="true"></span>{item.name}
-              </button>
-            </li>
-          {/each}
-        </ul>
-      </div>
-      {#if presets.library.length}
-        <div class="sidebar-group presets">
-          <h2>My presets</h2>
-          <ul role="list">
-            {#each presets.library as item (item.id)}
-              <li>
-                <button class:chosen={!showLive && page === 'editor' && presets.selected === item.id}
-                  aria-current={!showLive && page === 'editor' && presets.selected === item.id ? 'true' : undefined}
-                  onclick={() => openTone(item)}>
-                  <span class="preset-icon" aria-hidden="true"></span>{item.name}
-                </button>
-              </li>
-            {/each}
-          </ul>
-        </div>
+      {#if !usb.session}
+        <p class="sidebar-note">Connect USB to see the amp’s stored channels.</p>
       {/if}
     </aside>
 
     <main id="content" tabindex="-1">
-      <div class="editor-status" class:needs-read={(usb.needsRead && showLive && page === 'editor')
+      <div class="editor-status" class:needs-read={(usb.needsRead && page === 'editor')
         || (page === 'settings' && !usb.settings && !usb.busy && !!usb.status) || !!usb.unavailable} role="status">
-        {page === 'settings' || showLive && page === 'editor' ? usb.status : status || usb.status || usb.unavailable}
+        {usb.status || usb.unavailable}
       </div>
       {#if page === 'settings'}
         <div class="page-heading">
@@ -183,7 +135,7 @@
         <div class="page-heading">
           <div>
             <h1>Library</h1>
-            <p class="page-meta">Amp Live Sets, backups, and demo presets.</p>
+            <p class="page-meta">Amp Live Sets, patch files, and backups.</p>
           </div>
         </div>
         <LiveSets model={usb.session?.model} busy={usb.busy} names={usb.channelNames}
@@ -193,8 +145,7 @@
           onbackup={(progress) => usb.runMemoryOperation((device) => device.captureMemories(progress))}
           onampbackup={(progress) => usb.runMemoryOperation((device) => device.captureAmpBackup(progress))}
           onrestore={usb.restoreBackup} />
-        <DemoLibrary {presets} onopen={openTone} onstatus={(message) => { status = message }} />
-      {:else if showLive}
+      {:else if usb.session}
         <div class="page-heading">
           <div>
             <p class="eyebrow">USB · Current amp sound</p>
@@ -228,14 +179,26 @@
             onedit={(block, offset, value) => usb.enqueueControl({ kind: 'patch', block, offset, value })} />
         {/if}
       {:else}
-        <DemoEditor {presets} bind:tempo onstatus={(message) => { status = message }} />
+        <div class="page-heading">
+          <div>
+            <h1>Connect your Katana</h1>
+            <p class="page-meta">Edit the sound your Katana MkII is playing, its stored channels, and amp-wide settings over USB.</p>
+          </div>
+        </div>
+        <section class="inspector connect-panel" aria-label="Get started">
+          <p>Connect the powered amp with a USB cable, close BOSS Tone Studio, then select <strong>Connect USB</strong> at the top of the page.</p>
+          <p>Without an amp you can still organize Live Sets and open <code>.tsl</code> and <code>.alb</code> files in the Library.</p>
+          <div class="page-actions">
+            <button class="button" onclick={() => { page = 'library' }}>Open Library</button>
+          </div>
+        </section>
       {/if}
     </main>
   </div>
   <footer class="footer">
     <span>Muramasa v{version}</span>
     <span>{page === 'settings' ? 'Global settings over USB'
-      : showLive ? 'Live amp editing over USB' : 'Demo editing · No audio processing'}</span>
+      : usb.session ? 'Live amp editing over USB' : 'No amp connected'}</span>
     {#if updates.offlineReady}<span>Offline ready</span>{/if}
     {#if updates.waitingWorker}
       <span class="update-ready" role="status">Update available
@@ -275,7 +238,7 @@
   <h2 id="usb-heading">Connect your Katana</h2>
   {#if usb.unavailable}
     <p>{usb.unavailable}</p>
-    <p>You can still edit and save demo presets in this browser.</p>
+    <p>You can still manage Live Sets and patch files in the Library.</p>
     <div class="page-actions">
       <button class="button" type="button" onclick={() => usbDialog.close()}>Close</button>
     </div>

@@ -1,5 +1,5 @@
 import type { ChainNode } from './mkii.ts'
-import type { BlockId } from './tones.ts'
+import type { BlockId } from './blocks.ts'
 
 const patterns: BlockId[][] = [
   ['boost', 'amp', 'mod', 'fx', 'delay1'],

@@ -412,7 +412,10 @@
     page = 'editor'
     if (slot === snapshot?.slot && !usbNeedsRead) return
     return runUsb(async (device) => {
-      snapshot = await device.recall(slot, midiChannel)
+      snapshot = await device.recall(slot, midiChannel, () => {
+        // The readback covers earlier recall notifications. Keep changes received during the read.
+        patchUpdates.clear()
+      })
       usbStatus = `Recalled ${snapshot.channel}.`
     })
   }

@@ -560,8 +560,9 @@ export class KatanaSession {
     return this.enqueue(() => this.readSnapshot())
   }
 
-  private async readSnapshot(): Promise<Snapshot> {
+  private async readSnapshot(onPatchReadStart?: () => void): Promise<Snapshot> {
     const slot = await this.readChannel()
+    onPatchReadStart?.()
     const name = patchName(await this.read(nameAddress, 16))
     const patch = {} as Patch
     for (const block of liveBlocks) patch[block] = await this.readBlock(block)
@@ -569,16 +570,16 @@ export class KatanaSession {
     return { slot, name: name || channels[slot], channel: channels[slot], patch }
   }
 
-  recall(slot: number, midiChannel?: number) {
-    return this.enqueue(() => this.recallChannel(slot, midiChannel))
+  recall(slot: number, midiChannel?: number, onPatchReadStart?: () => void) {
+    return this.enqueue(() => this.recallChannel(slot, midiChannel, onPatchReadStart))
   }
 
-  private async recallChannel(slot: number, midiChannel?: number) {
+  private async recallChannel(slot: number, midiChannel?: number, onPatchReadStart?: () => void) {
     if (!hasSlot(this.model, slot)
       || (midiChannel !== undefined && (!Number.isInteger(midiChannel) || midiChannel < 1 || midiChannel > 16))) {
       throw new RangeError('Unknown Katana slot or MIDI channel.')
     }
-    if (await this.readChannel() === slot) return this.readSnapshot()
+    if (await this.readChannel() === slot) return this.readSnapshot(onPatchReadStart)
 
     if (this.model.directRecall) {
       // Tone Studio selects the MkII's fixed slot directly over USB, including the gaps on the 50.
@@ -599,7 +600,7 @@ export class KatanaSession {
       try {
         if (await this.readChannel(150) !== slot) continue
         confirmed = true
-        const current = await this.readSnapshot()
+        const current = await this.readSnapshot(onPatchReadStart)
         if (current.slot === slot) return current
         break
       } catch (error) {

@@ -126,6 +126,11 @@ function installAmp(holdFirstSystemRead: boolean | undefined) {
   })
   const live = new Uint8Array(2048)
   const system = new Uint8Array(128 ** 3)
+  const programs = [4, 0, 1, 2, 3, 5, 6, 7, 8]
+  system.set(programs, 2 * 128 ** 2 + 12)
+  let recalls = 0
+  let changeDuringRecallRead = false
+  document.addEventListener('change-during-recall-read', () => { changeDuringRecallRead = true })
   let holdNextControlReply = false
   document.addEventListener('hold-control-reply', () => { holdNextControlReply = true })
   const fxColor = 804 + 23
@@ -142,6 +147,14 @@ function installAmp(holdFirstSystemRead: boolean | undefined) {
   }
   const output = Object.assign(new Port(), {
     send(bytes: number[]) {
+      if ((bytes[0] & 0xf0) === 0xc0) {
+        slot = programs.indexOf(bytes[1])
+        live.set(stored[slot])
+        document.documentElement.dataset.recalls = String(++recalls)
+        reply([0, 1, 0, 0], [0, slot])
+        reply([0x60, 0, 0, 0], Array.from(live.subarray(0, 241)))
+        return
+      }
       if (bytes[1] === 0x7e) {
         emit([0xf0, 0x7e, 0, 6, 2, 0x41, 0x33, 3, 0, 0, 0x06, 0, 0, 0, 0xf7])
         return
@@ -201,6 +214,11 @@ function installAmp(holdFirstSystemRead: boolean | undefined) {
         return
       }
       reply(address, data)
+      if (high === 0x60 && linear === 800 && recalls && changeDuringRecallRead) {
+        changeDuringRecallRead = false
+        live[0x22] = 68
+        reply([0x60, 0, 0, 0x22], [68])
+      }
     },
   })
   const access = Object.assign(new EventTarget(), {
@@ -399,4 +417,30 @@ test('writes to amp from a captured Live Set patch row', async ({ page }) => {
   await dialog.getByRole('button', { name: 'Overwrite memory' }).click()
   await expect(page.getByText(/Wrote and verified Current patch 5/)).toBeVisible()
   await expect(page.locator('html')).toHaveAttribute('data-stored-write-slot', '1')
+})
+
+test('reads a bank recall once after the amp streams its recalled patch', async ({ page }) => {
+  await page.addInitScript(installAmp)
+  await page.goto('/')
+  await page.getByRole('button', { name: 'Connect USB', exact: true }).click()
+  await expect(page.getByRole('heading', { name: 'Current patch 5' })).toBeVisible()
+  await page.clock.install()
+  await page.getByRole('button', { name: /Bank A · CH 1: Stored patch 1/ }).click()
+  await expect(page.getByRole('heading', { name: 'Current patch 1' })).toBeVisible()
+  await page.clock.fastForward(250)
+  const root = page.locator('html')
+  await expect(root).toHaveAttribute('data-recalls', '1')
+  await expect(root).toHaveAttribute('data-snapshot-reads', '2', { timeout: 500 })
+})
+
+test('applies an amp-side change that arrives after recall readback starts', async ({ page }) => {
+  await page.addInitScript(installAmp)
+  await page.goto('/')
+  await page.getByRole('button', { name: 'Connect USB', exact: true }).click()
+  await expect(page.getByRole('heading', { name: 'Current patch 5' })).toBeVisible()
+  await page.evaluate(() => document.dispatchEvent(new Event('change-during-recall-read')))
+  await page.getByRole('button', { name: /Bank A · CH 1: Stored patch 1/ }).click()
+  await expect(page.getByRole('heading', { name: 'Current patch 1' })).toBeVisible()
+  await expect(page.getByRole('slider', { name: 'Gain', exact: true })).toHaveValue('68')
+  await expect(page.locator('html')).toHaveAttribute('data-recalls', '1')
 })

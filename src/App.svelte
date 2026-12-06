@@ -46,6 +46,8 @@
   let page = $state<'editor' | 'library' | 'settings'>('editor')
   let search = $state('')
   let saveDialog: HTMLDialogElement
+  let deleteDialog: HTMLDialogElement
+  let saveMode = $state<'copy' | 'rename'>('copy')
   let licenseDialog: HTMLDialogElement
   let usbDialog: HTMLDialogElement
   let saveName = $state('')
@@ -101,6 +103,10 @@
   ))
   const demoDelay = $derived(!showNoise && (block === 'delay1' || block === 'delay2') ? block : undefined)
   const changed = $derived(JSON.stringify(tone) !== JSON.stringify(original))
+  const unsavedDrafts = $derived(Object.entries(drafts).some(([id, draft]) => {
+    const saved = library.find((item) => item.id === id) ?? factoryTones.find((item) => item.id === id)
+    return JSON.stringify(draft) !== JSON.stringify(saved)
+  }))
   const filtered = $derived([...factoryTones, ...library].filter(
     (item) => item.name.toLowerCase().includes(search.trim().toLowerCase()),
   ))
@@ -131,8 +137,9 @@
     updateBlock(id, { values: { ...tone.blocks[id].values, [key]: value } })
   }
 
-  function openSave() {
-    saveName = tone.name
+  function openSave(mode: 'copy' | 'rename') {
+    saveMode = mode
+    saveName = mode === 'rename' ? original.name : tone.name
     saveError = ''
     saveDialog.showModal()
   }
@@ -147,6 +154,14 @@
     }
     savingTone = true
     try {
+      if (saveMode === 'rename') {
+        const id = selected
+        savedLibrary = await demoLibrary.save(savedLibrary, library.map((item) => item.id === id ? { ...item, name } : item))
+        if (drafts[id]) drafts[id] = { ...drafts[id], name }
+        status = `Renamed the preset to “${name}”.`
+        saveDialog.close()
+        return
+      }
       const id = libraryId()
       const copy: Tone = { ...tone, name, id }
       const next = [...library, copy]
@@ -176,6 +191,26 @@
     } catch (error) {
       savedLibrary = demoLibrary.read()
       status = errorMessage(error, 'The browser could not save this preset.')
+    } finally {
+      savingTone = false
+    }
+  }
+
+  async function deleteTone(event: SubmitEvent) {
+    event.preventDefault()
+    if (savingTone || !ownTone) return
+    const { id, name } = ownTone
+    savingTone = true
+    try {
+      savedLibrary = await demoLibrary.save(savedLibrary, library.filter((item) => item.id !== id))
+      delete drafts[id]
+      selected = factoryTones[0].id
+      status = `Deleted “${name}” from this browser.`
+      deleteDialog.close()
+    } catch (error) {
+      savedLibrary = demoLibrary.read()
+      status = errorMessage(error, 'The browser could not delete this preset.')
+      deleteDialog.close()
     } finally {
       savingTone = false
     }
@@ -500,7 +535,7 @@
   })
 </script>
 
-<svelte:window onpagehide={disconnect} />
+<svelte:window onpagehide={disconnect} onbeforeunload={(event) => { if (unsavedDrafts) event.preventDefault() }} />
 <a class="skip-link" href="#content">Skip to editor</a>
 
 <div class="app" class:toggling-bypass={controlEdits[0]?.kind === 'bypass'}>
@@ -595,10 +630,6 @@
             <h1>Library</h1>
             <p class="page-meta">Amp Live Sets, backups, and demo presets.</p>
           </div>
-          <label class="search-field">
-            <span>Search presets</span>
-            <input type="search" bind:value={search} placeholder="Find a preset" />
-          </label>
         </div>
         <LiveSets model={session?.model} busy={usbBusy} names={channelNames}
           oncapture={(slot) => runMemoryOperation((device) => device.capturePatch(slot))}
@@ -607,9 +638,17 @@
           onbackup={(progress) => runMemoryOperation((device) => device.captureMemories(progress))}
           onampbackup={(progress) => runMemoryOperation((device) => device.captureAmpBackup(progress))}
           onrestore={restoreBackup} />
-        <LibraryRecovery raw={savedLibrary.raw} invalid={savedLibrary.invalid} label="Demo presets"
-          filename="muramasa-demo-presets-original.json" onrecover={recoverDemoLibrary} />
-        <ul class="library-list" role="list">
+        <section class="inspector demo-library" aria-labelledby="demo-library-title">
+          <div class="inspector-head">
+            <h2 id="demo-library-title">Demo presets</h2>
+            <label class="search-field">
+              <span>Search demo presets</span>
+              <input type="search" bind:value={search} placeholder="Find a preset" />
+            </label>
+          </div>
+          <LibraryRecovery raw={savedLibrary.raw} invalid={savedLibrary.invalid} label="Demo presets"
+            filename="muramasa-demo-presets-original.json" onrecover={recoverDemoLibrary} />
+          <ul class="library-list" role="list">
           {#each filtered as item (item.id)}
             <li>
               <button onclick={() => openTone(item)}>
@@ -621,7 +660,8 @@
           {:else}
             <li class="empty">No presets match your search.</li>
           {/each}
-        </ul>
+          </ul>
+        </section>
       {:else if showLive}
         <div class="page-heading">
           <div>
@@ -665,10 +705,13 @@
           <div class="page-actions">
             {#if ownTone}
               <button class="button" disabled={!changed || savingTone} onclick={saveChanges}>Save changes</button>
+              <button class="button" disabled={!changed || savingTone} onclick={() => { delete drafts[selected] }}>Discard changes</button>
+              <button class="button" disabled={savingTone} onclick={() => openSave('rename')}>Rename</button>
+              <button class="button" disabled={savingTone} onclick={() => deleteDialog.showModal()}>Delete</button>
             {:else}
               <button class="button" disabled={!changed} onclick={() => { delete drafts[selected] }}>Reset edits</button>
             {/if}
-            <button class="button primary" onclick={openSave}>Save a copy</button>
+            <button class="button primary" onclick={() => openSave('copy')}>Save a copy</button>
           </div>
         </div>
 
@@ -797,12 +840,23 @@
 
 <dialog bind:this={saveDialog} aria-labelledby="save-heading">
   <form onsubmit={saveTone}>
-    <h2 id="save-heading">Save a copy</h2>
+    <h2 id="save-heading">{saveMode === 'rename' ? 'Rename preset' : 'Save a copy'}</h2>
     <label class="type-select"><span>Preset name</span><input required maxlength="48" bind:value={saveName} /></label>
-    <div class="live-message" role="status">{saveError}</div>
+    <div class="live-message error-text" role="alert">{saveError}</div>
     <div class="page-actions">
       <button class="button" type="button" onclick={() => saveDialog.close()}>Cancel</button>
-      <button class="button primary" type="submit">Save preset</button>
+      <button class="button primary" type="submit" disabled={savingTone}>{saveMode === 'rename' ? 'Rename preset' : 'Save preset'}</button>
+    </div>
+  </form>
+</dialog>
+
+<dialog bind:this={deleteDialog} aria-labelledby="delete-heading">
+  <form onsubmit={deleteTone}>
+    <h2 id="delete-heading">Delete preset</h2>
+    <p class="hint">Delete “{ownTone?.name}” from this browser? This cannot be undone.</p>
+    <div class="page-actions">
+      <button class="button" type="button" onclick={() => deleteDialog.close()}>Cancel</button>
+      <button class="button primary" type="submit" disabled={savingTone}>Delete preset</button>
     </div>
   </form>
 </dialog>

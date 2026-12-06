@@ -135,7 +135,7 @@
       </label>
     {/if}
     <p class="hint">{chosen ? `“${patchImageName(chosen.image) || 'Untitled'}” will replace` : 'This will replace'} “{expectedName}” in {channel}.</p>
-    {#if importError}<p class="hint" role="alert">{importError}</p>{/if}
+    {#if importError}<p class="hint error-text" role="alert">{importError}</p>{/if}
     <div class="page-actions">
       <button class="button" type="button" onclick={() => importDialog.close()}>Cancel</button>
       <button class="button primary" type="submit" disabled={busy || !chosen}>Overwrite {channel}</button>

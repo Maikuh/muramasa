@@ -12,6 +12,7 @@
 
   let { model, active, names, busy, onrecall }: Props = $props()
   let midiChannel = $state(0)
+  const busyTitle = $derived(busy ? 'Wait for the current amp operation to finish' : undefined)
   const banks = $derived([
     { label: 'A', slots: model.memorySlots.filter((slot) => slot < 5) },
     { label: 'B', slots: model.memorySlots.filter((slot) => slot >= 5) },
@@ -21,7 +22,7 @@
 <section class="sidebar-group amp-channels" aria-labelledby="channel-title">
   <h2 id="channel-title">Amp channels</h2>
   <button class="channel-button panel-channel" class:chosen={active === 0}
-    aria-current={active === 0 ? 'true' : undefined} aria-disabled={busy}
+    aria-current={active === 0 ? 'true' : undefined} aria-disabled={busy} title={busyTitle}
     onclick={() => { if (!busy) onrecall(0, midiChannel || undefined) }}>Panel</button>
   <div class="amp-banks">
     {#each banks as bank (bank.label)}
@@ -30,7 +31,7 @@
         {#each bank.slots as slot (slot)}
           <button class="channel-button" class:chosen={active === slot}
             aria-label={names[slot] ? `${channels[slot]}: ${names[slot]}` : channels[slot]}
-            aria-current={active === slot ? 'true' : undefined} aria-disabled={busy}
+            aria-current={active === slot ? 'true' : undefined} aria-disabled={busy} title={busyTitle}
             onclick={() => { if (!busy) onrecall(slot, midiChannel || undefined) }}>
             <strong>{memoryChannelLabel(slot)}</strong>
             <span title={names[slot]}>{names[slot] || 'Memory'}</span>

@@ -28,7 +28,7 @@
 <li class:has-toggle={!!ontoggle}>
   <button class="chain-tile" class:current={selected} class:bypassed={enabled === false}
     class:drop-target={drag?.target} class:dragging={drag?.active}
-    type="button" aria-label={`${label}, ${state}`} aria-pressed={selected}
+    type="button" aria-label={`${label}, ${state}`} aria-current={selected ? 'true' : undefined}
     aria-describedby={drag?.movable ? 'drag-help' : undefined} draggable={!!drag?.movable && !busy}
     onclick={onselect}
     ondragstart={drag?.start}

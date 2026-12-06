@@ -384,6 +384,9 @@ select {
 .tempo-action { display: flex; align-items: center; gap: 9px; }
 .tempo-result { min-width: 8ch; font-family: var(--mono); color: var(--accent); font-variant-numeric: tabular-nums; }
 .hint { display: block; margin-top: 6px; color: #dfb291; line-height: 1.45; }
+.error-text { color: #f2a297; }
+.live-message.error-text:not(:empty) { border-color: #6b3b34; background: #2a1b19; }
+.demo-library .inspector-head { gap: 16px; flex-wrap: wrap; }
 .library-list { border-top: 1px solid var(--border); }
 .library-list button {
   display: grid;

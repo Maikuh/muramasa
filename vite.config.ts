@@ -32,8 +32,23 @@ const offline: Plugin = {
   },
 }
 
+// Only the production page gets a policy: the dev server injects inline scripts for hot reload.
+const contentSecurityPolicy = [
+  "default-src 'self'", "script-src 'self'", "style-src 'self' 'unsafe-inline'", "img-src 'self' data:",
+  "connect-src 'self'", "worker-src 'self'", "manifest-src 'self'", "object-src 'none'", "base-uri 'self'",
+  "form-action 'self'",
+].join('; ')
+
+const securityPolicy: Plugin = {
+  name: 'muramasa-security-policy',
+  apply: 'build',
+  transformIndexHtml: () => [{
+    tag: 'meta', attrs: { 'http-equiv': 'Content-Security-Policy', content: contentSecurityPolicy }, injectTo: 'head',
+  }],
+}
+
 export default defineConfig({
   base: './',
   build: { license: { fileName: 'dependency-licenses.txt' } },
-  plugins: [svelte(), offline],
+  plugins: [svelte(), securityPolicy, offline],
 })

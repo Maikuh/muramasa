@@ -8,11 +8,10 @@
     pending?: number
     names: string[]
     busy: boolean
-    onrecall: (slot: number, midiChannel?: number) => void
+    onrecall: (slot: number) => void
   }
 
   let { model, active, pending, names, busy, onrecall }: Props = $props()
-  let midiChannel = $state(0)
   const busyTitle = $derived(busy ? 'Wait for the current amp operation to finish' : undefined)
   const banks = $derived([
     { label: 'A', slots: model.memorySlots.filter((slot) => slot < 5) },
@@ -31,7 +30,7 @@
     aria-disabled={busy}
     title={busyTitle}
     onclick={() => {
-      if (!busy) onrecall(0, midiChannel || undefined)
+      if (!busy) onrecall(0)
     }}>Panel</button
   >
   <div class="amp-banks">
@@ -49,7 +48,7 @@
             aria-disabled={busy}
             title={busyTitle}
             onclick={() => {
-              if (!busy) onrecall(slot, midiChannel || undefined)
+              if (!busy) onrecall(slot)
             }}
           >
             <strong>{memoryChannelLabel(slot)}</strong>
@@ -59,18 +58,4 @@
       </div>
     {/each}
   </div>
-  {#if !model.directRecall}
-    <details class="recall-settings">
-      <summary>Recall settings</summary>
-      <label
-        >Send MIDI on
-        <select bind:value={midiChannel} disabled={busy}>
-          <option value={0}>Amp’s channel</option>
-          {#each Array.from({ length: 16 }, (_, index) => index + 1) as channel (channel)}
-            <option value={channel}>{channel}</option>
-          {/each}
-        </select>
-      </label>
-    </details>
-  {/if}
 </section>

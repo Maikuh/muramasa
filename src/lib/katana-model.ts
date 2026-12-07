@@ -20,7 +20,6 @@ export interface KatanaModel {
   readonly memorySlots: readonly number[]
   readonly effectsLoop: boolean
   readonly gaFc: boolean
-  readonly directRecall?: true
   readonly artistControls?: true
 }
 
@@ -34,7 +33,6 @@ const models: Readonly<Partial<Record<number, KatanaModel>>> = {
     memorySlots: fourMemories,
     effectsLoop: false,
     gaFc: false,
-    directRecall: true,
   },
   0x06: {
     name: 'Katana-100 MkII',

@@ -874,25 +874,6 @@ select {
   overflow: hidden;
   text-overflow: ellipsis;
 }
-.recall-settings {
-  color: var(--muted);
-  font-size: 0.75rem;
-  margin-block-start: 6px;
-}
-.recall-settings summary {
-  cursor: pointer;
-  padding: 5px 0;
-}
-.recall-settings label {
-  display: grid;
-  gap: 5px;
-  padding: 4px 0;
-}
-.recall-settings select {
-  inline-size: min(100%, 190px);
-  font-size: 0.875rem;
-}
-
 .live-chain {
   grid-template-columns: repeat(12, minmax(0, 1fr));
   gap: 7px;
@@ -1727,9 +1708,6 @@ dialog .page-actions {
   }
   .channel-button strong {
     inline-size: auto;
-  }
-  .recall-settings {
-    flex-basis: 100%;
   }
   .page-heading .page-actions {
     justify-content: start;

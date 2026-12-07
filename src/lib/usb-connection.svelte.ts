@@ -303,7 +303,7 @@ export class UsbConnection {
     })
   }
 
-  recall = (slot: number, midiChannel?: number) => {
+  recall = (slot: number) => {
     if (!this.session || this.busy) return
     this.#onshow()
     if (slot === this.snapshot?.slot && !this.needsRead) return
@@ -311,7 +311,7 @@ export class UsbConnection {
       this.recalling = slot
       this.status = `Recalling ${channels[slot]}…`
       try {
-        const recalled = await device.recall(slot, midiChannel)
+        const recalled = await device.recall(slot)
         this.snapshot = recalled
         this.edited = false
         this.status = `Recalled ${recalled.channel}.`

@@ -120,20 +120,6 @@ export function mockAmp(modelCode = 0x06) {
   const send = (bytes: number[]) => {
     amp.sent.push(bytes)
     amp.sentAt.push(performance.now())
-    if ((bytes[0] & 0xf0) === 0xc0) {
-      if (!amp.rejectRecall) {
-        const slot = midiMemory.subarray(12).indexOf(bytes[1])
-        if (slot < 0) return
-        amp.channel = slot
-        temporaryName = undefined
-        dropReads = new Set(amp.droppedRecallReads)
-        if (dropReads.size) {
-          reply(setData(0, [0, 1, 0, 0], [0, amp.channel]))
-          reply(setData(0, [0x60, 0, 0, 0], Array.from(liveMemory.subarray(0, 241))))
-        }
-      }
-      return
-    }
     if (bytes[1] === 0x7e) {
       reply([0xf0, 0x7e, 0, 6, 2, 0x41, 0x33, 3, 0, 0, modelCode, 0, 0, 0, 0xf7])
       return
@@ -161,9 +147,17 @@ export function mockAmp(modelCode = 0x06) {
       }
       assert.ok(data, `Unexpected read at ${address}`)
       reply(setData(0, address, data))
-    } else if (high === 0x7f && middle === 0 && low === 1 && offset === 0) {
+    } else if (high === 0 && middle === 1 && low === 0 && offset === 0) {
       if (modelCode === 0x05) assert.ok([0, 1, 2, 5, 6].includes(payload[1]))
-      if (!amp.rejectRecall) amp.channel = payload[1]
+      if (!amp.rejectRecall) {
+        amp.channel = payload[1]
+        temporaryName = undefined
+        dropReads = new Set(amp.droppedRecallReads)
+        if (dropReads.size) {
+          reply(setData(0, [0, 1, 0, 0], [0, amp.channel]))
+          reply(setData(0, [0x60, 0, 0, 0], Array.from(liveMemory.subarray(0, 241))))
+        }
+      }
     } else if (high === 0x10 && !amp.holdWrites) {
       stored[middle].set(payload, linear)
     } else if (high === 0x60 && !amp.holdWrites) {

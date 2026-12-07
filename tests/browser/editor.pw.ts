@@ -253,10 +253,6 @@ function installAmp(options?: { modelCode?: number; holdFirstSystemRead?: boolea
   }
   const output = Object.assign(new Port(), {
     send(bytes: number[]) {
-      if ((bytes[0] & 0xf0) === 0xc0) {
-        recallSlot(programs.indexOf(bytes[1]))
-        return
-      }
       if (bytes[1] === 0x7e) {
         emit([0xf0, 0x7e, 0, 6, 2, 0x41, 0x33, 3, 0, 0, modelCode, 0, 0, 0, 0xf7])
         return
@@ -264,7 +260,7 @@ function installAmp(options?: { modelCode?: number; holdFirstSystemRead?: boolea
       const address = bytes.slice(8, 12)
       const [high, middle, low, offset] = address
       const linear = low * 128 + offset
-      if (bytes[7] === 0x12 && high === 0x7f && middle === 0 && low === 1 && offset === 0) {
+      if (bytes[7] === 0x12 && high === 0 && middle === 1 && low === 0 && offset === 0) {
         recallSlot(bytes[13])
         return
       }

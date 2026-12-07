@@ -1,5 +1,5 @@
 import { errorMessage } from './text.ts'
-import { identityRequest, katanaIdentity, parseData, requestData, setData, unpack7 } from './sysex.ts'
+import { identityRequest, katanaIdentity, pack7, parseData, requestData, setData, unpack7 } from './sysex.ts'
 import type { Address } from './sysex.ts'
 import { channels, hasSlot, katanaModel } from './katana-model.ts'
 import type { KatanaModel } from './katana-model.ts'
@@ -10,7 +10,6 @@ import {
   controlNeedsFullPatch,
   expressionRangeAssignment,
   liveBlocks,
-  midiProgramOffset,
   modelOffset,
   parameters,
   regions,
@@ -36,7 +35,6 @@ import type { PatchImage } from './patch-image.ts'
 const editorMode = [0x7f, 0, 0, 1] as const
 const protocolVersion = [0x7f, 0, 0, 0] as const
 const channelAddress = [0, 1, 0, 0] as const
-const selectAddress = [0x7f, 0, 1, 0] as const
 const patchStatusStart = 848
 const patchStatusEnd = 866
 const parameterWriteIntervalMs = 25
@@ -831,33 +829,16 @@ export class KatanaSession {
     return { slot, name: name || channels[slot], nameBytes, channel: channels[slot], patch }
   }
 
-  recall(slot: number, midiChannel?: number) {
-    return this.enqueue(() => this.recallChannel(slot, midiChannel))
+  recall(slot: number) {
+    return this.enqueue(() => this.recallChannel(slot))
   }
 
-  private async recallChannel(slot: number, midiChannel?: number) {
-    if (
-      !hasSlot(this.model, slot) ||
-      (midiChannel !== undefined && (!Number.isInteger(midiChannel) || midiChannel < 1 || midiChannel > 16))
-    ) {
-      throw new RangeError('Unknown Katana slot or MIDI channel.')
-    }
+  private async recallChannel(slot: number) {
+    if (!hasSlot(this.model, slot)) throw new RangeError('Unknown Katana slot.')
     if ((await this.readChannel()) === slot) return this.readSnapshot(slot)
 
-    if (this.model.directRecall) {
-      // Tone Studio selects the MkII's fixed slot directly over USB, including the gaps on the 50.
-      this.output.send(setData(this.device!, selectAddress, [0, slot]))
-    } else {
-      const midi = await this.read(systemAddress(systemRegions.midi.base), basicMidiLength)
-      const programs = midi.subarray(midiProgramOffset, midiProgramOffset + channels.length)
-      const program = programs[slot]
-      if (programs.indexOf(program) !== programs.lastIndexOf(program)) {
-        throw new Error(
-          'Several amp memories share this MIDI program. Assign each memory a distinct program in Amp settings.',
-        )
-      }
-      this.output.send([0xc0 | (midiChannel === undefined ? midi[0] : midiChannel - 1), program])
-    }
+    // Tone Studio's channel menu writes the fixed slot to PATCH NUM on every model, including the gaps on the 50.
+    this.output.send(setData(this.device!, channelAddress, pack7(slot, 2)))
     const retryUntil = performance.now() + 1800
     let confirmed = false
     for (let attempt = 0; attempt < 8 && performance.now() < retryUntil; attempt++) {
@@ -876,7 +857,7 @@ export class KatanaSession {
     }
     if (confirmed)
       throw new Error('The Katana switched channels, but the patch could not be read. Select Refresh patch.')
-    throw new Error('The Katana did not confirm the channel change. Check the MIDI receive channel and read the patch.')
+    throw new Error('The Katana did not confirm the channel change. Select Refresh patch and try again.')
   }
 
   setBlockEnabled(block: BypassBlock, enabled: boolean, expected: Snapshot) {

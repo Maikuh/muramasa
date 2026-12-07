@@ -28,7 +28,7 @@
   let licenseDialog: HTMLDialogElement
   let usbDialog: HTMLDialogElement
   let discardDialog: HTMLDialogElement
-  let pendingRecall = $state<{ slot: number; midiChannel?: number }>()
+  let pendingRecall = $state<{ slot: number }>()
   const connectLabel = $derived(
     usb.session ? 'Disconnect' : usb.unavailable ? 'USB help' : usb.busy ? 'Connecting…' : 'Connect USB',
   )
@@ -75,18 +75,18 @@
     if (!usb.settings) void usb.readSettings()
   }
 
-  function requestRecall(slot: number, midiChannel?: number) {
+  function requestRecall(slot: number) {
     if (usb.edited && !usb.needsRead && slot !== usb.snapshot?.slot) {
-      pendingRecall = { slot, midiChannel }
+      pendingRecall = { slot }
       discardDialog.showModal()
-    } else void usb.recall(slot, midiChannel)
+    } else void usb.recall(slot)
   }
 
   function confirmRecall(event: SubmitEvent) {
     event.preventDefault()
     const target = pendingRecall
     discardDialog.close()
-    if (target) void usb.recall(target.slot, target.midiChannel)
+    if (target) void usb.recall(target.slot)
   }
 
   function disconnect() {

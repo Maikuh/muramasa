@@ -13,7 +13,7 @@ import type { BypassBlock } from '../src/lib/mkii.ts'
 import { isPatchImage, patchImageName, renamePatchImage } from '../src/lib/patch-image.ts'
 import { exportTsl, importTsl } from '../src/lib/tsl.ts'
 import { mockAmp, restoreMidiGlobals } from './support/mock-amp.ts'
-import { delay1, delay1Write, delay2, delay2Write } from './support/packets.ts'
+import { delay1, delay1Write, delay2, delay2Write, selectedSlots } from './support/packets.ts'
 
 restoreMidiGlobals()
 
@@ -325,21 +325,19 @@ test('the session serializes whole operations and spaces out parameter writes', 
   }
 })
 
-test('USB recalls Panel and all eight named memories using the Katana program map', async () => {
+test('USB recalls Panel and all eight named memories by selecting their fixed slots', async () => {
   const { amp, writes } = mockAmp()
   const session = await KatanaSession.connect(() => {})
   try {
     const names = await session.channelNames()
     assert.deepEqual(names, ['Panel', ...Array.from({ length: 8 }, (_, index) => `Stored patch ${index + 1}`)])
     for (let slot = 0; slot < channels.length; slot++) {
-      const patch = await session.recall(slot, 3)
+      const patch = await session.recall(slot)
       assert.equal(patch.slot, slot)
       assert.equal(patch.name, `Current patch ${slot}`)
     }
-    assert.deepEqual(
-      amp.sent.filter((msg) => msg[0] === 0xc2).map((msg) => msg[1]),
-      [4, 0, 1, 2, 3, 5, 6, 7, 8],
-    )
+    assert.deepEqual(selectedSlots(amp.sent), [0, 1, 2, 3, 4, 5, 6, 7, 8])
+    assert.ok(!amp.sent.some((message) => (message[0] & 0xf0) === 0xc0))
     assert.equal(writes().length, 0)
     amp.rejectRecall = true
     await assert.rejects(session.recall(2), /did not confirm the channel change/)
@@ -348,7 +346,7 @@ test('USB recalls Panel and all eight named memories using the Katana program ma
   }
 })
 
-test('USB audio levels use two-percent steps and recall follows the amp MIDI assignments', async () => {
+test('USB audio levels use two-percent steps and MIDI settings write their offsets', async () => {
   const { amp } = mockAmp()
   const device = await KatanaSession.connect(() => {})
   try {
@@ -369,13 +367,13 @@ test('USB audio levels use two-percent steps and recall follows the amp MIDI ass
     )
     const patch = await device.recall(1)
     assert.equal(patch.slot, 1)
-    assert.deepEqual(amp.sent.filter((message) => message[0] === 0xc3).at(-1), [0xc3, 42])
+    assert.deepEqual(selectedSlots(amp.sent), [1], 'Recall should ignore the receive channel and program map')
   } finally {
     device.close()
   }
 })
 
-test('bank recall retries dropped readbacks without resending Program Change', async () => {
+test('bank recall retries dropped readbacks without reselecting the slot', async () => {
   const { amp } = mockAmp()
   amp.droppedRecallReads = ['0,1,0,0', '96,0,0,0']
   const session = await KatanaSession.connect(() => {})
@@ -384,10 +382,7 @@ test('bank recall retries dropped readbacks without resending Program Change', a
     assert.equal(patch.slot, 1)
     assert.equal(patch.name, 'Current patch 1')
     assert.equal(patch.patch.amp[1], 38)
-    assert.deepEqual(
-      amp.sent.filter((message) => message[0] === 0xc0),
-      [[0xc0, 0]],
-    )
+    assert.deepEqual(selectedSlots(amp.sent), [1])
   } finally {
     session.close()
   }
@@ -706,7 +701,7 @@ test('captures full current and stored patch data without recalls or writes', as
     assert.equal(patchImageName(memory), 'Stored patch 7')
     assert.equal(amp.channel, 5)
     assert.equal(writes().length, 0)
-    assert.ok(amp.sent.every((message) => (message[0] & 0xf0) !== 0xc0))
+    assert.deepEqual(selectedSlots(amp.sent), [])
     await assert.rejects(device.capturePatch(0), /stored channel/)
   } finally {
     device.close()
@@ -915,8 +910,7 @@ test('Katana-50 MkII uses the four fixed memory IDs across recall, write, and ba
 
     const active = await session.recall(6)
     assert.equal(active.channel, channels[6])
-    assert.ok(amp.sent.some((message) => message[7] === 0x12 && message.slice(8, 14).join(',') === '127,0,1,0,0,6'))
-    assert.ok(!amp.sent.some((message) => (message[0] & 0xf0) === 0xc0))
+    assert.deepEqual(selectedSlots(amp.sent), [6])
     await assert.rejects(session.recall(3), /Unknown Katana slot/)
     await assert.rejects(session.apply('routing', { 1: 1 }, active), /does not support/)
     await assert.rejects(session.apply('assignments', { 1: 1 }, active), /does not support/)

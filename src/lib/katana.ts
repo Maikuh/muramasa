@@ -1,4 +1,5 @@
 import { errorMessage } from './text.ts'
+import { logger } from './log.ts'
 import { identityRequest, katanaIdentity, pack7, parseData, requestData, setData, unpack7 } from './sysex.ts'
 import type { Address } from './sysex.ts'
 import { channels, hasSlot, katanaModel } from './katana-model.ts'
@@ -47,6 +48,10 @@ const patchReadRanges = [
   [1024, 1992],
 ] as const
 const replyGapMs = 250
+// The amp echoes PATCH NUM about 12 ms after a switch, then pushes the patch over roughly 300 ms.
+const recallEchoTimeoutMs = 400
+// The amp ignores requests for a moment after its push ends; one sent 143 ms later was answered.
+const recallSettleMs = 150
 const patchLayoutWithGafc = [...patchImageLayout, ...gafcPatchLayout]
 const artistPatchLayout = [...patchLayoutWithGafc, soloDelayLayout]
 const midiPermissionMessage =
@@ -108,6 +113,15 @@ export function usbUnavailableReason() {
 }
 
 type PatchReader = (offset: number, size: number) => Promise<Uint8Array>
+interface PatchBuffer {
+  bytes: Uint8Array
+  received: Uint8Array
+}
+
+function emptyPatchBuffer(): PatchBuffer {
+  const end = patchReadRanges.at(-1)![1]
+  return { bytes: new Uint8Array(end), received: new Uint8Array(end) }
+}
 
 function inRange(message: Uint8Array, address: Address, size: number) {
   if (
@@ -131,6 +145,22 @@ class KatanaReplyTimeout extends Error {
 
 // The edit was refused before anything was sent, so the amp still matches the snapshot.
 export class EditRejectedError extends Error {}
+
+const recallLog = logger('recall')
+
+function logRecallTiming(
+  slot: number,
+  started: number,
+  sent: number,
+  confirmedAt: number | undefined,
+  attempts: number,
+) {
+  const ms = (from: number, to = performance.now()) => `${Math.round(to - from)} ms`
+  const via = attempts === 0 ? 'echo' : `${attempts} polls`
+  const confirm = confirmedAt === undefined ? 'unconfirmed' : `confirmed ${ms(sent, confirmedAt)} by ${via}`
+  const read = confirmedAt === undefined ? '' : `, read ${ms(confirmedAt)}`
+  recallLog.debug(`${channels[slot]}: pre-check ${ms(started, sent)}, ${confirm}${read}, total ${ms(started)}`)
+}
 
 export interface Snapshot {
   slot: number
@@ -172,6 +202,7 @@ export class KatanaSession {
   private closed = false
   private queue = Promise.resolve()
   private lastParameterWrite = -Infinity
+  private quietUntil = 0
   private pending?: {
     receive: (message: Uint8Array) => boolean
     reject: (error: Error) => void
@@ -304,7 +335,9 @@ export class KatanaSession {
   }
 
   private enqueue<T>(operation: () => Promise<T>) {
-    const result = this.queue.then(() => {
+    const result = this.queue.then(async () => {
+      const quietMs = this.quietUntil - performance.now()
+      if (quietMs > 0) await new Promise<void>((resolve) => setTimeout(resolve, quietMs))
       if (this.closed) throw new Error('The Katana disconnected.')
       return operation()
     })
@@ -412,11 +445,11 @@ export class KatanaSession {
   }
 
   /** Prefetches the patch in a few long reads. Parts the amp skipped are read one by one. */
-  private async patchReader(slot?: number, timeoutMs?: number): Promise<PatchReader> {
-    const end = patchReadRanges.at(-1)![1]
-    const bytes = new Uint8Array(end)
-    const received = new Uint8Array(end)
+  private async patchReader(slot?: number, timeoutMs?: number, buffer = emptyPatchBuffer()): Promise<PatchReader> {
+    const { bytes, received } = buffer
+    const end = bytes.length
     for (const [from, to] of patchReadRanges) {
+      if (received.subarray(from, to).every(Boolean)) continue
       await this.readRange(
         this.patchImageAddress(from, slot),
         bytes.subarray(from, to),
@@ -817,47 +850,126 @@ export class KatanaSession {
     })
   }
 
-  private async readSnapshot(confirmedSlot?: number, nameTimeoutMs?: number): Promise<Snapshot> {
+  private async readSnapshot(
+    confirmedSlot?: number,
+    nameTimeoutMs?: number,
+    streamed?: PatchBuffer,
+  ): Promise<Snapshot> {
     const slot = confirmedSlot ?? (await this.readChannel())
-    this.onSnapshotStart?.()
-    const read = await this.patchReader(undefined, nameTimeoutMs)
+    // A pushed patch already started when the amp echoed the switch.
+    if (!streamed) this.onSnapshotStart?.()
+    const read = await this.patchReader(undefined, nameTimeoutMs, streamed)
     const nameBytes = await read(0, 16)
     const name = decodePatchName(nameBytes)
     const patch = {} as Patch
     for (const block of liveBlocks) patch[block] = await this.readBlock(block, read)
-    await this.requireChannel(slot)
+    // After a push the echo already confirmed the slot, and the amp ignores reads for a moment.
+    // A later channel change arrives as its own echo.
+    if (streamed) this.quietUntil = performance.now() + recallSettleMs
+    else await this.requireChannel(slot)
     return { slot, name: name || channels[slot], nameBytes, channel: channels[slot], patch }
   }
 
-  recall(slot: number) {
-    return this.enqueue(() => this.recallChannel(slot))
+  /** `knownSlot` is the slot the caller last read from the amp; when it differs from `slot`, the pre-switch read is skipped. */
+  recall(slot: number, knownSlot?: number) {
+    return this.enqueue(() => this.recallChannel(slot, knownSlot))
   }
 
-  private async recallChannel(slot: number) {
+  private async recallChannel(slot: number, knownSlot?: number) {
     if (!hasSlot(this.model, slot)) throw new RangeError('Unknown Katana slot.')
-    if ((await this.readChannel()) === slot) return this.readSnapshot(slot)
+    const started = performance.now()
+    // Rewriting the active slot reloads it and drops unsaved edits, so only skip the check when the caller knows better.
+    if (knownSlot === undefined || knownSlot === slot) {
+      if ((await this.readChannel()) === slot) return this.readSnapshot(slot)
+    }
 
     // Tone Studio's channel menu writes the fixed slot to PATCH NUM on every model, including the gaps on the 50.
+    const stream = this.collectRecallStream(slot)
     this.output.send(setData(this.device!, channelAddress, pack7(slot, 2)))
-    const retryUntil = performance.now() + 1800
-    let confirmed = false
-    for (let attempt = 0; attempt < 8 && performance.now() < retryUntil; attempt++) {
+    const sent = performance.now()
+    let { confirmedAt, patch } = await stream
+    if (confirmedAt !== undefined) {
+      try {
+        const snapshot = await this.readSnapshot(slot, undefined, patch)
+        logRecallTiming(slot, started, sent, confirmedAt, 0)
+        return snapshot
+      } catch (error) {
+        if (!(error instanceof KatanaReplyTimeout)) throw error
+      }
+    }
+
+    // Without the amp's echo, poll the channel. The amp ignores reads until it finishes pushing the patch.
+    const retryUntil = sent + 1800
+    let attempts = 0
+    for (; attempts < 8 && performance.now() < retryUntil; attempts++) {
       await new Promise<void>((resolve) => setTimeout(resolve, 50))
       try {
         if ((await this.readChannel(150)) !== slot) continue
         // The first name request can be lost during the recall stream. Retry it promptly,
         // then use the normal timeout on subsequent attempts.
-        const nameTimeoutMs = confirmed ? undefined : 250
-        confirmed = true
-        return await this.readSnapshot(slot, nameTimeoutMs)
+        const nameTimeoutMs = confirmedAt === undefined ? 250 : undefined
+        confirmedAt ??= performance.now()
+        const snapshot = await this.readSnapshot(slot, nameTimeoutMs)
+        logRecallTiming(slot, started, sent, confirmedAt, attempts + 1)
+        return snapshot
       } catch (error) {
-        // The MkII streams the recalled patch over USB and can drop read requests during that transfer.
         if (!(error instanceof KatanaReplyTimeout)) throw error
       }
     }
-    if (confirmed)
+    logRecallTiming(slot, started, sent, confirmedAt, attempts)
+    if (confirmedAt !== undefined)
       throw new Error('The Katana switched channels, but the patch could not be read. Select Refresh patch.')
     throw new Error('The Katana did not confirm the channel change. Select Refresh patch and try again.')
+  }
+
+  /** Collects the PATCH NUM echo and the patch the amp pushes after a switch, as Tone Studio applies them. */
+  private collectRecallStream(slot: number) {
+    if (this.closed || this.pending) throw new Error('The MIDI connection is unavailable.')
+    const device = this.device!
+    const patch = emptyPatchBuffer()
+    const complete = () => patchReadRanges.every(([from, to]) => patch.received.subarray(from, to).every(Boolean))
+    return new Promise<{ confirmedAt?: number; patch: PatchBuffer }>((resolve) => {
+      let confirmedAt: number | undefined
+      let timer: ReturnType<typeof setTimeout>
+      const settle = () => {
+        clearTimeout(timer)
+        this.pending = undefined
+        resolve({ confirmedAt, patch })
+      }
+      const wait = (ms: number) => {
+        clearTimeout(timer)
+        timer = setTimeout(settle, ms)
+      }
+      wait(recallEchoTimeoutMs)
+      this.pending = {
+        reject: settle,
+        receive: (message) => {
+          const echo = parseData(message, device, channelAddress, 2)
+          if (echo) {
+            if (unpack7(echo) !== slot) return false
+            if (confirmedAt === undefined) this.onSnapshotStart?.()
+            confirmedAt ??= performance.now()
+            wait(replyGapMs)
+            return true
+          }
+          if (confirmedAt === undefined) return false
+          const range = patchReadRanges.find(([from, to]) => inRange(message, this.patchImageAddress(from), to - from))
+          if (!range) return false
+          const [from, to] = range
+          const offset = message[10] * 128 + message[11]
+          const length = message.length - 14
+          // Smaller messages inside the range are edits made on the amp, not part of the push.
+          if (length !== replyChunkSize && offset + length !== to) return false
+          const data = parseData(message, device, [message[8], message[9], message[10], message[11]], length)
+          if (!data || offset < from) return false
+          patch.bytes.set(data, offset)
+          patch.received.fill(1, offset, offset + length)
+          if (complete()) settle()
+          else wait(replyGapMs)
+          return true
+        },
+      }
+    })
   }
 
   setBlockEnabled(block: BypassBlock, enabled: boolean, expected: Snapshot) {

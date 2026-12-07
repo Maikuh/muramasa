@@ -373,9 +373,62 @@ test('USB audio levels use two-percent steps and MIDI settings write their offse
   }
 })
 
-test('bank recall retries dropped readbacks without reselecting the slot', async () => {
+test('recall skips the pre-switch channel read when the caller knows a different slot is active', async () => {
   const { amp } = mockAmp()
-  amp.droppedRecallReads = ['0,1,0,0', '96,0,0,0']
+  const session = await KatanaSession.connect(() => {})
+  try {
+    await session.snapshot()
+    const start = amp.sent.length
+    const patch = await session.recall(2, amp.channel)
+    assert.equal(patch.slot, 2)
+    assert.deepEqual(selectedSlots(amp.sent.slice(start, start + 1)), [2], 'The switch should be the first message')
+
+    const again = amp.sent.length
+    await session.recall(2, 2)
+    assert.deepEqual(selectedSlots(amp.sent.slice(again)), [], 'Recalling the active slot should not reload it')
+  } finally {
+    session.close()
+  }
+})
+
+test('bank recall builds the patch from what the amp pushes after the switch', async () => {
+  const { amp } = mockAmp()
+  const session = await KatanaSession.connect(() => {})
+  try {
+    await session.snapshot()
+    const start = amp.sent.length
+    const patch = await session.recall(1, amp.channel)
+    assert.equal(patch.slot, 1)
+    assert.equal(patch.name, 'Current patch 1')
+    assert.equal(patch.patch.amp[1], 38)
+    assert.deepEqual(selectedSlots(amp.sent.slice(start)), [1])
+    assert.deepEqual(patchReads(amp.sent.slice(start)), [], 'The pushed patch should not be read again')
+  } finally {
+    session.close()
+  }
+})
+
+test('bank recall does not read while the amp settles after its push', async () => {
+  const { amp } = mockAmp()
+  amp.readsIgnoredAfterPushMs = 100
+  const session = await KatanaSession.connect(() => {})
+  try {
+    await session.snapshot()
+    const started = performance.now()
+    const patch = await session.recall(1, amp.channel)
+    assert.equal(patch.slot, 1)
+    assert.ok(performance.now() - started < 100, 'Recall should finish from the push without waiting on a read')
+    const next = await session.snapshot()
+    assert.equal(next.slot, 1, 'The next operation should wait for the amp to settle')
+  } finally {
+    session.close()
+  }
+})
+
+test('bank recall reads the parts of the patch the amp did not push', async () => {
+  const { amp } = mockAmp()
+  amp.recallPush = 'partial'
+  amp.droppedRecallReads = ['96,0,0,0']
   const session = await KatanaSession.connect(() => {})
   try {
     const patch = await session.recall(1)
@@ -383,6 +436,21 @@ test('bank recall retries dropped readbacks without reselecting the slot', async
     assert.equal(patch.name, 'Current patch 1')
     assert.equal(patch.patch.amp[1], 38)
     assert.deepEqual(selectedSlots(amp.sent), [1])
+  } finally {
+    session.close()
+  }
+})
+
+test('bank recall polls the channel when the amp does not echo the switch', async () => {
+  const { amp } = mockAmp()
+  amp.recallPush = 'none'
+  amp.droppedRecallReads = ['0,1,0,0']
+  const session = await KatanaSession.connect(() => {})
+  try {
+    const patch = await session.recall(1, amp.channel)
+    assert.equal(patch.slot, 1)
+    assert.equal(patch.name, 'Current patch 1')
+    assert.deepEqual(selectedSlots(amp.sent), [1], 'Polling should not resend the switch')
   } finally {
     session.close()
   }

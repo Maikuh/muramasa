@@ -31,6 +31,10 @@ export function mockAmp(modelCode = 0x06) {
     version: 8,
     holdWrites: false,
     rejectRecall: false,
+    // What the amp pushes after a switch: hardware sends the PATCH NUM echo, then the whole patch.
+    recallPush: 'full' as 'full' | 'partial' | 'none',
+    // Hardware ignores requests for a moment after its push ends.
+    readsIgnoredAfterPushMs: 0,
     droppedRecallReads: [] as string[],
     droppedReads: new Set<string>(),
     sent: [] as number[][],
@@ -115,6 +119,12 @@ export function mockAmp(modelCode = 0x06) {
       start = stop
     }
   }
+  const currentPatch = () => {
+    const live = liveMemory.slice()
+    live.set(temporaryName ?? encodedName(`Current patch ${amp.channel}`))
+    return live
+  }
+  let pushedAt = -Infinity
   let dropReads = new Set<string>()
   let temporaryName: number[] | undefined
   const send = (bytes: number[]) => {
@@ -132,6 +142,7 @@ export function mockAmp(modelCode = 0x06) {
       assert.ok([0, 1, 2, 5, 6].includes(middle), `The Katana-50 MkII has no slot ${middle}`)
     }
     if (bytes[7] === 0x11) {
+      if (performance.now() - pushedAt < amp.readsIgnoredAfterPushMs) return
       if (dropReads.delete(address.join(',')) || amp.droppedReads.delete(address.join(','))) return
       const size = unpack7(Uint8Array.from(payload))
       let data: number[] | undefined
@@ -140,11 +151,7 @@ export function mockAmp(modelCode = 0x06) {
       else if (high === 0 && middle === 0) data = Array.from(systemMemory.slice(linear, linear + size))
       else if (high === 0 && middle === 2) data = Array.from(midiMemory.slice(linear, linear + size))
       else if (high === 0x10) return replyPatch(address, stored[middle], linear, size)
-      else if (high === 0x60) {
-        const live = liveMemory.slice()
-        live.set(temporaryName ?? encodedName(`Current patch ${amp.channel}`))
-        return replyPatch(address, live, linear, size)
-      }
+      else if (high === 0x60) return replyPatch(address, currentPatch(), linear, size)
       assert.ok(data, `Unexpected read at ${address}`)
       reply(setData(0, address, data))
     } else if (high === 0 && middle === 1 && low === 0 && offset === 0) {
@@ -153,10 +160,13 @@ export function mockAmp(modelCode = 0x06) {
         amp.channel = payload[1]
         temporaryName = undefined
         dropReads = new Set(amp.droppedRecallReads)
-        if (dropReads.size) {
-          reply(setData(0, [0, 1, 0, 0], [0, amp.channel]))
-          reply(setData(0, [0x60, 0, 0, 0], Array.from(liveMemory.subarray(0, 241))))
+        if (amp.recallPush !== 'none') reply(setData(0, [0, 1, 0, 0], [0, amp.channel]))
+        if (amp.recallPush === 'full') {
+          replyPatch([0x60, 0, 0, 0], currentPatch(), 0, 1992)
+          pushedAt = performance.now()
         }
+        if (amp.recallPush === 'partial')
+          reply(setData(0, [0x60, 0, 0, 0], Array.from(currentPatch().subarray(0, 241))))
       }
     } else if (high === 0x10 && !amp.holdWrites) {
       stored[middle].set(payload, linear)

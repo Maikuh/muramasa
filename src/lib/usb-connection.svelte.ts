@@ -307,11 +307,12 @@ export class UsbConnection {
     if (!this.session || this.busy) return
     this.#onshow()
     if (slot === this.snapshot?.slot && !this.needsRead) return
+    const knownSlot = this.needsRead || this.#channelUpdates.size ? undefined : this.snapshot?.slot
     return this.#run(async (device) => {
       this.recalling = slot
       this.status = `Recalling ${channels[slot]}…`
       try {
-        const recalled = await device.recall(slot)
+        const recalled = await device.recall(slot, knownSlot)
         this.snapshot = recalled
         this.edited = false
         this.status = `Recalled ${recalled.channel}.`

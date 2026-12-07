@@ -1,7 +1,7 @@
 import { backupSettingTitles } from './amp-backup.ts'
 import type { BackupRestore } from './amp-backup.ts'
-import { EditRejectedError, KatanaSession, usbUnavailableReason } from './katana.ts'
-import type { Snapshot } from './katana.ts'
+import { ConnectionCanceledError, EditRejectedError, KatanaSession, usbUnavailableReason } from './katana.ts'
+import type { PortChoice, PortRequest, Snapshot } from './katana.ts'
 import { channels } from './katana-model.ts'
 import { bypassOffset, controlNeedsFullPatch } from './mkii.ts'
 import type { BypassBlock, LiveBlock, SystemSection, SystemSettings } from './mkii.ts'
@@ -20,6 +20,36 @@ function errorText(error: unknown) {
   return errorMessage(error, 'The Katana connection failed.')
 }
 
+const portChoiceKey = 'muramasa.midi-ports.v1'
+
+interface RememberedPorts {
+  input: string
+  output: string
+}
+
+function readRememberedPorts(): RememberedPorts | undefined {
+  try {
+    const value = JSON.parse(localStorage.getItem(portChoiceKey) ?? 'null')
+    return typeof value?.input === 'string' && typeof value?.output === 'string' ? value : undefined
+  } catch {
+    return undefined
+  }
+}
+
+function writeRememberedPorts(ports: RememberedPorts | undefined) {
+  try {
+    if (ports) localStorage.setItem(portChoiceKey, JSON.stringify(ports))
+    else localStorage.removeItem(portChoiceKey)
+  } catch {
+    // The picker opens again next time if browser storage is unavailable.
+  }
+}
+
+export type PendingPortRequest = PortRequest & {
+  remembered?: RememberedPorts
+  resolve: (choice: PortChoice | undefined) => void
+}
+
 /** USB session state and the serialized amp operations the editor runs on it. */
 export class UsbConnection {
   readonly unavailable = usbUnavailableReason()
@@ -32,6 +62,10 @@ export class UsbConnection {
   needsRead = $state(false)
   status = $state('')
   controlEdits = $state.raw<ControlEdit[]>([])
+  /** The editor changed the amp's current sound since it was last recalled or saved. */
+  edited = $state(false)
+  recalling = $state<number>()
+  portRequest = $state<PendingPortRequest>()
 
   readonly livePending = $derived.by(() => {
     const pending: Partial<Record<LiveBlock, Record<number, number>>> = {}
@@ -74,6 +108,8 @@ export class UsbConnection {
   connect = async () => {
     this.busy = true
     this.status = ''
+    let chosen: (RememberedPorts & { remembered: boolean }) | undefined
+    this.#rememberedChoice = undefined
     try {
       let connected: KatanaSession | undefined
       connected = await KatanaSession.connect(
@@ -89,21 +125,59 @@ export class UsbConnection {
           // A full read covers earlier notices. Keep notices received during the read.
           if (connected && this.session === connected) this.#clearPatchUpdates()
         },
+        async (request) => {
+          const choice = await this.#choosePorts(request)
+          if (choice) {
+            const name = (list: typeof request.inputs, id: string) => list.find((port) => port.id === id)?.name ?? ''
+            chosen = {
+              input: name(request.inputs, choice.input),
+              output: name(request.outputs, choice.output),
+              remembered: choice === this.#rememberedChoice,
+            }
+          }
+          return choice
+        },
       )
+      if (chosen) writeRememberedPorts({ input: chosen.input, output: chosen.output })
       this.session = connected
       this.snapshot = await connected.snapshot()
       this.channelNames = await connected.channelNames()
       this.#onshow()
     } catch (error) {
       this.end()
-      this.status = errorText(error)
+      // A remembered pair that fails would otherwise be retried without asking forever.
+      if (chosen?.remembered) writeRememberedPorts(undefined)
+      this.status = error instanceof ConnectionCanceledError ? '' : errorText(error)
     } finally {
       this.busy = false
       this.#queuePatchSync()
     }
   }
 
+  #rememberedChoice: PortChoice | undefined
+
+  #choosePorts(request: PortRequest) {
+    const remembered = readRememberedPorts()
+    const input = request.inputs.find(({ name }) => name === remembered?.input)
+    const output = request.outputs.find(({ name }) => name === remembered?.output)
+    if (input && output) {
+      this.#rememberedChoice = { input: input.id, output: output.id }
+      return Promise.resolve(this.#rememberedChoice)
+    }
+    return new Promise<PortChoice | undefined>((resolve) => {
+      this.portRequest = {
+        ...request,
+        remembered,
+        resolve: (choice) => {
+          this.portRequest = undefined
+          resolve(choice)
+        },
+      }
+    })
+  }
+
   end = () => {
+    this.portRequest?.resolve(undefined)
     this.#clearPatchUpdates()
     window.clearTimeout(this.#patchSyncTimer)
     this.#patchSyncTimer = undefined
@@ -111,6 +185,8 @@ export class UsbConnection {
     this.session = undefined
     this.snapshot = undefined
     this.needsRead = false
+    this.edited = false
+    this.recalling = undefined
     this.controlEdits = []
     this.settings = undefined
     this.channelNames = []
@@ -178,7 +254,10 @@ export class UsbConnection {
   writeCurrentPatch = async (sourceSlot: number, slot: number, name: string, expectedName: string) => {
     await this.runMemoryOperation(async (device) => {
       const verified = await device.writeCurrentPatch(sourceSlot, slot, name, expectedName)
-      if (this.session === device) this.channelNames[slot] = patchImageName(verified) || channels[slot]
+      if (this.session === device) {
+        this.channelNames[slot] = patchImageName(verified) || channels[slot]
+        this.edited = false
+      }
       await this.#refreshActiveSlot(device, [slot])
     }, 'on-error')
   }
@@ -219,6 +298,7 @@ export class UsbConnection {
     this.#onshow()
     void this.#run(async (device) => {
       this.snapshot = await device.previewPatch(image, expected.slot)
+      this.edited = true
       this.status = 'Loaded the Live Set tone into the temporary patch.'
     })
   }
@@ -228,9 +308,16 @@ export class UsbConnection {
     this.#onshow()
     if (slot === this.snapshot?.slot && !this.needsRead) return
     return this.#run(async (device) => {
-      const recalled = await device.recall(slot, midiChannel)
-      this.snapshot = recalled
-      this.status = `Recalled ${recalled.channel}.`
+      this.recalling = slot
+      this.status = `Recalling ${channels[slot]}…`
+      try {
+        const recalled = await device.recall(slot, midiChannel)
+        this.snapshot = recalled
+        this.edited = false
+        this.status = `Recalled ${recalled.channel}.`
+      } finally {
+        this.recalling = undefined
+      }
     })
   }
 
@@ -247,6 +334,7 @@ export class UsbConnection {
     const sameControl = tail?.kind === edit.kind && tail.block === edit.block && tail.offset === edit.offset
     if (sameControl && tail.value === edit.value) return
     const replace = this.controlEdits.length > 1 && sameControl
+    this.edited = true
     this.controlEdits = [...(replace ? this.controlEdits.slice(0, -1) : this.controlEdits), edit]
     if (this.busy) return
 
@@ -352,7 +440,10 @@ export class UsbConnection {
       void this.#run(async () => {
         const current = refresh === 'snapshot' ? await device.snapshot() : await device.refreshBlocks(previous, refresh)
         this.snapshot = current
-        if (current.slot !== previous.slot) this.status = `Recalled ${current.channel} on the amp.`
+        if (current.slot !== previous.slot) {
+          this.edited = false
+          this.status = `Recalled ${current.channel} on the amp.`
+        }
       }, 'sync')
     }, 180)
   }

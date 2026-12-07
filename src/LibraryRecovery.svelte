@@ -25,9 +25,9 @@
 </script>
 
 {#if raw === undefined}
-  <p class="hint" role="status">Browser storage is unavailable for {label}.</p>
+  <p class="hint warning" role="status">Browser storage is unavailable for {label}.</p>
 {:else if invalid && raw !== null}
-  <p class="hint" role="status">
+  <p class="hint warning" role="status">
     {label} contains unreadable data. Download the original before keeping only the readable entries.
   </p>
   <div class="page-actions">
@@ -44,7 +44,7 @@
     </p>
     <div class="page-actions">
       <button class="button" type="button" onclick={() => dialog.close()}>Cancel</button>
-      <button class="button primary" type="submit">Keep readable entries</button>
+      <button class="button danger" type="submit">Keep readable entries</button>
     </div>
   </form>
 </dialog>

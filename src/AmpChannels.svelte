@@ -5,12 +5,13 @@
   interface Props {
     model: KatanaModel
     active?: number
+    pending?: number
     names: string[]
     busy: boolean
     onrecall: (slot: number, midiChannel?: number) => void
   }
 
-  let { model, active, names, busy, onrecall }: Props = $props()
+  let { model, active, pending, names, busy, onrecall }: Props = $props()
   let midiChannel = $state(0)
   const busyTitle = $derived(busy ? 'Wait for the current amp operation to finish' : undefined)
   const banks = $derived([
@@ -24,6 +25,8 @@
   <button
     class="channel-button panel-channel"
     class:chosen={active === 0}
+    class:pending={pending === 0}
+    aria-busy={pending === 0 || undefined}
     aria-current={active === 0 ? 'true' : undefined}
     aria-disabled={busy}
     title={busyTitle}
@@ -39,6 +42,8 @@
           <button
             class="channel-button"
             class:chosen={active === slot}
+            class:pending={pending === slot}
+            aria-busy={pending === slot || undefined}
             aria-label={names[slot] ? `${channels[slot]}: ${names[slot]}` : channels[slot]}
             aria-current={active === slot ? 'true' : undefined}
             aria-disabled={busy}

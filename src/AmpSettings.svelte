@@ -24,6 +24,37 @@
     { id: 'midi', title: 'MIDI' },
   ] as const
   const visibleSections = $derived(sections.filter(({ id }) => systemFields(id, model).length))
+  let current = $state<SystemSection>()
+
+  // Highlight the section nearest the top of the viewport as the page scrolls.
+  $effect(() => {
+    const ids = visibleSections.map(({ id }) => id)
+    const visible = new Set<string>()
+    const observer = new IntersectionObserver(
+      (entries) => {
+        for (const entry of entries) {
+          const id = (entry.target as HTMLElement).dataset.section!
+          if (entry.isIntersecting) visible.add(id)
+          else visible.delete(id)
+        }
+        current = ids.find((id) => visible.has(id)) ?? current
+      },
+      { rootMargin: '-64px 0px -55% 0px' },
+    )
+    for (const id of ids) {
+      const section = document.getElementById(`settings-${id}`)
+      if (section) observer.observe(section)
+    }
+    return () => observer.disconnect()
+  })
+
+  function jump(event: MouseEvent, id: SystemSection) {
+    event.preventDefault()
+    const target = document.getElementById(`settings-${id}`)
+    target?.scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' })
+    target?.querySelector<HTMLElement>('h2')?.focus({ preventScroll: true })
+    current = id
+  }
 
   function valueFor(section: SystemSection, field: Parameter) {
     return pending[section]?.[field.offset] ?? parameterValue(settings[section], field)
@@ -60,11 +91,20 @@
   }
 </script>
 
+<nav class="settings-nav" aria-label="Amp settings sections">
+  {#each visibleSections as { id, title } (id)}
+    <a
+      href={`#settings-${id}`}
+      aria-current={current === id ? 'location' : undefined}
+      onclick={(event) => jump(event, id)}>{title}</a
+    >
+  {/each}
+</nav>
 <div class="settings-sections">
   {#each visibleSections as { id, title } (id)}
-    <section class="inspector" aria-labelledby={id}>
+    <section class="inspector" id={`settings-${id}`} data-section={id} aria-labelledby={id}>
       <div class="inspector-head">
-        <h2 {id}>{title}</h2>
+        <h2 {id} tabindex="-1">{title}</h2>
       </div>
       <div class="inspector-body">
         <ParameterControls

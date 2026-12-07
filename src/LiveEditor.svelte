@@ -49,16 +49,14 @@
   }
 
   let { model, snapshot, busy, pending, tempo = $bindable(), onedit, ontoggle }: Props = $props()
-  let selected = $state<ChainNode | 'routing' | 'cabinet' | 'solo' | 'soloDelay' | 'assignments'>('amp')
+  let selected = $state<ChainNode | 'routing' | 'assignments'>('amp')
   let assignmentEffect = $state(0)
   let assignmentInput = $state(0)
   let dragged = $state<BlockId>()
   const routing = $derived(Array.from(snapshot.patch.routing, (value, index) => pending.routing?.[index] ?? value))
   const eq2Position = $derived(pending.eq2?.[eq2PositionOffset] ?? snapshot.patch.eq2[eq2PositionOffset])
   const chain = $derived(signalChain(routing, eq2Position).filter((node) => node !== 'loop' || model.effectsLoop))
-  const fields = $derived(
-    parameters(selected, snapshot.patch[selected]).filter(({ offset }) => supportsPatchField(model, selected, offset)),
-  )
+  const fields = $derived(fieldsFor(selected))
   const availableInputs = $derived(model.gaFc ? expressionInputs : expressionInputs.slice(0, 1))
   const gafcJackFields = $derived(
     selected === 'assignments'
@@ -66,42 +64,41 @@
       : [],
   )
   const inspectedBlock = $derived(
-    selected === 'routing' || selected === 'amp' || selected === 'cabinet' || selected === 'assignments'
-      ? undefined
-      : selected,
+    selected === 'routing' || selected === 'amp' || selected === 'assignments' ? undefined : selected,
   )
   const inspectorTitle = $derived(
     selected === 'ns'
       ? 'Noise suppressor'
       : selected === 'routing'
         ? 'Routing'
-        : selected === 'cabinet'
-          ? 'Cabinet and contour'
-          : selected === 'solo'
-            ? 'Amp solo'
-            : selected === 'soloDelay'
-              ? 'Solo Delay'
-              : selected === 'assignments'
-                ? 'Control assignments'
-                : isUtility(selected)
-                  ? utilityNodes[selected].label
-                  : blocks[selected].label,
+        : selected === 'assignments'
+          ? 'Control assignments'
+          : isUtility(selected)
+            ? utilityNodes[selected].label
+            : blocks[selected].label,
   )
+  // Cabinet and solo settings shape the amp, so they live in its inspector rather than the chain.
+  const ampSections = $derived<{ block: 'cabinet' | 'solo' | 'soloDelay'; title: string }[]>([
+    { block: 'cabinet', title: 'Cabinet and contour' },
+    { block: 'solo', title: 'Amp solo' },
+    ...(model.artistControls ? [{ block: 'soloDelay' as const, title: 'Solo Delay' }] : []),
+  ])
   const contourBase = $derived(
     contourBases[
       pending.cabinet?.[cabinetOffsets.contourPreset] ?? snapshot.patch.cabinet[cabinetOffsets.contourPreset]
     ],
   )
+  const cabinetFields = $derived.by(() => {
+    const cabinet = fieldsFor('cabinet')
+    return [
+      cabinetOffsets.resonance,
+      cabinetOffsets.contourSwitch,
+      cabinetOffsets.contourPreset,
+      contourBase,
+      contourBase + 1,
+    ].flatMap((offset) => cabinet.filter((field) => field.offset === offset))
+  })
   const visibleFields = $derived.by(() => {
-    if (selected === 'cabinet') {
-      return [
-        cabinetOffsets.resonance,
-        cabinetOffsets.contourSwitch,
-        cabinetOffsets.contourPreset,
-        contourBase,
-        contourBase + 1,
-      ].flatMap((offset) => fields.filter((field) => field.offset === offset))
-    }
     const active = inspectedBlock ? fields.filter((field) => field.offset !== bypassOffset) : fields
     if (selected === 'assignments') return active.filter(({ offset }) => offset < 5 || offset >= footswitchOffset)
     if (selected === 'mod' || selected === 'fx') {
@@ -122,8 +119,20 @@
     return assignment
   })
 
+  function fieldsFor(block: LiveBlock) {
+    return parameters(block, snapshot.patch[block]).filter(({ offset }) => supportsPatchField(model, block, offset))
+  }
+
+  function valueIn(block: LiveBlock, field: Parameter) {
+    return pending[block]?.[field.offset] ?? parameterValue(snapshot.patch[block], field)
+  }
+
   function valueFor(field: Parameter) {
-    return pending[selected]?.[field.offset] ?? parameterValue(snapshot.patch[selected], field)
+    return valueIn(selected, field)
+  }
+
+  function enabledIn(block: BypassBlock) {
+    return (pending[block]?.[bypassOffset] ?? snapshot.patch[block][bypassOffset]) === 1
   }
 
   function isUtility(node: ChainNode): node is keyof typeof utilityNodes {
@@ -191,34 +200,6 @@
       >
       <button
         class="button"
-        class:current={selected === 'cabinet'}
-        aria-pressed={selected === 'cabinet'}
-        onclick={() => {
-          selected = 'cabinet'
-        }}
-      >
-        Cabinet
-      </button>
-      <button
-        class="button"
-        class:current={selected === 'solo'}
-        aria-pressed={selected === 'solo'}
-        onclick={() => {
-          selected = 'solo'
-        }}>Solo</button
-      >
-      {#if model.artistControls}
-        <button
-          class="button"
-          class:current={selected === 'soloDelay'}
-          aria-pressed={selected === 'soloDelay'}
-          onclick={() => {
-            selected = 'soloDelay'
-          }}>Solo Delay</button
-        >
-      {/if}
-      <button
-        class="button"
         class:current={selected === 'assignments'}
         aria-pressed={selected === 'assignments'}
         onclick={() => {
@@ -268,12 +249,7 @@
     <div class="inspector-actions">
       {#if inspectedBlock}
         {@const block = inspectedBlock}
-        <PowerButton
-          label={inspectorTitle}
-          enabled={(pending[block]?.[bypassOffset] ?? snapshot.patch[block][bypassOffset]) === 1}
-          {busy}
-          ontoggle={() => ontoggle(block)}
-        />
+        <PowerButton label={inspectorTitle} enabled={enabledIn(block)} {busy} ontoggle={() => ontoggle(block)} />
       {/if}
     </div>
   </div>
@@ -292,6 +268,27 @@
       disabled={busy}
       onupdate={(offset, value) => onedit(selected, offset, value)}
     />
+    {#if selected === 'amp'}
+      {#each ampSections as section (section.block)}
+        <section class="inspector-subsection" aria-labelledby={`amp-${section.block}-title`}>
+          <div class="subsection-head">
+            <h3 id={`amp-${section.block}-title`}>{section.title}</h3>
+            {#if section.block !== 'cabinet'}
+              {@const block = section.block}
+              <PowerButton label={section.title} enabled={enabledIn(block)} {busy} ontoggle={() => ontoggle(block)} />
+            {/if}
+          </div>
+          <ParameterControls
+            fields={section.block === 'cabinet'
+              ? cabinetFields
+              : fieldsFor(section.block).filter(({ offset }) => offset !== bypassOffset)}
+            valueFor={(field) => valueIn(section.block, field)}
+            disabled={busy}
+            onupdate={(offset, value) => onedit(section.block, offset, value)}
+          />
+        </section>
+      {/each}
+    {/if}
     {#if selected === 'assignments'}
       <div class="parameter-selects">
         <label class="type-select">

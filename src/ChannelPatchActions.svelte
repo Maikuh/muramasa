@@ -7,6 +7,7 @@
   import { patchImageName } from './lib/patch-image.ts'
   import type { PatchImage } from './lib/patch-image.ts'
   import { exportTsl, importTsl } from './lib/tsl.ts'
+  import MenuButton from './MenuButton.svelte'
   import PatchWarnings from './PatchWarnings.svelte'
 
   interface Props {
@@ -108,14 +109,15 @@
   }
 </script>
 
-<section class="channel-patch-actions" aria-labelledby="channel-patch-title">
-  <h2 id="channel-patch-title">Stored {channel} <span class="meta-divider">·</span> {name}</h2>
-  <div class="page-actions">
-    <button class="button" type="button" disabled={busy} onclick={openImport}>Import .tsl</button>
-    <button class="button" type="button" disabled={busy} onclick={exportPatch}>Export .tsl</button>
-    <button class="button" type="button" disabled={busy} onclick={openRename}>Rename</button>
-  </div>
-</section>
+<MenuButton
+  label={`${channel} memory`}
+  disabled={busy}
+  items={[
+    { label: `Rename ${channel}…`, onselect: openRename },
+    { label: `Export ${channel} as .tsl`, onselect: () => void exportPatch() },
+    { label: `Import .tsl into ${channel}…`, onselect: openImport },
+  ]}
+/>
 
 <dialog class="channel-patch-dialog" bind:this={importDialog} aria-labelledby="channel-import-title">
   <h2 id="channel-import-title">Import into {channel}</h2>
@@ -142,7 +144,7 @@
         </select>
       </label>
     {/if}
-    <p class="hint">
+    <p class="hint warning">
       {chosen ? `“${patchImageName(chosen.image) || 'Untitled'}” will replace` : 'This will replace'} “{expectedName}”
       in {channel}.
     </p>
@@ -150,7 +152,7 @@
     {#if importError}<p class="hint error-text" role="alert">{importError}</p>{/if}
     <div class="page-actions">
       <button class="button" type="button" onclick={() => importDialog.close()}>Cancel</button>
-      <button class="button primary" type="submit" disabled={busy || !chosen}>Overwrite {channel}</button>
+      <button class="button danger" type="submit" disabled={busy || !chosen}>Overwrite {channel}</button>
     </div>
   </form>
 </dialog>

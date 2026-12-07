@@ -7,8 +7,10 @@
   import ChannelPatchActions from './ChannelPatchActions.svelte'
   import LiveEditor from './LiveEditor.svelte'
   import LiveSets from './LiveSets.svelte'
+  import MidiPortPicker from './MidiPortPicker.svelte'
   import WriteCurrentPatch from './WriteCurrentPatch.svelte'
   import { AppUpdates } from './lib/app-updates.svelte.ts'
+  import { channels } from './lib/katana-model.ts'
   import type { TempoSettings } from './lib/tempo.ts'
   import { UsbConnection } from './lib/usb-connection.svelte.ts'
 
@@ -21,9 +23,15 @@
   const usb = new UsbConnection(() => {
     page = 'editor'
   })
-  let page = $state<'editor' | 'library' | 'settings'>('editor')
+  type Page = 'editor' | 'library' | 'settings'
+  let page = $state<Page>('editor')
   let licenseDialog: HTMLDialogElement
   let usbDialog: HTMLDialogElement
+  let discardDialog: HTMLDialogElement
+  let pendingRecall = $state<{ slot: number; midiChannel?: number }>()
+  const connectLabel = $derived(
+    usb.session ? 'Disconnect' : usb.unavailable ? 'USB help' : usb.busy ? 'Connecting…' : 'Connect USB',
+  )
   let usbSetupAcknowledged = readUsbSetupAcknowledgement()
   let tempo = $state<TempoSettings>({ bpm: 120, divisions: { delay1: 1, delay2: 0.75 } })
 
@@ -55,10 +63,30 @@
     void usb.connect()
   }
 
+  // A finished operation's message belongs to the page it ran on; errors that block editing stay.
+  function navigate(next: Page) {
+    if (next === page) return
+    page = next
+    if (!usb.busy && !usb.needsRead) usb.status = ''
+  }
+
   function openSettings() {
-    page = 'settings'
+    navigate('settings')
     if (!usb.settings) void usb.readSettings()
-    else usb.status = ''
+  }
+
+  function requestRecall(slot: number, midiChannel?: number) {
+    if (usb.edited && !usb.needsRead && slot !== usb.snapshot?.slot) {
+      pendingRecall = { slot, midiChannel }
+      discardDialog.showModal()
+    } else void usb.recall(slot, midiChannel)
+  }
+
+  function confirmRecall(event: SubmitEvent) {
+    event.preventDefault()
+    const target = pendingRecall
+    discardDialog.close()
+    if (target) void usb.recall(target.slot, target.midiChannel)
   }
 
   function disconnect() {
@@ -75,44 +103,31 @@
 
 <div class="app" class:toggling-bypass={usb.controlEdits[0]?.kind === 'bypass'}>
   <header class="topbar">
-    <button
-      class="brand"
-      aria-label="Muramasa editor"
-      onclick={() => {
-        page = 'editor'
-      }}
-    >
+    <button class="brand" aria-label="Muramasa editor" onclick={() => navigate('editor')}>
       <span class="brand-mark" aria-hidden="true"></span>
       <span>Muramasa</span>
     </button>
 
     <nav class="topnav" aria-label="Muramasa">
-      <button
-        aria-current={page === 'editor' ? 'page' : undefined}
-        onclick={() => {
-          page = 'editor'
-        }}>Editor</button
-      >
+      <button aria-current={page === 'editor' ? 'page' : undefined} onclick={() => navigate('editor')}>Editor</button>
       {#if usb.session}
         <button aria-current={page === 'settings' ? 'page' : undefined} disabled={usb.busy} onclick={openSettings}
           >Amp settings</button
         >
       {/if}
-      <button
-        aria-current={page === 'library' ? 'page' : undefined}
-        onclick={() => {
-          page = 'library'
-        }}>Library</button
+      <button aria-current={page === 'library' ? 'page' : undefined} onclick={() => navigate('library')}>Library</button
       >
     </nav>
 
     <div class="connection">
       <span class="connection-label"
-        ><i class:online={!!usb.session}></i>{usb.session
-          ? 'USB connected'
-          : usb.unavailable
-            ? 'USB unavailable'
-            : 'USB disconnected'}</span
+        ><i class:online={!!usb.session} aria-hidden="true"></i><span class="connection-text"
+          >{usb.session
+            ? `${usb.session.model.name} connected`
+            : usb.unavailable
+              ? 'USB unavailable'
+              : 'USB disconnected'}</span
+        ></span
       >
       <button
         class="button connection-button"
@@ -120,7 +135,7 @@
         onclick={usb.session ? disconnect : startConnection}
         disabled={usb.busy}
       >
-        {usb.session ? 'Disconnect' : usb.unavailable ? 'USB help' : usb.busy ? 'Connecting…' : 'Connect USB'}
+        {connectLabel}
       </button>
     </div>
   </header>
@@ -131,13 +146,14 @@
       {#if usb.session}
         <AmpChannels
           active={page === 'editor' && !usb.needsRead ? usb.snapshot?.slot : undefined}
+          pending={usb.recalling}
           model={usb.session.model}
           names={usb.channelNames}
           busy={usb.busy}
-          onrecall={usb.recall}
+          onrecall={requestRecall}
         />
         {#if usb.channelNamesStale}
-          <p class="hint" role="status">Could not refresh stored channel names.</p>
+          <p class="hint warning" role="status">Could not refresh stored channel names.</p>
           <button
             class="button"
             type="button"
@@ -201,12 +217,16 @@
           <div>
             <p class="eyebrow">USB · Current amp sound</p>
             <h1 class="patch-title" title={usb.snapshot?.name}>{usb.snapshot?.name ?? 'Katana MkII'}</h1>
-            <p class="page-meta">{usb.snapshot?.channel ?? 'Read the amp to sync the active patch.'}</p>
-            {#if usb.snapshot}
-              <p class="hint">
-                Recalling a channel can replace this sound. Use Write to amp to keep it in a stored channel.
-              </p>
-            {/if}
+            <p class="page-meta">
+              {usb.snapshot?.channel ?? 'Read the amp to sync the active patch.'}
+              {#if usb.edited}
+                <span
+                  class="edited-badge"
+                  title="Recalling a channel replaces this sound. Use Write to amp to keep it in a stored channel."
+                  >Unsaved edits</span
+                >
+              {/if}
+            </p>
           </div>
           <div class="page-actions">
             <button
@@ -215,6 +235,21 @@
               disabled={usb.busy || !usb.session}
               title="Reload the current sound from the amp">Refresh patch</button
             >
+            {#if usb.snapshot && usb.snapshot.slot > 0 && !usb.needsRead}
+              {#key usb.snapshot.slot}
+                <ChannelPatchActions
+                  slot={usb.snapshot.slot}
+                  name={usb.channelNames[usb.snapshot.slot] || usb.snapshot.channel}
+                  busy={usb.busy}
+                  onstatus={(message) => {
+                    usb.status = message
+                  }}
+                  oncapture={(slot) => usb.runMemoryOperation((device) => device.capturePatch(slot))}
+                  onwrite={usb.writeMemory}
+                  onrename={usb.renameMemory}
+                />
+              {/key}
+            {/if}
             {#if usb.snapshot && usb.session}
               <WriteCurrentPatch
                 source={usb.snapshot}
@@ -230,21 +265,6 @@
           </div>
         </div>
         {#if usb.snapshot && usb.session}
-          {#if usb.snapshot.slot > 0 && !usb.needsRead}
-            {#key usb.snapshot.slot}
-              <ChannelPatchActions
-                slot={usb.snapshot.slot}
-                name={usb.channelNames[usb.snapshot.slot] || usb.snapshot.channel}
-                busy={usb.busy}
-                onstatus={(message) => {
-                  usb.status = message
-                }}
-                oncapture={(slot) => usb.runMemoryOperation((device) => device.capturePatch(slot))}
-                onwrite={usb.writeMemory}
-                onrename={usb.renameMemory}
-              />
-            {/key}
-          {/if}
           <LiveEditor
             model={usb.session.model}
             snapshot={usb.snapshot}
@@ -265,20 +285,15 @@
           </div>
         </div>
         <section class="inspector connect-panel" aria-label="Get started">
-          <p>
-            Connect the powered amp with a USB cable, close BOSS Tone Studio, then select <strong>Connect USB</strong> at
-            the top of the page.
-          </p>
+          <p>Connect the powered amp with a USB cable and close BOSS Tone Studio or any other amp editor.</p>
           <p>
             Without an amp you can still organize Live Sets and open <code>.tsl</code> and <code>.alb</code> files in the
             Library.
           </p>
           <div class="page-actions">
-            <button
-              class="button"
-              onclick={() => {
-                page = 'library'
-              }}>Open Library</button
+            <button class="button" onclick={() => navigate('library')}>Open Library</button>
+            <button class="button primary" onclick={startConnection} disabled={usb.busy}
+              >{usb.unavailable ? 'USB help' : usb.busy ? 'Connecting…' : 'Connect amp'}</button
             >
           </div>
         </section>
@@ -346,6 +361,26 @@
   <div class="page-actions">
     <button class="button" type="button" onclick={() => licenseDialog.close()}>Close</button>
   </div>
+</dialog>
+
+{#if usb.portRequest}
+  {#key usb.portRequest}
+    <MidiPortPicker request={usb.portRequest} />
+  {/key}
+{/if}
+
+<dialog bind:this={discardDialog} aria-labelledby="discard-heading" onclose={() => (pendingRecall = undefined)}>
+  <h2 id="discard-heading">Discard unsaved edits?</h2>
+  <form onsubmit={confirmRecall}>
+    <p class="hint">
+      Recalling {pendingRecall ? channels[pendingRecall.slot] : 'a channel'} replaces the sound you edited. Use Write to amp
+      first to keep it in a stored channel.
+    </p>
+    <div class="page-actions">
+      <button class="button" type="button" onclick={() => discardDialog.close()}>Keep editing</button>
+      <button class="button danger" type="submit">Discard and recall</button>
+    </div>
+  </form>
 </dialog>
 
 <dialog class="usb-dialog" bind:this={usbDialog} aria-labelledby="usb-heading">

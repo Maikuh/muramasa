@@ -1,8 +1,9 @@
 <script lang="ts">
   import { onMount } from 'svelte'
   import { errorMessage } from './lib/text.ts'
-  import ActionPicker from './ActionPicker.svelte'
   import LibraryRecovery from './LibraryRecovery.svelte'
+  import MenuButton from './MenuButton.svelte'
+  import type { MenuItem } from './MenuButton.svelte'
   import PatchWarnings from './PatchWarnings.svelte'
   import { backupSettingSections, backupSettingTitles, decodeAmpBackup, encodeAmpBackup } from './lib/amp-backup.ts'
   import type { AmpBackupImage, BackupRestore } from './lib/amp-backup.ts'
@@ -40,6 +41,9 @@
   let origin = $state(0)
   let checked = $state<string[]>([])
   let status = $state('')
+  let renameDialog: HTMLDialogElement
+  let renaming = $state<{ patchId?: string; name: string }>()
+  let nameDraft = $state('')
   let removeDialog: HTMLDialogElement
   let removal = $state<{ setId: string; patchIds?: string[]; name: string }>()
   let previewDialog: HTMLDialogElement
@@ -132,13 +136,28 @@
     }
   }
 
-  async function rename(patchId: string, input: HTMLInputElement, previous: string) {
+  function openRename(name: string, patchId?: string) {
+    renaming = { patchId, name }
+    nameDraft = name
+    renameDialog.showModal()
+  }
+
+  function submitRename(event: SubmitEvent) {
+    event.preventDefault()
+    const target = renaming
+    const name = nameDraft.trim()
+    renameDialog.close()
+    if (!target || !name || name === target.name) return
+    if (target.patchId) void renamePatch(target.patchId, name)
+    else void renameSet(name)
+  }
+
+  async function renamePatch(patchId: string, name: string) {
     if (!selected) return
     const target = selected.id
-    let renamed = false
     try {
-      const image = renamePatchImage(selected.patches.find(({ id }) => id === patchId)!.image, input.value.trim())
-      renamed = await persist(
+      const image = renamePatchImage(selected.patches.find(({ id }) => id === patchId)!.image, name)
+      await persist(
         (current) =>
           updateSet(current, target, (set) => ({
             ...set,
@@ -151,19 +170,12 @@
     } catch (error) {
       status = errorMessage(error, 'Could not rename the patch.')
     }
-    if (!renamed) input.value = previous
   }
 
-  async function renameSet(input: HTMLInputElement) {
+  async function renameSet(name: string) {
     const target = selected
     if (!target) return
-    const name = input.value.trim()
-    if (
-      !name ||
-      !(await persist((current) => updateSet(current, target.id, (set) => ({ ...set, name })), 'Renamed the Live Set.'))
-    ) {
-      input.value = target.name
-    }
+    await persist((current) => updateSet(current, target.id, (set) => ({ ...set, name })), 'Renamed the Live Set.')
   }
 
   async function moveSet(direction: number) {
@@ -222,12 +234,57 @@
     }
   }
 
-  function transferActions(currentSet: string) {
+  function transferItems(currentSet: string, patchIds: string[]): MenuItem[] {
     return [
-      ...sets.map((set) => ({ value: `copy:${set.id}`, label: set.name, group: 'Copy to Live Set' })),
+      ...sets.map((set) => ({
+        label: set.name,
+        group: 'Copy to Live Set',
+        onselect: () => void transfer(patchIds, set.id, true),
+      })),
       ...sets
         .filter(({ id }) => id !== currentSet)
-        .map((set) => ({ value: `move:${set.id}`, label: set.name, group: 'Move to Live Set' })),
+        .map((set) => ({
+          label: set.name,
+          group: 'Move to Live Set',
+          onselect: () => void transfer(patchIds, set.id, false),
+        })),
+    ]
+  }
+
+  function patchCount(count: number) {
+    return `${count} ${count === 1 ? 'patch' : 'patches'}`
+  }
+
+  function setItems(set: LiveSet): MenuItem[] {
+    return [
+      { label: 'Rename set…', onselect: () => openRename(set.name) },
+      ...(sets[0]?.id !== set.id ? [{ label: 'Move set up', onselect: () => void moveSet(-1) }] : []),
+      ...(sets.at(-1)?.id !== set.id ? [{ label: 'Move set down', onselect: () => void moveSet(1) }] : []),
+      ...(connected && set.patches.length === memorySlots.length
+        ? [
+            {
+              label: `Restore all ${memorySlots.length} to the amp…`,
+              onselect: () =>
+                confirmRestore({
+                  name: set.name,
+                  patches: set.patches.map(({ image }, index) => ({ slot: memorySlots[index], image })),
+                }),
+            },
+          ]
+        : []),
+      { label: 'Remove set…', danger: true, onselect: () => confirmRemove(set.name) },
+    ]
+  }
+
+  function patchItems(set: LiveSet, patchId: string, name: string, index: number): MenuItem[] {
+    return [
+      { label: 'Rename…', onselect: () => openRename(name, patchId) },
+      ...(index > 0 ? [{ label: 'Move up', onselect: () => void movePatch(patchId, index - 1) }] : []),
+      ...(index < set.patches.length - 1
+        ? [{ label: 'Move down', onselect: () => void movePatch(patchId, index + 1) }]
+        : []),
+      ...transferItems(set.id, [patchId]),
+      { label: 'Remove…', danger: true, onselect: () => confirmRemove(name, [patchId]) },
     ]
   }
 
@@ -407,184 +464,174 @@
   }
 </script>
 
-<section class="inspector live-sets" aria-labelledby="live-sets-title">
-  <div class="inspector-head">
-    <h2 id="live-sets-title">Amp Live Sets</h2>
-  </div>
-  <div class="inspector-body">
-    <LibraryRecovery
-      raw={savedSets.raw}
-      invalid={savedSets.invalid}
-      label="Amp Live Sets"
-      filename="muramasa-live-sets-original.json"
-      onrecover={async () => {
-        await persist((current) => current, 'Kept the readable Live Sets.', { recover: true })
-      }}
-    />
-    <form class="live-set-actions" onsubmit={createSet}>
-      <label class="type-select">
-        <span>New Live Set name</span>
-        <input name="set-name" type="text" bind:value={setName} required maxlength="64" />
-      </label>
-      <button class="button" type="submit">Create set</button>
-    </form>
-    <div class="live-set-actions">
+<div class="library">
+  <section class="inspector library-sets" aria-labelledby="live-sets-title">
+    <div class="inspector-head">
+      <h2 id="live-sets-title">Amp Live Sets</h2>
+    </div>
+    <div class="library-sets-body">
+      <LibraryRecovery
+        raw={savedSets.raw}
+        invalid={savedSets.invalid}
+        label="Amp Live Sets"
+        filename="muramasa-live-sets-original.json"
+        onrecover={async () => {
+          await persist((current) => current, 'Kept the readable Live Sets.', { recover: true })
+        }}
+      />
+      {#if sets.length}
+        <ul class="set-list" aria-label="Live Sets">
+          {#each sets as set (set.id)}
+            <li>
+              <button
+                class="set-item"
+                type="button"
+                aria-current={selected?.id === set.id ? 'true' : undefined}
+                onclick={() => {
+                  if (setId !== set.id) checked = []
+                  setId = set.id
+                }}
+              >
+                <span class="set-name">{set.name}</span>
+                <small>{patchCount(set.patches.length)}</small>
+              </button>
+            </li>
+          {/each}
+        </ul>
+      {/if}
+      <form class="set-create" onsubmit={createSet}>
+        <label class="type-select">
+          <span>New Live Set name</span>
+          <input name="set-name" type="text" bind:value={setName} required maxlength="64" />
+        </label>
+        <button class="button" type="submit">Create set</button>
+      </form>
       <label class="type-select">
         <span>Import Tone Studio file</span>
         <input type="file" accept=".tsl,.alb" onchange={(event) => void importFile(event.currentTarget)} />
       </label>
-      {#if selected?.patches.length}
-        <button class="button" type="button" onclick={downloadTsl}>Export .tsl</button>
-      {/if}
     </div>
+  </section>
+
+  <section class="inspector library-set" aria-labelledby="live-set-title">
     {#if selected}
-      <div class="live-set-actions">
-        <label class="type-select">
-          <span>Live Set</span>
-          <select
-            value={selected.id}
-            onchange={(event) => {
-              setId = event.currentTarget.value
-              checked = []
-            }}
-          >
-            {#each sets as set (set.id)}<option value={set.id}>{set.name}</option>{/each}
-          </select>
-        </label>
-        <label class="type-select">
-          <span>Live Set name</span>
-          <input
-            type="text"
-            value={selected.name}
-            required
-            maxlength="64"
-            onchange={(event) => renameSet(event.currentTarget)}
-          />
-        </label>
-        <ActionPicker
-          label="Live Set actions"
-          placeholder="Choose an action"
-          disabled={busy}
-          actions={[
-            ...(sets[0]?.id !== selected.id ? [{ value: '-1', label: 'Move set up' }] : []),
-            ...(sets.at(-1)?.id !== selected.id ? [{ value: '1', label: 'Move set down' }] : []),
-            ...(connected && selected.patches.length === memorySlots.length
-              ? [{ value: 'restore', label: `Review all ${memorySlots.length} for restore` }]
-              : []),
-            { value: 'remove', label: 'Remove set' },
-          ]}
-          onapply={(action) => {
-            if (action === 'remove') confirmRemove(selected.name)
-            else if (action === 'restore')
-              confirmRestore({
-                name: selected.name,
-                patches: selected.patches.map(({ image }, index) => ({ slot: memorySlots[index], image })),
-              })
-            else moveSet(Number(action))
-          }}
-        />
-      </div>
-      <div class="live-set-actions">
-        <label class="type-select">
-          <span>Capture source</span>
-          <select bind:value={origin} disabled={!connected || busy}>
-            <option value={0}>Current patch</option>
-            <option value={-1}>All {memorySlots.length} stored channels</option>
-            {#each memorySlots as slot (slot)}
-              <option value={slot}>{names[slot] ? `${channels[slot]} · ${names[slot]}` : channels[slot]}</option>
-            {/each}
-          </select>
-        </label>
-        <button class="button" type="button" disabled={!connected || busy} onclick={() => void capture()}
-          >Capture patch</button
-        >
-      </div>
-      {#if selected.patches.length}
-        {#if selection.length}
-          <ActionPicker
-            label={`${selection.length} selected`}
-            placeholder="Choose an action for the selection"
+      <div class="inspector-head">
+        <div class="library-set-title">
+          <h2 id="live-set-title">{selected.name}</h2>
+          <p class="page-meta">{patchCount(selected.patches.length)}</p>
+        </div>
+        <div class="inspector-actions">
+          {#if selected.patches.length}
+            <button class="button" type="button" onclick={downloadTsl}>Export .tsl</button>
+          {/if}
+          <MenuButton
+            label="⋯"
+            name="Live Set actions"
+            class="icon-trigger"
             disabled={busy}
-            actions={[
-              ...transferActions(selected.id),
-              { value: 'remove', label: 'Remove selected patches' },
-              { value: 'clear', label: 'Clear selection' },
-            ]}
-            onapply={(choice) => {
-              const [action, target] = choice.split(':')
-              if (action === 'remove')
-                confirmRemove(`${selection.length} selected ${selection.length === 1 ? 'patch' : 'patches'}`, selection)
-              else if (action === 'clear') checked = []
-              else if (target) transfer(selection, target, action === 'copy')
-            }}
+            items={setItems(selected)}
           />
+        </div>
+      </div>
+      <div class="inspector-body library-set-body">
+        <div class="capture-bar">
+          <label class="type-select">
+            <span>Capture source</span>
+            <select bind:value={origin} disabled={!connected || busy}>
+              <option value={0}>Current patch</option>
+              <option value={-1}>All {memorySlots.length} stored channels</option>
+              {#each memorySlots as slot (slot)}
+                <option value={slot}>{names[slot] ? `${channels[slot]} · ${names[slot]}` : channels[slot]}</option>
+              {/each}
+            </select>
+          </label>
+          <button class="button" type="button" disabled={!connected || busy} onclick={() => void capture()}
+            >Capture patch</button
+          >
+          {#if !connected}<p class="hint">Connect USB to capture tones from the amp.</p>{/if}
+        </div>
+        {#if selection.length}
+          <div class="selection-bar" role="group" aria-label="Selected patches">
+            <span>{selection.length} selected</span>
+            <MenuButton
+              label="Selection actions"
+              disabled={busy}
+              items={[
+                ...transferItems(selected.id, selection),
+                {
+                  label: `Remove ${patchCount(selection.length)}…`,
+                  danger: true,
+                  onselect: () =>
+                    confirmRemove(
+                      `${selection.length} selected ${selection.length === 1 ? 'patch' : 'patches'}`,
+                      selection,
+                    ),
+                },
+              ]}
+            />
+            <button class="button" type="button" onclick={() => (checked = [])}>Clear selection</button>
+          </div>
         {/if}
-        <ul class="captured-patches" aria-label="Captured patches">
-          {#each selected.patches as patch, index (patch.id)}
-            {@const name = patchImageName(patch.image) || 'Untitled'}
-            <li class="live-set-actions">
-              {#if selected.patches.length > 1}
-                <input
-                  class="patch-selection"
-                  type="checkbox"
-                  bind:group={checked}
-                  value={patch.id}
-                  aria-label={`Select ${name}`}
-                  disabled={busy}
-                />
-              {/if}
-              <label class="type-select">
-                <span>Patch name</span>
-                <input
-                  type="text"
-                  value={name}
-                  maxlength="16"
-                  onchange={(event) => rename(patch.id, event.currentTarget, name)}
-                />
-              </label>
-              <ActionPicker
-                label={`Actions for ${name}`}
-                placeholder="Choose an action"
-                disabled={busy}
-                actions={[
-                  ...(index > 0 ? [{ value: `position:${index - 1}`, label: 'Move up' }] : []),
-                  ...(index < selected.patches.length - 1
-                    ? [{ value: `position:${index + 1}`, label: 'Move down' }]
-                    : []),
-                  ...transferActions(selected.id),
-                  { value: 'remove', label: 'Remove patch' },
-                ]}
-                onapply={(choice) => {
-                  const [action, target] = choice.split(':')
-                  if (action === 'position') movePatch(patch.id, Number(target))
-                  else if (action === 'remove') confirmRemove(name, [patch.id])
-                  else if (target) transfer([patch.id], target, action === 'copy')
-                }}
-              />
-              <button
-                class="button"
-                type="button"
-                disabled={!connected || busy}
-                aria-label={`Try ${name} on amp`}
-                onclick={() => confirmPreview(patch.image)}>Try on amp</button
-              >
-              <button
-                class="button"
-                type="button"
-                disabled={!connected || busy}
-                aria-label={`Write ${name} to amp`}
-                onclick={() => confirmDestination(patch.image)}>Write to amp</button
-              >
-            </li>
-          {/each}
-        </ul>
-      {:else}
-        <p class="page-meta">This Live Set is empty.</p>
-      {/if}
+        {#if selected.patches.length}
+          <ol class="patch-list" aria-label="Captured patches">
+            {#each selected.patches as patch, index (patch.id)}
+              {@const name = patchImageName(patch.image) || 'Untitled'}
+              <li class="patch-row" class:checked={checked.includes(patch.id)}>
+                {#if selected.patches.length > 1}
+                  <input
+                    class="patch-selection"
+                    type="checkbox"
+                    bind:group={checked}
+                    value={patch.id}
+                    aria-label={`Select ${name}`}
+                    disabled={busy}
+                  />
+                {/if}
+                <span class="patch-index" aria-hidden="true">{index + 1}</span>
+                <span class="patch-name" title={name}>{name}</span>
+                <div class="patch-actions">
+                  <button
+                    class="button"
+                    type="button"
+                    disabled={!connected || busy}
+                    aria-label={`Try ${name} on amp`}
+                    onclick={() => confirmPreview(patch.image)}>Try on amp</button
+                  >
+                  <button
+                    class="button"
+                    type="button"
+                    disabled={!connected || busy}
+                    aria-label={`Write ${name} to amp`}
+                    onclick={() => confirmDestination(patch.image)}>Write to amp</button
+                  >
+                  <MenuButton
+                    label="⋯"
+                    name={`Actions for ${name}`}
+                    class="icon-trigger"
+                    disabled={busy}
+                    items={patchItems(selected, patch.id, name, index)}
+                  />
+                </div>
+              </li>
+            {/each}
+          </ol>
+        {:else}
+          <p class="page-meta">This Live Set is empty. Capture tones from the amp or import a Tone Studio file.</p>
+        {/if}
+        {#if status}<p class="page-meta" role="status">{status}</p>{/if}
+      </div>
+    {:else}
+      <div class="library-empty">
+        <h2 id="live-set-title">No Live Sets yet</h2>
+        <p class="page-meta">
+          Live Sets group tones for a gig or session. Create a set, then capture tones from the amp, or import a Tone
+          Studio <code>.tsl</code> or <code>.alb</code> file.
+        </p>
+        {#if status}<p class="page-meta" role="status">{status}</p>{/if}
+      </div>
     {/if}
-    {#if status}<p class="page-meta" role="status">{status}</p>{/if}
-  </div>
-</section>
+  </section>
+</div>
 
 <section class="inspector live-sets" aria-labelledby="memories-title">
   <div class="inspector-head"><h2 id="memories-title">Amp backup</h2></div>
@@ -632,7 +679,36 @@
     {/if}
     <div class="page-actions">
       <button class="button" type="button" onclick={() => restoreDialog.close()}>Cancel</button>
-      <button class="button primary" type="submit" disabled={busy || !connected}>Overwrite amp data</button>
+      <button class="button danger" type="submit" disabled={busy || !connected}>Overwrite amp data</button>
+    </div>
+  </form>
+</dialog>
+
+<dialog bind:this={renameDialog} aria-labelledby="library-rename-title">
+  <h2 id="library-rename-title">{renaming?.patchId ? 'Rename patch' : 'Rename Live Set'}</h2>
+  <form onsubmit={submitRename}>
+    <label class="type-select">
+      <span>{renaming?.patchId ? 'Patch name' : 'Live Set name'}</span>
+      {#if renaming?.patchId}
+        <input
+          name="name"
+          type="text"
+          bind:value={nameDraft}
+          required
+          maxlength="16"
+          pattern={'[ -~]*[!-~][ -~]*'}
+          aria-describedby="library-rename-hint"
+        />
+      {:else}
+        <input name="name" type="text" bind:value={nameDraft} required maxlength="64" />
+      {/if}
+    </label>
+    {#if renaming?.patchId}
+      <p class="hint" id="library-rename-hint">Use up to 16 printable ASCII characters.</p>
+    {/if}
+    <div class="page-actions">
+      <button class="button" type="button" onclick={() => renameDialog.close()}>Cancel</button>
+      <button class="button primary" type="submit">Save name</button>
     </div>
   </form>
 </dialog>
@@ -647,7 +723,7 @@
     </p>
     <div class="page-actions">
       <button class="button" type="button" onclick={() => removeDialog.close()}>Cancel</button>
-      <button class="button primary" type="submit">Remove</button>
+      <button class="button danger" type="submit">Remove</button>
     </div>
   </form>
 </dialog>
@@ -680,13 +756,12 @@
       </select>
     </label>
     {#if destination}
-      <p class="hint">This replaces {names[destination] || 'the stored tone'} in {channels[destination]}.</p>
+      <p class="hint warning">This replaces {names[destination] || 'the stored tone'} in {channels[destination]}.</p>
     {/if}
     {#if writeImage}<PatchWarnings image={writeImage} />{/if}
     <div class="page-actions">
       <button class="button" type="button" onclick={() => writeDialog.close()}>Cancel</button>
-      <button class="button primary" type="submit" disabled={!destination || busy || !connected}
-        >Overwrite memory</button
+      <button class="button danger" type="submit" disabled={!destination || busy || !connected}>Overwrite memory</button
       >
     </div>
   </form>

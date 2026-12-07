@@ -60,6 +60,39 @@ const portBusyMessage =
 // Windows class drivers expose a second port per USB device as "MIDIIN2 (KATANA)" / "MIDIOUT2 (KATANA)".
 const secondaryPortName = /^MIDI(IN|OUT)\d+ \(/i
 
+export interface MidiPortOption {
+  id: string
+  name: string
+}
+
+export interface PortRequest {
+  /** `none`: no port is named for a Katana. `multiple`: more than one Katana is connected. */
+  reason: 'none' | 'multiple'
+  inputs: MidiPortOption[]
+  outputs: MidiPortOption[]
+}
+
+export interface PortChoice {
+  input: string
+  output: string
+}
+
+export type ChoosePorts = (request: PortRequest) => Promise<PortChoice | undefined>
+
+export class ConnectionCanceledError extends Error {
+  constructor() {
+    super('Connection canceled.')
+  }
+}
+
+function connectedPorts<T extends MIDIPort>(ports: Iterable<T>) {
+  return [...ports].filter((port) => port.state === 'connected')
+}
+
+function portOption(port: MIDIPort): MidiPortOption {
+  return { id: port.id, name: port.name || port.id }
+}
+
 function editorPorts<T extends MIDIPort>(ports: T[]) {
   const named = ports.filter(
     (port) =>
@@ -174,7 +207,12 @@ export class KatanaSession {
     access.addEventListener('statechange', this.onStateChange)
   }
 
-  static async connect(disconnected: () => void, patchChanged?: PatchChanged, onSnapshotStart?: () => void) {
+  static async connect(
+    disconnected: () => void,
+    patchChanged?: PatchChanged,
+    onSnapshotStart?: () => void,
+    choosePorts?: ChoosePorts,
+  ) {
     const unavailable = usbUnavailableReason()
     if (unavailable) throw new Error(unavailable)
 
@@ -185,16 +223,7 @@ export class KatanaSession {
       throw error
     })
     if (!access.sysexEnabled) throw new Error(midiPermissionMessage)
-    const inputs = editorPorts([...access.inputs.values()])
-    const outputs = editorPorts([...access.outputs.values()])
-    if (!inputs.length || !outputs.length) {
-      throw new Error('No Katana editor port found. Connect the powered amp over USB and close Tone Studio.')
-    }
-    if (inputs.length !== 1 || outputs.length !== 1) {
-      throw new Error('Multiple Katana editor ports found. Connect one amp and try again.')
-    }
-    const [input] = inputs
-    const [output] = outputs
+    const { input, output } = await KatanaSession.choosePorts(access, choosePorts)
     const session = new KatanaSession(access, input, output, disconnected, patchChanged, onSnapshotStart)
 
     try {
@@ -217,6 +246,32 @@ export class KatanaSession {
       session.close()
       throw error
     }
+  }
+
+  private static async choosePorts(access: MIDIAccess, choose?: ChoosePorts) {
+    const inputs = editorPorts([...access.inputs.values()])
+    const outputs = editorPorts([...access.outputs.values()])
+    if (inputs.length === 1 && outputs.length === 1) return { input: inputs[0], output: outputs[0] }
+    const reason = inputs.length && outputs.length ? 'multiple' : 'none'
+    const allInputs = connectedPorts(access.inputs.values())
+    const allOutputs = connectedPorts(access.outputs.values())
+    if (!choose || !allInputs.length || !allOutputs.length) {
+      throw new Error(
+        reason === 'none'
+          ? 'No Katana editor port found. Connect the powered amp over USB and close Tone Studio.'
+          : 'Multiple Katana editor ports found. Connect one amp and try again.',
+      )
+    }
+    const choice = await choose({
+      reason,
+      inputs: allInputs.map(portOption),
+      outputs: allOutputs.map(portOption),
+    })
+    if (!choice) throw new ConnectionCanceledError()
+    const input = connectedPorts(access.inputs.values()).find(({ id }) => id === choice.input)
+    const output = connectedPorts(access.outputs.values()).find(({ id }) => id === choice.output)
+    if (!input || !output) throw new Error('The chosen MIDI port disconnected. Select Connect USB to try again.')
+    return { input, output }
   }
 
   private onMessage = (event: MIDIMessageEvent) => {

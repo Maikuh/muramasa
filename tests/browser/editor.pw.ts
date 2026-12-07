@@ -45,11 +45,13 @@ test('adds to Live Sets saved elsewhere but rejects a stale rename', async ({ pa
   expect(sets).toMatchObject([{ name: 'Other tab' }, { name: 'This tab' }])
 
   await writeElsewhere([{ ...sets[0], name: 'Renamed elsewhere' }, sets[1]])
-  const name = page.getByLabel('Live Set name', { exact: true })
-  await name.fill('Renamed here')
-  await name.blur()
+  await page.getByRole('button', { name: 'Live Set actions' }).click()
+  await page.getByRole('menuitem', { name: 'Rename set…' }).click()
+  const dialog = page.getByRole('dialog', { name: 'Rename Live Set' })
+  await dialog.getByLabel('Live Set name').fill('Renamed here')
+  await dialog.getByRole('button', { name: 'Save name' }).click()
   await expect(page.getByText(/Another tab changed this library/)).toBeVisible()
-  await expect(name).toHaveValue('This tab')
+  await expect(page.getByRole('heading', { name: 'This tab' })).toBeVisible()
   expect(await stored()).toMatchObject([{ name: 'Renamed elsewhere' }, { name: 'This tab' }])
 })
 
@@ -61,7 +63,7 @@ function storedPatch(id: string, name: string) {
   return { id, image }
 }
 
-test('runs a Live Set action only after Apply', async ({ page }) => {
+test('runs Live Set patch actions from the row menu', async ({ page }) => {
   const sets = [
     { id: 'gig', name: 'Gig', patches: [storedPatch('one', 'One'), storedPatch('two', 'Two')] },
     { id: 'spare', name: 'Spare', patches: [] },
@@ -74,23 +76,23 @@ test('runs a Live Set action only after Apply', async ({ page }) => {
   )
   await page.goto('/')
   await openLibrary(page)
-  const actions = page.getByRole('combobox', { name: 'Actions for One' })
-  await actions.selectOption({ label: 'Move down' })
+  const actions = page.getByRole('button', { name: 'Actions for One' })
   const stored = () => page.evaluate((key) => JSON.parse(localStorage.getItem(key)!), liveSetsKey)
+  await actions.focus()
+  await actions.press('ArrowDown')
+  await expect(page.getByRole('menuitem', { name: 'Rename…' })).toBeFocused()
+  await page.keyboard.press('Escape')
+  await expect(page.getByRole('menu')).toBeHidden()
+  await expect(actions).toBeFocused()
   expect((await stored())[0].patches.map(({ id }: { id: string }) => id)).toEqual(['one', 'two'])
-  await actions
-    .locator('xpath=ancestor::div[contains(@class, "action-picker")]')
-    .getByRole('button', { name: 'Apply' })
-    .click()
+
+  await actions.click()
+  await page.getByRole('menuitem', { name: 'Move down' }).click()
   await expect(page.getByText('Reordered the Live Set.')).toBeVisible()
   expect((await stored())[0].patches.map(({ id }: { id: string }) => id)).toEqual(['two', 'one'])
 
-  await page.getByRole('combobox', { name: 'Actions for One' }).selectOption('copy:spare')
-  await page
-    .getByRole('combobox', { name: 'Actions for One' })
-    .locator('xpath=ancestor::div[contains(@class, "action-picker")]')
-    .getByRole('button', { name: 'Apply' })
-    .click()
+  await page.getByRole('button', { name: 'Actions for One' }).click()
+  await page.getByRole('group', { name: 'Copy to Live Set' }).getByRole('menuitem', { name: 'Spare' }).click()
   await expect(page.getByText('Copied 1 patch.')).toBeVisible()
   expect((await stored())[1].patches).toHaveLength(1)
 })
@@ -366,7 +368,8 @@ test('updates the verified memory name without reading all channel names again',
   await expect(page.getByRole('heading', { name: 'Current patch 5' })).toBeVisible()
   const root = page.locator('html')
   await expect(root).toHaveAttribute('data-stored-name-reads', '8')
-  await page.getByRole('button', { name: 'Rename', exact: true }).click()
+  await page.getByRole('button', { name: 'B1 memory', exact: true }).click()
+  await page.getByRole('menuitem', { name: 'Rename B1…' }).click()
   await page.getByRole('dialog', { name: 'Rename B1' }).getByLabel('Patch name').fill('New stored name')
   await page.getByRole('button', { name: 'Save name' }).click()
   await expect(page.getByText(/Renamed stored .* to “New stored name”/)).toBeVisible()
@@ -380,7 +383,8 @@ test('offers a channel-name retry after recovering from a changed destination', 
   await page.goto('/')
   await page.getByRole('button', { name: 'Connect USB', exact: true }).click()
   await expect(page.getByRole('heading', { name: 'Current patch 5' })).toBeVisible()
-  await page.getByRole('button', { name: 'Rename', exact: true }).click()
+  await page.getByRole('button', { name: 'B1 memory', exact: true }).click()
+  await page.getByRole('menuitem', { name: 'Rename B1…' }).click()
   await page.getByRole('dialog', { name: 'Rename B1' }).getByLabel('Patch name').fill('New stored name')
   await page.evaluate(() => {
     document.dispatchEvent(new Event('rename-memory-externally'))
@@ -642,4 +646,30 @@ test('rereads the full patch if a scoped refresh discovers a model change', asyn
   await page.evaluate(() => document.dispatchEvent(new Event('change-model-and-gain')))
   await expect(page.getByRole('slider', { name: 'Gain', exact: true })).toHaveValue('80')
   await expect(page.locator('html')).toHaveAttribute('data-snapshot-reads', '2')
+})
+
+test('asks before a recall discards unsaved edits', async ({ page }) => {
+  await page.addInitScript(installAmp)
+  await page.goto('/')
+  await page.getByRole('button', { name: 'Connect USB', exact: true }).click()
+  await expect(page.getByRole('heading', { name: 'Current patch 5' })).toBeVisible()
+  await expect(page.getByText('Unsaved edits', { exact: true })).toBeHidden()
+
+  const gain = page.getByRole('spinbutton', { name: 'Gain value', exact: true })
+  await gain.fill('52')
+  await gain.press('Tab')
+  await expect(page.getByText('Changes verified on the amp.')).toBeVisible()
+  await expect(page.getByText('Unsaved edits', { exact: true })).toBeVisible()
+
+  const recallA1 = page.getByRole('button', { name: /Bank A · CH 1: Stored patch 1/ })
+  await recallA1.click()
+  const dialog = page.getByRole('dialog', { name: 'Discard unsaved edits?' })
+  await dialog.getByRole('button', { name: 'Keep editing' }).click()
+  await expect(dialog).toBeHidden()
+  await expect(page.locator('html[data-recalls]')).toHaveCount(0)
+
+  await recallA1.click()
+  await dialog.getByRole('button', { name: 'Discard and recall' }).click()
+  await expect(page.getByRole('heading', { name: 'Current patch 1' })).toBeVisible()
+  await expect(page.getByText('Unsaved edits', { exact: true })).toBeHidden()
 })

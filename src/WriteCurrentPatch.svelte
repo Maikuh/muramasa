@@ -87,11 +87,11 @@
     </label>
     <p class="hint" id="write-current-name-hint">Use up to 16 printable ASCII characters.</p>
     {#if destination}
-      <p class="hint">This replaces “{destinationNames[destination] || 'the stored tone'}” in {channel}.</p>
+      <p class="hint warning">This replaces “{destinationNames[destination] || 'the stored tone'}” in {channel}.</p>
     {/if}
     <div class="page-actions">
       <button class="button" type="button" bind:this={cancelButton} onclick={() => dialog.close()}>Cancel</button>
-      <button class="button primary" type="submit" disabled={disabled || !destination}>
+      <button class="button danger" type="submit" disabled={disabled || !destination}>
         {destination ? `Overwrite ${channel}` : 'Overwrite memory'}
       </button>
     </div>

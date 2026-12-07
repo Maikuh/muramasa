@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict'
 import { test } from 'bun:test'
 import { decodeAmpBackup, encodeAmpBackup } from '../src/lib/amp-backup.ts'
-import { EditRejectedError, KatanaSession, usbUnavailableReason } from '../src/lib/katana.ts'
+import { ConnectionCanceledError, EditRejectedError, KatanaSession, usbUnavailableReason } from '../src/lib/katana.ts'
+import type { PortRequest } from '../src/lib/katana.ts'
 import { channels } from '../src/lib/katana-model.ts'
 import { pack7, requestData, setData } from '../src/lib/sysex.ts'
 import type { Address } from '../src/lib/sysex.ts'
@@ -1094,4 +1095,72 @@ test('USB session stops on a different protocol and handles unplug', async () =>
   unplug()
   await assert.rejects(reading, /disconnected/)
   assert.equal(disconnected, true)
+})
+
+test('asks which MIDI ports to use when no port is named for a Katana', async () => {
+  const { access } = mockAmp()
+  const [editor, control] = access.inputs.values()
+  const [output] = access.outputs.values()
+  Object.assign(editor, { id: 'in-1', name: 'USB MIDI Interface' })
+  Object.assign(control, { id: 'in-2', name: 'USB MIDI Interface 2' })
+  Object.assign(output, { id: 'out-1', name: 'USB MIDI Interface' })
+  const requests: PortRequest[] = []
+
+  await assert.rejects(
+    KatanaSession.connect(() => {}),
+    /No Katana editor port found/,
+  )
+  await assert.rejects(
+    KatanaSession.connect(
+      () => {},
+      undefined,
+      undefined,
+      async (request) => {
+        requests.push(request)
+        return undefined
+      },
+    ),
+    ConnectionCanceledError,
+  )
+  const session = await KatanaSession.connect(
+    () => {},
+    undefined,
+    undefined,
+    async () => ({ input: 'in-1', output: 'out-1' }),
+  )
+  try {
+    assert.equal(session.model.name, 'Katana-100 MkII')
+  } finally {
+    session.close()
+  }
+  assert.deepEqual(requests, [
+    {
+      reason: 'none',
+      inputs: [
+        { id: 'in-1', name: 'USB MIDI Interface' },
+        { id: 'in-2', name: 'USB MIDI Interface 2' },
+      ],
+      outputs: [{ id: 'out-1', name: 'USB MIDI Interface' }],
+    },
+  ])
+})
+
+test('asks which Katana to use when more than one is connected', async () => {
+  const { access, Port } = mockAmp()
+  const [output] = access.outputs.values()
+  Object.assign(output, { id: 'out-1' })
+  access.outputs.set('second', Object.assign(new Port(), { id: 'out-2' }) as never)
+  Object.assign(access.inputs.get('editor')!, { id: 'in-1' })
+  let reason: string | undefined
+  const session = await KatanaSession.connect(
+    () => {},
+    undefined,
+    undefined,
+    async (request) => {
+      reason = request.reason
+      return { input: 'in-1', output: 'out-1' }
+    },
+  )
+  session.close()
+  assert.equal(reason, 'multiple')
 })

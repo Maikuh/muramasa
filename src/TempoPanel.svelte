@@ -60,8 +60,8 @@
     </div>
   </div>
   {#if !valid}
-    <small class="hint">Enter a whole number from {MIN_BPM} to {MAX_BPM}.</small>
+    <small class="hint warning">Enter a whole number from {MIN_BPM} to {MAX_BPM}.</small>
   {:else if time !== undefined && time > MAX_DELAY}
-    <small class="hint">Exceeds the {MAX_DELAY} ms delay limit.</small>
+    <small class="hint warning">Exceeds the {MAX_DELAY} ms delay limit.</small>
   {/if}
 </section>

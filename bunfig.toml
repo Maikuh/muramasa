@@ -3,3 +3,6 @@ bun = true
 
 [install]
 exact = true
+
+[test]
+preload = ["./tests/support/setup.ts"]

@@ -202,6 +202,15 @@ function installAmp(options?: { modelCode?: number; holdFirstSystemRead?: boolea
   document.addEventListener('change-during-recall-read', () => {
     changeDuringRecallRead = true
   })
+  let heldRecall: number | undefined
+  let holdRecall = false
+  document.addEventListener('hold-recall', () => {
+    holdRecall = true
+  })
+  document.addEventListener('release-recall', () => {
+    holdRecall = false
+    if (heldRecall !== undefined) recallSlot(heldRecall)
+  })
   let holdNextControlReply = false
   document.addEventListener('hold-control-reply', () => {
     holdNextControlReply = true
@@ -221,11 +230,24 @@ function installAmp(options?: { modelCode?: number; holdFirstSystemRead?: boolea
     const checksum = (128 - (body.reduce((sum, byte) => sum + byte, 0) % 128)) % 128
     emit([0xf0, 0x41, 0, 0, 0, 0, 0x33, 0x12, ...body, checksum, 0xf7])
   }
+  // Like the hardware, echo PATCH NUM and push the whole patch in 241-byte messages after a switch.
   function streamCurrentPatch() {
     reply([0, 1, 0, 0], [0, slot])
-    const bytes = live.slice(0, 241)
+    const bytes = live.slice()
     bytes.set(currentName())
-    reply([0x60, 0, 0, 0], Array.from(bytes))
+    for (const [from, to] of [
+      [0, 964],
+      [1024, 1992],
+    ]) {
+      for (let start = from; start < to; start += 241) {
+        reply([0x60, 0, start >> 7, start & 0x7f], Array.from(bytes.subarray(start, Math.min(start + 241, to))))
+      }
+    }
+    if (recalls && changeDuringRecallRead) {
+      changeDuringRecallRead = false
+      live[0x22] = 68
+      reply([0x60, 0, 0, 0x22], [68])
+    }
   }
   document.addEventListener('repeat-recalled-patch', streamCurrentPatch)
   document.addEventListener('change-gain-in-shared-stream', () => {
@@ -261,7 +283,8 @@ function installAmp(options?: { modelCode?: number; holdFirstSystemRead?: boolea
       const [high, middle, low, offset] = address
       const linear = low * 128 + offset
       if (bytes[7] === 0x12 && high === 0 && middle === 1 && low === 0 && offset === 0) {
-        recallSlot(bytes[13])
+        if (holdRecall) heldRecall = bytes[13]
+        else recallSlot(bytes[13])
         return
       }
       if (bytes[7] === 0x12 && high === 0x10) {
@@ -321,11 +344,6 @@ function installAmp(options?: { modelCode?: number; holdFirstSystemRead?: boolea
         return
       }
       reply(address, data)
-      if (high === 0x60 && linear <= 800 && linear + size > 800 && recalls && changeDuringRecallRead) {
-        changeDuringRecallRead = false
-        live[0x22] = 68
-        reply([0x60, 0, 0, 0x22], [68])
-      }
     },
   })
   const access = Object.assign(new EventTarget(), {
@@ -568,7 +586,7 @@ test('writes to amp from a captured Live Set patch row', async ({ page }) => {
   await expect(page.locator('html')).toHaveAttribute('data-stored-write-slot', '1')
 })
 
-test('reads a bank recall once after the amp streams its recalled patch', async ({ page }) => {
+test('builds a bank recall from the amp push without reading the patch again', async ({ page }) => {
   await page.addInitScript(installAmp)
   await page.goto('/')
   await page.getByRole('button', { name: 'Connect USB', exact: true }).click()
@@ -579,10 +597,26 @@ test('reads a bank recall once after the amp streams its recalled patch', async 
   await page.clock.fastForward(250)
   const root = page.locator('html')
   await expect(root).toHaveAttribute('data-recalls', '1')
-  await expect(root).toHaveAttribute('data-snapshot-reads', '2', { timeout: 500 })
+  await expect(root).toHaveAttribute('data-snapshot-reads', '1', { timeout: 500 })
 })
 
-test('applies an amp-side change that arrives after recall readback starts', async ({ page }) => {
+test('marks the clicked channel as pending until the amp confirms the recall', async ({ page }) => {
+  await page.addInitScript(installAmp)
+  await page.goto('/')
+  await page.getByRole('button', { name: 'Connect USB', exact: true }).click()
+  await expect(page.getByRole('heading', { name: 'Current patch 5' })).toBeVisible()
+  await page.evaluate(() => document.dispatchEvent(new Event('hold-recall')))
+  const a1 = page.getByRole('button', { name: /Bank A · CH 1: Stored patch 1/ })
+  await a1.click()
+  await expect(a1).toHaveAttribute('aria-busy', 'true')
+  await expect(page.getByRole('heading', { name: 'Current patch 5' })).toBeVisible()
+  await page.evaluate(() => document.dispatchEvent(new Event('release-recall')))
+  await expect(page.getByRole('heading', { name: 'Current patch 1' })).toBeVisible()
+  await expect(a1).not.toHaveAttribute('aria-busy')
+  await expect(a1).toHaveAttribute('aria-current', 'true')
+})
+
+test('applies an amp-side change that arrives after the recall push', async ({ page }) => {
   await page.addInitScript(installAmp)
   await page.goto('/')
   await page.getByRole('button', { name: 'Connect USB', exact: true }).click()
@@ -610,7 +644,7 @@ for (const [model, modelCode] of [
     await page.clock.fastForward(250)
     const root = page.locator('html')
     await expect(root).toHaveAttribute('data-recalls', '1')
-    await expect(root).toHaveAttribute('data-snapshot-reads', '2', { timeout: 500 })
+    await expect(root).toHaveAttribute('data-snapshot-reads', '1', { timeout: 500 })
   })
 }
 

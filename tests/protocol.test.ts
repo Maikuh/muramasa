@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict'
 import { test } from 'bun:test'
 import { delay1, delay1Write, delay2, delay2Write } from './support/packets.ts'
-import { pack7, parseData, requestData, setData } from '../src/lib/sysex.ts'
+import { gen3ModelId, katanaIdentity, pack7, parseData, requestData, setData } from '../src/lib/sysex.ts'
+import { katanaModel } from '../src/lib/katana-model.ts'
 import { delayFor, tapTempo } from '../src/lib/tempo.ts'
 import { algorithmParameters, effectColorLayout } from '../src/lib/mkii.ts'
 import { canMoveChainBlock, moveChainBlock, signalChain } from '../src/lib/signal-chain.ts'
@@ -25,6 +26,26 @@ test('Roland frames match workspace bench packets and reject malformed data', ()
   const corrupt = Uint8Array.from(delay2Write)
   corrupt[12]++
   assert.equal(parseData(corrupt, 0, delay2, 2), undefined)
+})
+
+test('Gen 3 frames use its three-byte model ID', () => {
+  // Gen 3 Tone Studio writes PATCH SELECT as 00 nn after F0 41 10 01 05 07 12.
+  const select = setData(0x10, [0x7f, 0, 1, 0], [0, 5], gen3ModelId)
+  assert.deepEqual(select, [0xf0, 0x41, 0x10, 1, 5, 7, 0x12, 0x7f, 0, 1, 0, 0, 5, 0x7b, 0xf7])
+  assert.deepEqual(parseData(Uint8Array.from(select), 0x10, [0x7f, 0, 1, 0], 2, gen3ModelId), Uint8Array.of(0, 5))
+  assert.equal(parseData(Uint8Array.from(select), 0x10, [0x7f, 0, 1, 0], 2), undefined)
+})
+
+test('identity replies name the family and model', () => {
+  const reply = (family: number, code: number) =>
+    Uint8Array.from([0xf0, 0x7e, 0x10, 6, 2, 0x41, family, 3, 0, 0, code, 0, 0, 0, 0xf7])
+  const mk1 = katanaIdentity(reply(0x33, 0))!
+  assert.deepEqual(mk1, { device: 0x10, family: 'boss', modelCode: 0 })
+  assert.equal(katanaModel(mk1.modelCode, mk1.family)?.name, 'Katana-50')
+  assert.equal(katanaModel(6, 'boss')?.name, 'Katana-100 MkII')
+  const gen3 = katanaIdentity(reply(0x07, 6))!
+  assert.equal(katanaModel(gen3.modelCode, gen3.family)?.name, 'Katana-100 Gen 3')
+  assert.equal(katanaIdentity(reply(0x12, 6)), undefined)
 })
 
 test('tempo derives both delays and rejects out-of-range taps', () => {

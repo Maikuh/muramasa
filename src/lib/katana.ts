@@ -1,7 +1,18 @@
-import { errorMessage } from './text.ts'
+import { errorMessage, hexByte } from './text.ts'
 import { logger } from './log.ts'
-import { identityRequest, katanaIdentity, pack7, parseData, requestData, setData, unpack7 } from './sysex.ts'
-import type { Address } from './sysex.ts'
+import {
+  bossModelId,
+  headerLength,
+  identityRequest,
+  katanaIdentity,
+  messageAddress,
+  pack7,
+  parseData,
+  requestData,
+  setData,
+  unpack7,
+} from './sysex.ts'
+import type { Address, ModelId } from './sysex.ts'
 import { channels, hasSlot, katanaModel } from './katana-model.ts'
 import type { KatanaModel } from './katana-model.ts'
 import {
@@ -35,6 +46,8 @@ import type { PatchImage } from './patch-image.ts'
 
 const editorMode = [0x7f, 0, 0, 1] as const
 const protocolVersion = [0x7f, 0, 0, 0] as const
+// The editor protocol level each Tone Studio accepts. Mk1 needs system program 4.
+const editorProtocols = { mk1: 0x05, mkii: 0x08, gen3: 0x01 } as const
 const channelAddress = [0, 1, 0, 0] as const
 const patchStatusStart = 848
 const patchStatusEnd = 866
@@ -123,18 +136,20 @@ function emptyPatchBuffer(): PatchBuffer {
   return { bytes: new Uint8Array(end), received: new Uint8Array(end) }
 }
 
-function inRange(message: Uint8Array, address: Address, size: number) {
+function inRange(message: Uint8Array, address: Address, size: number, modelId: ModelId) {
+  const start = headerLength(modelId)
+  const { address: received, size: length } = messageAddress(message, modelId)
   if (
-    message.length <= 14 ||
+    length <= 0 ||
     message[0] !== 0xf0 ||
     message[1] !== 0x41 ||
-    message[7] !== 0x12 ||
-    message[8] !== address[0] ||
-    message[9] !== address[1]
+    message[start - 1] !== 0x12 ||
+    received[0] !== address[0] ||
+    received[1] !== address[1]
   )
     return false
-  const offset = message[10] * 128 + message[11] - (address[2] * 128 + address[3])
-  return offset >= 0 && offset + message.length - 14 <= size
+  const offset = received[2] * 128 + received[3] - (address[2] * 128 + address[3])
+  return offset >= 0 && offset + length <= size
 }
 
 class KatanaReplyTimeout extends Error {
@@ -197,6 +212,7 @@ export class KatanaSession {
   private readonly disconnected: () => void
   private readonly patchChanged?: PatchChanged
   private device?: number
+  private modelId: ModelId = bossModelId
   private connectedModel?: KatanaModel
   private editorEnabled = false
   private closed = false
@@ -259,16 +275,18 @@ export class KatanaSession {
       await Promise.all([input.open(), output.open()]).catch((error: unknown) => {
         throw new Error(portBusyMessage, { cause: error })
       })
-      const { device, modelCode } = await session.exchange(identityRequest, katanaIdentity)
-      const model = katanaModel(modelCode)
-      if (!model) throw new Error('This Katana model is unsupported. USB editing requires a Katana MkII.')
+      const { device, family, modelCode } = await session.exchange(identityRequest, katanaIdentity)
+      const model = katanaModel(modelCode, family)
+      if (!model) throw new Error('This Katana model is unsupported.')
+      if (model.family !== 'mkii') throw new Error(`USB editing does not support the ${model.name} yet.`)
       session.device = device
       session.connectedModel = model
-      session.output.send(setData(session.device, editorMode, [1]))
+      session.output.send(session.dataSet(editorMode, [1]))
       session.editorEnabled = true
       const [version] = await session.read(protocolVersion, 1)
-      if (version !== 0x08) {
-        throw new Error(`${model.name} needs a system program with USB editor protocol (08).`)
+      const expected = editorProtocols[model.family]
+      if (version !== expected) {
+        throw new Error(`${model.name} needs a system program with USB editor protocol (${hexByte(expected)}).`)
       }
       return session
     } catch (error) {
@@ -307,12 +325,12 @@ export class KatanaSession {
     const message = event.data
     if (!message || this.pending?.receive(message) || this.device === undefined || !this.patchChanged) return
     if (this.isLateReply(message)) return
-    const address = [message[8], message[9], message[10], message[11]] as const
+    const { address, size } = messageAddress(message, this.modelId)
     const offset = address[2] * 128 + address[3]
     const livePatch = address[0] === 0x60 && address[1] === 0 && (offset < patchStatusStart || offset >= patchStatusEnd)
     const currentChannel = channelAddress.every((byte, index) => address[index] === byte)
-    if ((!livePatch && !currentChannel) || message.length <= 14) return
-    const data = parseData(message, this.device, address, message.length - 14)
+    if ((!livePatch && !currentChannel) || size <= 0) return
+    const data = this.parse(message, address, size)
     if (data) this.patchChanged(currentChannel ? undefined : offset, data)
   }
 
@@ -320,7 +338,7 @@ export class KatanaSession {
     const now = performance.now()
     this.lateReplies = this.lateReplies.filter(({ until }) => until > now)
     const index = this.lateReplies.findIndex(({ address, size, range }) =>
-      range ? inRange(message, address, size) : parseData(message, this.device!, address, size),
+      range ? inRange(message, address, size, this.modelId) : this.parse(message, address, size),
     )
     if (index < 0) return false
     if (!this.lateReplies[index].range) this.lateReplies.splice(index, 1)
@@ -384,20 +402,35 @@ export class KatanaSession {
     })
   }
 
+  private dataSet(address: Address, data: number[]) {
+    return setData(this.device!, address, data, this.modelId)
+  }
+
+  private dataRequest(address: Address, size: number) {
+    return requestData(this.device!, address, size, this.modelId)
+  }
+
+  private parse(message: Uint8Array, address: Address, size: number) {
+    return parseData(message, this.device!, address, size, this.modelId)
+  }
+
+  /** A DT1 message's address and payload, if it is a valid one. */
+  private parseAny(message: Uint8Array) {
+    const { address, size } = messageAddress(message, this.modelId)
+    const data = size > 0 ? this.parse(message, address, size) : undefined
+    return data && { address, data }
+  }
+
   private read(address: Address, size: number, timeoutMs?: number) {
-    const device = this.device!
-    return this.exchange(
-      requestData(device, address, size),
-      (message) => parseData(message, device, address, size),
-      timeoutMs,
-      { address, size },
-    )
+    return this.exchange(this.dataRequest(address, size), (message) => this.parse(message, address, size), timeoutMs, {
+      address,
+      size,
+    })
   }
 
   /** Reads a range into `bytes`, marking what arrived in `received`. Unanswered gaps stay unmarked. */
   private readRange(address: Address, bytes: Uint8Array, received: Uint8Array, timeoutMs = 1200) {
     if (this.closed || this.pending) throw new Error('The MIDI connection is unavailable.')
-    const device = this.device!
     const start = address[2] * 128 + address[3]
     const size = bytes.length
     return new Promise<void>((resolve, reject) => {
@@ -420,13 +453,14 @@ export class KatanaSession {
       this.pending = {
         reject: settle,
         receive: (message) => {
-          if (!inRange(message, address, size)) return false
-          const offset = message[10] * 128 + message[11] - start
-          const length = message.length - 14
+          if (!inRange(message, address, size, this.modelId)) return false
+          const parsed = this.parseAny(message)
+          if (!parsed) return false
+          const { address: at, data } = parsed
+          const offset = at[2] * 128 + at[3] - start
+          const length = data.length
           // Smaller messages inside the range are edits made on the amp, not part of this reply.
           if (offset < next || (length !== replyChunkSize && offset + length !== size)) return false
-          const data = parseData(message, device, [message[8], message[9], message[10], message[11]], length)
-          if (!data) return false
           bytes.set(data, offset)
           received.fill(1, offset, offset + length)
           count += length
@@ -437,7 +471,7 @@ export class KatanaSession {
         },
       }
       try {
-        this.output.send(requestData(device, address, size))
+        this.output.send(this.dataRequest(address, size))
       } catch (error) {
         settle(error instanceof Error ? error : new Error('Could not send MIDI.'))
       }
@@ -539,7 +573,7 @@ export class KatanaSession {
     if (wait > 0) await new Promise<void>((resolve) => setTimeout(resolve, Math.ceil(wait)))
     if (this.closed) throw new Error('The Katana disconnected.')
     if (slot !== undefined) await this.requireChannel(slot)
-    this.output.send(setData(this.device!, address, bytes))
+    this.output.send(this.dataSet(address, bytes))
     this.lastParameterWrite = performance.now()
   }
 
@@ -885,7 +919,7 @@ export class KatanaSession {
 
     // Tone Studio's channel menu writes the fixed slot to PATCH NUM on every model, including the gaps on the 50.
     const stream = this.collectRecallStream(slot)
-    this.output.send(setData(this.device!, channelAddress, pack7(slot, 2)))
+    this.output.send(this.dataSet(channelAddress, pack7(slot, 2)))
     const sent = performance.now()
     let { confirmedAt, patch } = await stream
     if (confirmedAt !== undefined) {
@@ -925,7 +959,6 @@ export class KatanaSession {
   /** Collects the PATCH NUM echo and the patch the amp pushes after a switch, as Tone Studio applies them. */
   private collectRecallStream(slot: number) {
     if (this.closed || this.pending) throw new Error('The MIDI connection is unavailable.')
-    const device = this.device!
     const patch = emptyPatchBuffer()
     const complete = () => patchReadRanges.every(([from, to]) => patch.received.subarray(from, to).every(Boolean))
     return new Promise<{ confirmedAt?: number; patch: PatchBuffer }>((resolve) => {
@@ -944,7 +977,7 @@ export class KatanaSession {
       this.pending = {
         reject: settle,
         receive: (message) => {
-          const echo = parseData(message, device, channelAddress, 2)
+          const echo = this.parse(message, channelAddress, 2)
           if (echo) {
             if (unpack7(echo) !== slot) return false
             if (confirmedAt === undefined) this.onSnapshotStart?.()
@@ -953,15 +986,18 @@ export class KatanaSession {
             return true
           }
           if (confirmedAt === undefined) return false
-          const range = patchReadRanges.find(([from, to]) => inRange(message, this.patchImageAddress(from), to - from))
+          const range = patchReadRanges.find(([from, to]) =>
+            inRange(message, this.patchImageAddress(from), to - from, this.modelId),
+          )
           if (!range) return false
           const [from, to] = range
-          const offset = message[10] * 128 + message[11]
-          const length = message.length - 14
+          const parsed = this.parseAny(message)
+          if (!parsed) return false
+          const { address: at, data } = parsed
+          const offset = at[2] * 128 + at[3]
+          const length = data.length
           // Smaller messages inside the range are edits made on the amp, not part of the push.
-          if (length !== replyChunkSize && offset + length !== to) return false
-          const data = parseData(message, device, [message[8], message[9], message[10], message[11]], length)
-          if (!data || offset < from) return false
+          if ((length !== replyChunkSize && offset + length !== to) || offset < from) return false
           patch.bytes.set(data, offset)
           patch.received.fill(1, offset, offset + length)
           if (complete()) settle()
@@ -1083,7 +1119,7 @@ export class KatanaSession {
     this.pending?.reject(new Error('The Katana disconnected.'))
     try {
       if (this.editorEnabled && this.output.state === 'connected') {
-        this.output.send(setData(this.device!, editorMode, [0]))
+        this.output.send(this.dataSet(editorMode, [0]))
       }
     } catch {
       // The output can disappear between the state check and send. Closing must still finish.

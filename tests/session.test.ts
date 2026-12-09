@@ -1132,7 +1132,7 @@ test('USB session skips secondary Windows ports and explains a busy port', async
 })
 
 test('USB session rejects an unrecognized model before enabling editor mode', async () => {
-  const { amp } = mockAmp(1)
+  const { amp } = mockAmp(0x20)
   await assert.rejects(
     KatanaSession.connect(() => {}),
     /Katana model is unsupported/,

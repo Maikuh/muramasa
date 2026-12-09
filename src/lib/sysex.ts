@@ -1,7 +1,12 @@
 export type Address = readonly [number, number, number, number]
 
 export const identityRequest = [0xf0, 0x7e, 0x7f, 0x06, 0x01, 0xf7]
-const katanaModel = [0, 0, 0, 0x33]
+/** Model ID in Roland SysEx headers. Mk1 and MkII share one; Gen 3 uses a shorter one. */
+export type ModelId = readonly number[]
+export const bossModelId: ModelId = [0, 0, 0, 0x33]
+export const gen3ModelId: ModelId = [1, 5, 7]
+// Identity replies name the device family after the Roland ID.
+const identityFamilies = { 0x33: 'boss', 0x07: 'gen3' } as const
 
 function isDataByte(byte: number) {
   return Number.isInteger(byte) && byte >= 0 && byte < 128
@@ -24,21 +29,34 @@ function checksum(body: number[] | Uint8Array) {
   return (128 - (sum % 128)) % 128
 }
 
-function frame(device: number, command: number, address: Address, data: number[]) {
+function frame(device: number, command: number, address: Address, data: number[], modelId: ModelId) {
   const body = [...address, ...data]
   if (!isDataByte(device) || !body.every(isDataByte)) throw new RangeError('Invalid SysEx data byte.')
-  return [0xf0, 0x41, device, ...katanaModel, command, ...body, checksum(body), 0xf7]
+  return [0xf0, 0x41, device, ...modelId, command, ...body, checksum(body), 0xf7]
 }
 
-export function requestData(device: number, address: Address, size: number) {
-  return frame(device, 0x11, address, pack7(size, 4))
+export function requestData(device: number, address: Address, size: number, modelId = bossModelId) {
+  return frame(device, 0x11, address, pack7(size, 4), modelId)
 }
 
-export function setData(device: number, address: Address, data: number[]) {
-  return frame(device, 0x12, address, data)
+export function setData(device: number, address: Address, data: number[], modelId = bossModelId) {
+  return frame(device, 0x12, address, data, modelId)
+}
+
+/** Bytes before a DT1 address: F0, Roland ID, device ID, model ID and command. */
+export function headerLength(modelId = bossModelId) {
+  return 4 + modelId.length
+}
+
+/** Address and payload size of a DT1 message, without checking it. */
+export function messageAddress(message: Uint8Array, modelId = bossModelId) {
+  const start = headerLength(modelId)
+  const address = [message[start], message[start + 1], message[start + 2], message[start + 3]] as const
+  return { address, size: message.length - start - 6 }
 }
 
 export function katanaIdentity(message: Uint8Array) {
+  const family = identityFamilies[message[6] as keyof typeof identityFamilies]
   if (
     message.length !== 15 ||
     message[0] !== 0xf0 ||
@@ -46,28 +64,29 @@ export function katanaIdentity(message: Uint8Array) {
     message[3] !== 0x06 ||
     message[4] !== 0x02 ||
     message[5] !== 0x41 ||
-    message[6] !== 0x33 ||
+    !family ||
     message[7] !== 0x03 ||
     message[14] !== 0xf7 ||
     !message.subarray(2, 14).every(isDataByte)
   )
     return undefined
-  return { device: message[2], modelCode: message[10] }
+  return { device: message[2], family, modelCode: message[10] }
 }
 
-export function parseData(message: Uint8Array, device: number, address: Address, size: number) {
+export function parseData(message: Uint8Array, device: number, address: Address, size: number, modelId = bossModelId) {
+  const start = headerLength(modelId)
   if (
-    message.length !== size + 14 ||
+    message.length !== size + start + 6 ||
     message[0] !== 0xf0 ||
     message[1] !== 0x41 ||
     message[2] !== device ||
-    message[7] !== 0x12 ||
+    message[start - 1] !== 0x12 ||
     message.at(-1) !== 0xf7 ||
-    !katanaModel.every((byte, index) => message[index + 3] === byte) ||
-    !address.every((byte, index) => message[index + 8] === byte) ||
+    !modelId.every((byte, index) => message[index + 3] === byte) ||
+    !address.every((byte, index) => message[index + start] === byte) ||
     !message.subarray(2, -1).every(isDataByte) ||
-    checksum(message.subarray(8, -2)) !== message.at(-2)
+    checksum(message.subarray(start, -2)) !== message.at(-2)
   )
     return undefined
-  return message.slice(12, -2)
+  return message.slice(start + 4, -2)
 }

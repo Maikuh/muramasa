@@ -19,8 +19,8 @@
     footswitchOffset,
     gafcControlOffset,
     hasEffectColors,
+    modelParameters,
     panelKnobOffset,
-    parameters,
     supportsPatchField,
     visibleModulationFields,
   } from './lib/mkii.ts'
@@ -120,7 +120,7 @@
   })
 
   function fieldsFor(block: LiveBlock) {
-    return parameters(block, snapshot.patch[block]).filter(({ offset }) => supportsPatchField(model, block, offset))
+    return modelParameters(model, block, snapshot.patch[block])
   }
 
   function valueIn(block: LiveBlock, field: Parameter) {
@@ -143,14 +143,15 @@
     const bytes = snapshot.patch[id]
     const enabled = (pending[id]?.[bypassOffset] ?? bytes[bypassOffset]) === 1
     if (isUtility(id)) {
-      const mode = parameters(id, bytes).find((field) => field.offset === 1)
+      const mode = modelParameters(model, id, bytes).find((field) => field.offset === 1)
       const name = mode?.options?.find((option) => option.value === bytes[1])?.label ?? 'On'
       return { ...utilityNodes[id], ...effectState(enabled, name) }
     }
     if (id === 'ns') {
       return { label: 'Noise suppressor', short: 'NS', symbol: '⊣', ...effectState(enabled, 'Noise gate') }
     }
-    const field = parameters(id, bytes)[id === 'amp' ? 0 : 1]
+    const typeOffset = id === 'amp' ? 0 : 1
+    const field = modelParameters(model, id, bytes).find(({ offset }) => offset === typeOffset)!
     const type = parameterValue(bytes, field)
     const name = field.options?.find((item) => item.value === type)?.label ?? `Type ${type}`
     const short = id === 'amp' ? 'Amp' : id === 'mod' ? 'Mod' : blocks[id].label

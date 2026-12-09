@@ -110,7 +110,7 @@
 
     <nav class="topnav" aria-label="Muramasa">
       <button aria-current={page === 'editor' ? 'page' : undefined} onclick={() => navigate('editor')}>Editor</button>
-      {#if usb.session}
+      {#if usb.session && usb.session.model.family !== 'mk1'}
         <button aria-current={page === 'settings' ? 'page' : undefined} disabled={usb.busy} onclick={openSettings}
           >Amp settings</button
         >
@@ -142,7 +142,7 @@
 
   <div class="layout">
     <aside class="sidebar" aria-label="Preset sources">
-      <div class="sidebar-model"><strong>{usb.session?.model.name ?? 'Katana MkII'}</strong></div>
+      <div class="sidebar-model"><strong>{usb.session?.model.name ?? 'Katana'}</strong></div>
       {#if usb.session}
         <AmpChannels
           active={page === 'editor' && !usb.needsRead ? usb.snapshot?.slot : undefined}
@@ -216,7 +216,7 @@
         <div class="page-heading">
           <div>
             <p class="eyebrow">USB · Current amp sound</p>
-            <h1 class="patch-title" title={usb.snapshot?.name}>{usb.snapshot?.name ?? 'Katana MkII'}</h1>
+            <h1 class="patch-title" title={usb.snapshot?.name}>{usb.snapshot?.name ?? 'Katana'}</h1>
             <p class="page-meta">
               {usb.snapshot?.channel ?? 'Read the amp to sync the active patch.'}
               {#if usb.edited}
@@ -280,7 +280,7 @@
           <div>
             <h1>Connect your Katana</h1>
             <p class="page-meta">
-              Edit the sound your Katana MkII is playing, its stored channels, and amp-wide settings over USB.
+              Edit the sound your Katana is playing, its stored channels, and amp-wide settings over USB.
             </p>
           </div>
         </div>

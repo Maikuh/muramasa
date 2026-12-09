@@ -1,5 +1,6 @@
 import { expressionInputs, expressionRanges, panelKnobTargets } from './assignments.ts'
 import { hasSlot } from './katana-model.ts'
+import { mk1DeviceOffset, mk1Field } from './mk1.ts'
 import type { KatanaModel } from './katana-model.ts'
 import { soloDelayLayout } from './patch-image.ts'
 import type { BlockId } from './blocks.ts'
@@ -651,6 +652,8 @@ export type SystemSettings = Record<SystemSection, Uint8Array>
 
 export function systemFields(section: SystemSection, model?: KatanaModel): Parameter[] {
   const fields = systemRegions[section].fields
+  // Mk1 amp-wide settings use a different address map.
+  if (model?.family === 'mk1') return []
   if (section === 'gafc') return model?.gaFc === false ? [] : fields
   if (section === 'powerControl') return model && !model.artistControls ? [] : fields
   if (section !== 'midi' || !model) return fields
@@ -664,6 +667,7 @@ export function systemFields(section: SystemSection, model?: KatanaModel): Param
 }
 
 export function supportsPatchField(model: KatanaModel, block: LiveBlock, offset: number) {
+  if (model.family === 'mk1' && mk1DeviceOffset(regions[block].base + offset) === undefined) return false
   if (block === 'soloDelay') return !!model.artistControls
   if (block === 'loop' || (block === 'routing' && offset === 1)) return model.effectsLoop
   if (block === 'assignments' && !model.gaFc) {
@@ -1138,6 +1142,12 @@ export function parameters(block: LiveBlock, bytes: Uint8Array): Parameter[] {
     ]
   }
   return [...regions[block].fields, ...algorithmParameters(block, bytes)]
+}
+
+/** The fields this Katana offers for a block, with choices it doesn't have removed. */
+export function modelParameters(model: KatanaModel, block: LiveBlock, bytes: Uint8Array): Parameter[] {
+  const fields = parameters(block, bytes).filter(({ offset }) => supportsPatchField(model, block, offset))
+  return model.family === 'mk1' ? fields.map((field) => mk1Field(block, field)) : fields
 }
 
 export function modelOffset(block: LiveBlock) {

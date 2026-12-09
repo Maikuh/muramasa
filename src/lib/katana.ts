@@ -1,4 +1,13 @@
 import { errorMessage, hexByte } from './text.ts'
+import {
+  mk1DeviceOffset,
+  mk1DeviceValue,
+  mk1Image,
+  mk1ImageChanges,
+  mk1PatchChunks,
+  mk1PatchEnd,
+  mk1Runs,
+} from './mk1.ts'
 import { logger } from './log.ts'
 import {
   bossModelId,
@@ -23,7 +32,7 @@ import {
   expressionRangeAssignment,
   liveBlocks,
   modelOffset,
-  parameters,
+  modelParameters,
   regions,
   supportsPatchField,
   systemFields,
@@ -48,6 +57,7 @@ const editorMode = [0x7f, 0, 0, 1] as const
 const protocolVersion = [0x7f, 0, 0, 0] as const
 // The editor protocol level each Tone Studio accepts. Mk1 needs system program 4.
 const editorProtocols = { mk1: 0x05, mkii: 0x08, gen3: 0x01 } as const
+const mk1UnsupportedMessage = 'This patch uses an option the Katana Mk1 does not have.'
 const channelAddress = [0, 1, 0, 0] as const
 const patchStatusStart = 848
 const patchStatusEnd = 866
@@ -278,7 +288,7 @@ export class KatanaSession {
       const { device, family, modelCode } = await session.exchange(identityRequest, katanaIdentity)
       const model = katanaModel(modelCode, family)
       if (!model) throw new Error('This Katana model is unsupported.')
-      if (model.family !== 'mkii') throw new Error(`USB editing does not support the ${model.name} yet.`)
+      if (model.family === 'gen3') throw new Error(`USB editing does not support the ${model.name} yet.`)
       session.device = device
       session.connectedModel = model
       session.output.send(session.dataSet(editorMode, [1]))
@@ -327,11 +337,19 @@ export class KatanaSession {
     if (this.isLateReply(message)) return
     const { address, size } = messageAddress(message, this.modelId)
     const offset = address[2] * 128 + address[3]
-    const livePatch = address[0] === 0x60 && address[1] === 0 && (offset < patchStatusStart || offset >= patchStatusEnd)
+    const livePatch =
+      address[0] === 0x60 &&
+      address[1] === 0 &&
+      (this.connectedModel?.family === 'mk1' || offset < patchStatusStart || offset >= patchStatusEnd)
     const currentChannel = channelAddress.every((byte, index) => address[index] === byte)
     if ((!livePatch && !currentChannel) || size <= 0) return
     const data = this.parse(message, address, size)
-    if (data) this.patchChanged(currentChannel ? undefined : offset, data)
+    if (!data) return
+    if (currentChannel || this.connectedModel?.family !== 'mk1') {
+      this.patchChanged(currentChannel ? undefined : offset, data)
+      return
+    }
+    for (const change of mk1ImageChanges(offset, data)) this.patchChanged(change.offset, Uint8Array.from(change.data))
   }
 
   private isLateReply(message: Uint8Array) {
@@ -480,6 +498,7 @@ export class KatanaSession {
 
   /** Prefetches the patch in a few long reads. Parts the amp skipped are read one by one. */
   private async patchReader(slot?: number, timeoutMs?: number, buffer = emptyPatchBuffer()): Promise<PatchReader> {
+    if (this.model.family === 'mk1') return this.mk1PatchReader(slot, timeoutMs)
     const { bytes, received } = buffer
     const end = bytes.length
     for (const [from, to] of patchReadRanges) {
@@ -497,7 +516,50 @@ export class KatanaSession {
         : this.read(this.patchImageAddress(offset, slot), size)
   }
 
-  private livePatch: PatchReader = (offset, size) => this.read(patchAddress(offset), size)
+  /** Reads Mk1 patch data in the ranges its Tone Studio uses, then converts it to MkII layout. */
+  private async mk1PatchReader(slot?: number, timeoutMs?: number): Promise<PatchReader> {
+    const device = new Uint8Array(mk1PatchEnd)
+    for (const [from, size] of mk1PatchChunks) {
+      device.set(await this.read(this.patchImageAddress(from, slot), size, timeoutMs), from)
+    }
+    const image = mk1Image(device)
+    return (offset, size) => Promise.resolve(image.slice(offset, offset + size))
+  }
+
+  /** Patch bytes in MkII layout, from the temporary patch or a stored one. */
+  private async patchBytes(offset: number, size: number, slot?: number) {
+    if (this.model.family !== 'mk1') return this.read(this.patchImageAddress(offset, slot), size)
+    const read = await this.mk1Reader(offset, size, slot)
+    return read(offset, size)
+  }
+
+  private async mk1Reader(offset: number, size: number, slot?: number): Promise<PatchReader> {
+    const device = new Uint8Array(mk1PatchEnd)
+    for (const run of mk1Runs(offset, offset + size)) {
+      device.set(await this.read(this.patchImageAddress(run.device, slot), run.length), run.device)
+    }
+    const image = mk1Image(device)
+    return (from, length) => Promise.resolve(image.slice(from, from + length))
+  }
+
+  /** Writes MkII-layout bytes, skipping those the Mk1 doesn't have. `guard` is the channel that must stay selected. */
+  private async sendPatch(offset: number, bytes: number[], slot?: number, guard?: number) {
+    if (this.model.family !== 'mk1') return this.sendParameter(this.patchImageAddress(offset, slot), bytes, guard)
+    for (const run of mk1Runs(offset, offset + bytes.length)) {
+      const values = bytes
+        .slice(run.image - offset, run.image - offset + run.length)
+        .map((value, index) => mk1DeviceValue(run.image + index, value))
+      if (values.some((value) => value === undefined)) throw new EditRejectedError(mk1UnsupportedMessage)
+      await this.sendParameter(this.patchImageAddress(run.device, slot), values as number[], guard)
+    }
+  }
+
+  /** Whether the connected amp stores this MkII patch byte. */
+  private storesPatchByte(offset: number) {
+    return this.model.family !== 'mk1' || mk1DeviceOffset(offset) !== undefined
+  }
+
+  private livePatch: PatchReader = (offset, size) => this.patchBytes(offset, size)
 
   private async readChannel(timeoutMs?: number) {
     const slot = unpack7(await this.read(channelAddress, 2, timeoutMs))
@@ -577,6 +639,14 @@ export class KatanaSession {
     this.lastParameterWrite = performance.now()
   }
 
+  private async writePatchParameter(offset: number, field: Parameter, bytes: number[], value: number, slot: number) {
+    await this.sendPatch(offset, bytes, undefined, slot)
+    const reply = await this.patchBytes(offset, bytes.length)
+    if (parameterValue(reply, { ...field, offset: 0 }) !== value) {
+      throw new Error('The amp returned a different value.')
+    }
+  }
+
   private async writeParameter(address: Address, field: Parameter, bytes: number[], value: number, slot?: number) {
     await this.sendParameter(address, bytes, slot)
     const reply = await this.read(address, bytes.length)
@@ -627,6 +697,7 @@ export class KatanaSession {
 
   captureAmpBackup(onRead: (count: number) => void) {
     return this.enqueue(async () => {
+      if (this.model.family === 'mk1') throw new EditRejectedError('Amp backups need a Katana MkII.')
       const system = {} as BackupSystemImage
       for (const { key, base, size } of backupSystemLayout) {
         if (key === 'GafcSetting' && !this.model.gaFc) continue
@@ -817,6 +888,7 @@ export class KatanaSession {
     try {
       return await this.writePatchImage(image, current, slot)
     } catch (error) {
+      if (error instanceof EditRejectedError) throw error
       throw new Error('The amp write may be incomplete. Capture and inspect the destination before writing again.', {
         cause: error,
       })
@@ -835,21 +907,31 @@ export class KatanaSession {
       ...region,
       bytes: [...(image[region.key] ?? current[region.key]!)],
     }))
+    const differs = (base: number, bytes: ArrayLike<number>, expected: ArrayLike<number>) =>
+      Array.from(bytes).some((byte, index) => byte !== expected[index] && this.storesPatchByte(base + index))
+    if (
+      this.model.family === 'mk1' &&
+      changes.some(({ base, bytes }) =>
+        bytes.some(
+          (byte, index) => this.storesPatchByte(base + index) && mk1DeviceValue(base + index, byte) === undefined,
+        ),
+      )
+    )
+      throw new EditRejectedError(mk1UnsupportedMessage)
     // Write the name last so a partial write cannot appear under the new name.
     for (const { key, base, size, bytes: desired } of changes) {
       for (let start = 0; start < size; start += patchWriteChunkSize) {
         const bytes = desired.slice(start, start + patchWriteChunkSize)
-        if (bytes.every((byte, index) => byte === current[key]![start + index])) continue
+        if (!differs(base + start, bytes, current[key]!.slice(start))) continue
         if (guard) await guard()
-        const address = this.patchImageAddress(base + start, slot)
-        await this.sendParameter(address, bytes)
-        const readback = await this.read(address, bytes.length)
-        if (readback.some((byte, index) => byte !== bytes[index])) throw new Error('The patch returned different data.')
+        await this.sendPatch(base + start, bytes, slot)
+        const readback = await this.patchBytes(base + start, bytes.length, slot)
+        if (differs(base + start, readback, bytes)) throw new Error('The patch returned different data.')
       }
     }
     if (guard) await guard()
     const verified = await this.readPatchImage(slot)
-    if (changes.some(({ key, bytes }) => verified[key]!.some((byte, index) => byte !== bytes[index]))) {
+    if (changes.some(({ key, base, bytes }) => differs(base, verified[key]!, bytes))) {
       throw new Error('The patch changed during readback.')
     }
     if (guard) await guard()
@@ -924,7 +1006,7 @@ export class KatanaSession {
     let { confirmedAt, patch } = await stream
     if (confirmedAt !== undefined) {
       try {
-        const snapshot = await this.readSnapshot(slot, undefined, patch)
+        const snapshot = await this.readSnapshot(slot, undefined, this.model.family === 'mk1' ? undefined : patch)
         logRecallTiming(slot, started, sent, confirmedAt, 0)
         return snapshot
       } catch (error) {
@@ -1022,15 +1104,14 @@ export class KatanaSession {
       base,
       fields: [field],
     } = regions[block]
-    const address = patchAddress(base + bypassOffset)
     const value = Number(enabled)
     const bytes = parameterBytes(field, value)
     await this.requireChannel(expected.slot)
-    const [current] = await this.read(address, 1)
+    const [current] = await this.patchBytes(base + bypassOffset, 1)
     if (current !== expected.patch[block][bypassOffset]) {
       throw new Error('The block changed on the amp. Read the patch again.')
     }
-    await this.writeParameter(address, field, bytes, value, expected.slot)
+    await this.writePatchParameter(base + bypassOffset, field, bytes, value, expected.slot)
     await this.requireChannel(expected.slot)
     const updated = expected.patch[block].slice()
     updated[bypassOffset] = value
@@ -1050,7 +1131,7 @@ export class KatanaSession {
   private async writePatch(block: LiveBlock, draft: Record<number, number>, expected: Snapshot, fullReadback = true) {
     const base = regions[block].base
     const previous = expected.patch[block]
-    const fields = parameters(block, previous).filter(({ offset }) => supportsPatchField(this.model, block, offset))
+    const fields = modelParameters(this.model, block, previous)
     const edits = parameterEdits(fields, draft, previous)
 
     const typeOffset = modelOffset(block)
@@ -1081,9 +1162,8 @@ export class KatanaSession {
         ) {
           throw new Error('The patch changed on the amp. Read the patch again.')
         }
-        const address = patchAddress(base + field.offset)
         sent++
-        await this.writeParameter(address, field, bytes, value, expected.slot)
+        await this.writePatchParameter(base + field.offset, field, bytes, value, expected.slot)
       }
       if (!fullReadback) {
         const updated = await this.readBlock(block)

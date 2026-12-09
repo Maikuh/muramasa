@@ -2,12 +2,17 @@
 export class AppUpdates {
   offlineReady = $state(false)
   waitingWorker = $state<ServiceWorker>()
+  #touched = false
+  #activating = false
 
   /** Registers the worker and returns a cleanup function. */
   start = () => {
     if (!import.meta.env.PROD || !window.isSecureContext || !('serviceWorker' in navigator)) return
     const workerUrl = new URL('service-worker.js', document.baseURI)
     let registration: ServiceWorkerRegistration | undefined
+    const markTouched = () => {
+      this.#touched = true
+    }
     const checkForUpdate = () => {
       if (document.visibilityState === 'visible') void registration?.update().catch(() => {})
     }
@@ -31,12 +36,21 @@ export class AppUpdates {
         this.offlineReady = false
       })
     document.addEventListener('visibilitychange', checkForUpdate)
-    return () => document.removeEventListener('visibilitychange', checkForUpdate)
+    for (const type of ['pointerdown', 'keydown'])
+      window.addEventListener(type, markTouched, { capture: true, once: true })
+    return () => {
+      document.removeEventListener('visibilitychange', checkForUpdate)
+      for (const type of ['pointerdown', 'keydown']) window.removeEventListener(type, markTouched, { capture: true })
+    }
   }
 
   install = () => {
-    const worker = this.waitingWorker
-    if (!worker) return
+    if (this.waitingWorker) this.#activate(this.waitingWorker)
+  }
+
+  #activate(worker: ServiceWorker) {
+    if (this.#activating) return
+    this.#activating = true
     navigator.serviceWorker.addEventListener('controllerchange', () => window.location.reload(), { once: true })
     worker.postMessage('skip-waiting')
   }
@@ -44,7 +58,11 @@ export class AppUpdates {
   #watchForUpdate(registration: ServiceWorkerRegistration) {
     // Only a worker that waits behind an active one is an update. The first install is not.
     const offer = () => {
-      if (registration.waiting && navigator.serviceWorker.controller) this.waitingWorker = registration.waiting
+      const worker = registration.waiting
+      if (!worker || !navigator.serviceWorker.controller) return
+      // A normal refresh still runs the old build, so swap before the user starts work; amp access needs a click.
+      if (this.#touched) this.waitingWorker = worker
+      else this.#activate(worker)
     }
     offer()
     registration.addEventListener('updatefound', () => {

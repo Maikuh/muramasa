@@ -442,6 +442,7 @@
   }
 
   function availableBackupSettings(source?: BackupRestore, amp?: KatanaModel) {
+    if (source?.family && amp && source.family !== amp.family) return []
     return backupSettingSections.filter((section) => {
       const values = source?.settings?.[section]
       return values && systemFields(section, amp).some(({ offset }) => Object.hasOwn(values, offset))
@@ -636,26 +637,17 @@
 <section class="inspector live-sets" aria-labelledby="memories-title">
   <div class="inspector-head"><h2 id="memories-title">Amp backup</h2></div>
   <div class="inspector-body">
-    {#if model?.family === 'mk1'}
-      <p class="hint">Amp backups need a Katana MkII. Save the memories as a Live Set instead.</p>
-    {/if}
     <div class="live-set-actions">
-      <button
-        class="button"
-        type="button"
-        disabled={!connected || busy || model?.family === 'mk1'}
-        onclick={() => void backUp()}>Download backup</button
+      <button class="button" type="button" disabled={!connected || busy} onclick={() => void backUp()}
+        >Download backup</button
       >
       <label class="type-select">
         <span>Open an amp backup</span>
         <input type="file" accept=".alb,.json" onchange={(event) => void selectBackup(event.currentTarget)} />
       </label>
       {#if backup}
-        <button
-          class="button"
-          type="button"
-          disabled={!connected || busy || model?.family === 'mk1'}
-          onclick={() => confirmRestore(backup)}>Review restore</button
+        <button class="button" type="button" disabled={!connected || busy} onclick={() => confirmRestore(backup)}
+          >Review restore</button
         >
       {/if}
     </div>

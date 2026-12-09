@@ -5,6 +5,7 @@ import { mk1DeviceOffset, mk1Image, mk1PatchChunks } from '../src/lib/mk1.ts'
 import { modelParameters, regions, supportsPatchField } from '../src/lib/mkii.ts'
 import { katanaModel } from '../src/lib/katana-model.ts'
 import { setData } from '../src/lib/sysex.ts'
+import { decodeAmpBackup, encodeAmpBackup } from '../src/lib/amp-backup.ts'
 import { mockMk1 } from './support/mock-mk1.ts'
 import { restoreMidiGlobals } from './support/mock-amp.ts'
 
@@ -98,6 +99,45 @@ test('Mk1 memories round-trip and reject MkII-only values', async () => {
     assert.equal(stored[1][mk1DeviceOffset(0x21)!], 9)
     edited.Patch_2 = [2, ...first.Patch_2.slice(1)]
     await assert.rejects(session.writeMemory(1, edited, 'Copied'), EditRejectedError)
+  } finally {
+    session.close()
+  }
+})
+
+test('Mk1 amp settings read and write at Mk1 addresses', async () => {
+  const { system, midi } = mockMk1()
+  const session = await KatanaSession.connect(() => assert.fail('Unexpected disconnect'))
+  try {
+    const settings = await session.settings()
+    assert.equal(settings.lineOut[0], 1)
+    assert.equal(settings.globalEq[13], 1)
+    assert.equal(settings.usbAudio[1], 10)
+    assert.equal(settings.midi[0], 3)
+    assert.equal(settings.powerAmpIn.length, 0)
+    await session.applySettings('lineOut', { 1: 2 }, settings.lineOut)
+    assert.equal(system[0x231], 2)
+    await session.applySettings('midi', { [0x21]: 40 }, settings.midi)
+    assert.equal(midi[0x21], 40)
+  } finally {
+    session.close()
+  }
+})
+
+test('Mk1 amp backups keep Mk1 settings and skip them on other families', async () => {
+  const { system } = mockMk1()
+  const session = await KatanaSession.connect(() => assert.fail('Unexpected disconnect'))
+  try {
+    const image = await session.captureAmpBackup(() => {})
+    assert.equal(image.system.Mk1Setting?.[1], 1)
+    image.system.Mk1Setting![1] = 2
+    const backup = decodeAmpBackup(encodeAmpBackup(image.patches, image.system, image.model))
+    assert.equal(backup.family, 'mk1')
+    assert.equal(backup.settings?.lineOut?.[1], 2)
+    await session.restoreAmpBackup(backup, await session.channelNames(), () => {})
+    assert.equal(system[0x231], 2)
+    const mkiiSettings = { ...backup, family: 'mkii' as const, settings: { lineOut: { 1: 0 } } }
+    await session.restoreAmpBackup(mkiiSettings, await session.channelNames(), () => {})
+    assert.equal(system[0x231], 2)
   } finally {
     session.close()
   }

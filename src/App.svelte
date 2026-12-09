@@ -110,7 +110,7 @@
 
     <nav class="topnav" aria-label="Muramasa">
       <button aria-current={page === 'editor' ? 'page' : undefined} onclick={() => navigate('editor')}>Editor</button>
-      {#if usb.session && usb.session.model.family !== 'mk1'}
+      {#if usb.session}
         <button aria-current={page === 'settings' ? 'page' : undefined} disabled={usb.busy} onclick={openSettings}
           >Amp settings</button
         >

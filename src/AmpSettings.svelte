@@ -66,6 +66,12 @@
 
   function visibleFields(section: SystemSection) {
     const fields = systemFields(section, model)
+    if (model?.family === 'mk1') {
+      if (section !== 'globalEq') return fields
+      // Offsets 1–11 are the parametric bands, 14 onward the graphic EQ.
+      const graphic = displayByte(section, 13) === 1
+      return fields.filter(({ offset }) => offset === 0 || offset === 12 || offset === 13 || offset >= 14 === graphic)
+    }
     if (section === 'globalEq') {
       const preset = eqPresetBases[displayByte(section, systemOffsets.eqPreset)]
       const graphic = displayByte(section, preset) === 1

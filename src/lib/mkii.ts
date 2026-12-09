@@ -650,10 +650,74 @@ export const systemRegions = {
 export type SystemSection = keyof typeof systemRegions
 export type SystemSettings = Record<SystemSection, Uint8Array>
 
+const mk1MidiTargets = [
+  'Booster/Mod',
+  'Delay/FX',
+  'Reverb',
+  'Send/return',
+  'Expression pedal',
+  'GA-FC EXP 1',
+  'GA-FC EXP 2',
+]
+export const mk1MidiCcOffset = 0x10
+export const mk1MidiProgramOffset = 0x20
+// Original Katana amp-wide settings, from Mk1 Tone Studio's system address map.
+const mk1SystemRegions: Partial<Record<SystemSection, Region>> = {
+  globalEq: {
+    base: 0x232,
+    length: 25,
+    fields: [
+      menu('Global EQ', 0, switchOptions),
+      menu('EQ type', 13, eqTypes),
+      menu('EQ position', 12, options(['Input', 'Output'])),
+      // Bands run from offset 1 and the graphic EQ from offset 14, in MkII order.
+      ...eqBands(-1).slice(0, 11),
+      ...eqBands(1).slice(11),
+    ],
+  },
+  lineOut: {
+    base: 0x230,
+    length: 2,
+    fields: [
+      menu('Air Feel', 0, options(['Rec', 'Live', 'Blend'])),
+      menu('Cabinet resonance', 1, options(['Vintage', 'Modern', 'Deep'])),
+    ],
+  },
+  usbAudio: { ...systemRegions.usbAudio, base: 0x50 },
+  midi: {
+    base: 2 * 128 ** 2,
+    length: mk1MidiProgramOffset + midiTargets.length,
+    spans: [
+      [0, 1],
+      [mk1MidiCcOffset, mk1MidiTargets.length],
+      [mk1MidiProgramOffset, midiTargets.length],
+    ],
+    fields: [
+      menu('Receive channel', 0, options(Array.from({ length: 16 }, (_, index) => String(index + 1)))),
+      ...midiTargets.map((label, index) => menu(`${label} program`, mk1MidiProgramOffset + index, midiPrograms)),
+      ...mk1MidiTargets.map((label, index) => ({ ...menu(`${label} CC`, mk1MidiCcOffset + index, midiCCs), bias: 1 })),
+    ],
+  },
+}
+const emptyRegion: Region = { base: 0, length: 0, fields: [] }
+
+/** Where the amp keeps a settings section. Sections the model lacks have no fields. */
+export function systemRegion(section: SystemSection, model?: KatanaModel): Region {
+  if (model?.family === 'mk1') return mk1SystemRegions[section] ?? emptyRegion
+  return systemRegions[section]
+}
+
 export function systemFields(section: SystemSection, model?: KatanaModel): Parameter[] {
-  const fields = systemRegions[section].fields
-  // Mk1 amp-wide settings use a different address map.
-  if (model?.family === 'mk1') return []
+  const { fields } = systemRegion(section, model)
+  if (model?.family === 'mk1') {
+    if (section !== 'midi') return fields
+    return fields.filter(({ offset }) => {
+      if (offset >= mk1MidiProgramOffset) return hasSlot(model, offset - mk1MidiProgramOffset)
+      if (offset === mk1MidiCcOffset + 3) return model.effectsLoop
+      if (offset >= mk1MidiCcOffset + 5) return model.gaFc
+      return true
+    })
+  }
   if (section === 'gafc') return model?.gaFc === false ? [] : fields
   if (section === 'powerControl') return model && !model.artistControls ? [] : fields
   if (section !== 'midi' || !model) return fields

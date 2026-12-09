@@ -36,11 +36,11 @@ import {
   regions,
   supportsPatchField,
   systemFields,
-  systemRegions,
+  systemRegion,
 } from './mkii.ts'
 import { parameterBytes, parameterValue, patchAddress, systemAddress } from './parameter-codec.ts'
 import type { BypassBlock, LiveBlock, Parameter, Patch, Region, SystemSection, SystemSettings } from './mkii.ts'
-import { backupSettingSections, backupSettingTitles, backupSystemLayout } from './amp-backup.ts'
+import { backupLayout, backupSettingSections, backupSettingTitles } from './amp-backup.ts'
 import type { BackupRestore, BackupSystemImage } from './amp-backup.ts'
 import {
   decodePatchName,
@@ -611,10 +611,10 @@ export class KatanaSession {
 
   settings(): Promise<SystemSettings> {
     return this.enqueue(async () => ({
-      globalEq: await this.readRegion(systemRegions.globalEq, this.system),
-      lineOut: await this.readRegion(systemRegions.lineOut, this.system),
-      powerAmpIn: await this.readRegion(systemRegions.powerAmpIn, this.system),
-      usbAudio: await this.readRegion(systemRegions.usbAudio, this.system),
+      globalEq: await this.readSystemRegion('globalEq'),
+      lineOut: await this.readSystemRegion('lineOut'),
+      powerAmpIn: await this.readSystemRegion('powerAmpIn'),
+      usbAudio: await this.readSystemRegion('usbAudio'),
       midi: await this.readSystemRegion('midi'),
       gafc: await this.readSystemRegion('gafc'),
       powerControl: await this.readSystemRegion('powerControl'),
@@ -622,9 +622,10 @@ export class KatanaSession {
   }
 
   private readSystemRegion(section: SystemSection) {
-    const region = systemRegions[section]
+    const region = systemRegion(section, this.model)
     if (!systemFields(section, this.model).length) return Promise.resolve(new Uint8Array())
-    const length = section === 'midi' && !this.model.gaFc ? basicMidiLength : region.length
+    const basicMidi = section === 'midi' && this.model.family === 'mkii' && !this.model.gaFc
+    const length = basicMidi ? basicMidiLength : region.length
     return this.readRegion({ ...region, length }, this.system)
   }
 
@@ -660,7 +661,7 @@ export class KatanaSession {
   }
 
   private async writeSettings(section: SystemSection, draft: Record<number, number>, expected: Uint8Array) {
-    const region = systemRegions[section]
+    const region = systemRegion(section, this.model)
     const fields = systemFields(section, this.model)
     const edits = parameterEdits(fields, draft, expected)
     // Read all requested fields before changing any, including the current selection and bypass state.
@@ -697,9 +698,8 @@ export class KatanaSession {
 
   captureAmpBackup(onRead: (count: number) => void) {
     return this.enqueue(async () => {
-      if (this.model.family === 'mk1') throw new EditRejectedError('Amp backups need a Katana MkII.')
-      const system = {} as BackupSystemImage
-      for (const { key, base, size } of backupSystemLayout) {
+      const system: BackupSystemImage = {}
+      for (const { key, base, size } of backupLayout(this.model)) {
         if (key === 'GafcSetting' && !this.model.gaFc) continue
         if (key === 'SysPwrAdj' && !this.model.artistControls) continue
         const length = key === 'Midi' && !this.model.gaFc ? basicMidiLength : size
@@ -745,7 +745,8 @@ export class KatanaSession {
     onSettings?: (section: SystemSection) => void,
   ) {
     return this.enqueue(async () => {
-      const { settings } = backup
+      // Settings sit at different offsets on each family, so only same-family settings restore.
+      const settings = !backup.family || backup.family === this.model.family ? backup.settings : undefined
       const patches = Array.from(backup.patches)
       if (
         !patches.every((patch) => patch && hasSlot(this.model, patch.slot) && isPatchImage(patch.image)) ||
@@ -763,7 +764,7 @@ export class KatanaSession {
       for (const section of backupSettingSections) {
         const values = settings?.[section]
         if (!values) continue
-        const region = systemRegions[section]
+        const region = systemRegion(section, this.model)
         const current = await this.readSystemRegion(section)
         parameterEdits(region.fields, values, current)
         const supported = Object.fromEntries(

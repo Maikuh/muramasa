@@ -20,7 +20,7 @@ export type KatanaFamily = 'mk1' | 'mkii' | 'gen3'
 export interface KatanaModel {
   readonly family: KatanaFamily
   readonly name: string
-  /** Model name in Tone Studio backups. Only MkII backups are supported. */
+  /** Model name in amp backups. Mk1 names are Muramasa's own; Mk1 Tone Studio has no amp backup. */
   readonly backupName?: string
   readonly memorySlots: readonly number[]
   readonly effectsLoop: boolean
@@ -34,11 +34,46 @@ const eightMemories = [1, 2, 3, 4, 5, 6, 7, 8] as const
 const fourMemories = [1, 2, 5, 6] as const
 
 const mk1Models: Readonly<Partial<Record<number, KatanaModel>>> = {
-  0x00: { family: 'mk1', name: 'Katana-50', memorySlots: fourMemories, effectsLoop: false, gaFc: false },
-  0x01: { family: 'mk1', name: 'Katana-100', memorySlots: eightMemories, effectsLoop: true, gaFc: true },
-  0x02: { family: 'mk1', name: 'Katana-100/212', memorySlots: eightMemories, effectsLoop: true, gaFc: true },
-  0x03: { family: 'mk1', name: 'Katana-Head', memorySlots: eightMemories, effectsLoop: true, gaFc: true },
-  0x04: { family: 'mk1', name: 'Katana-Artist', memorySlots: eightMemories, effectsLoop: true, gaFc: true },
+  0x00: {
+    family: 'mk1',
+    name: 'Katana-50',
+    backupName: 'KATANA-50 Mk1',
+    memorySlots: fourMemories,
+    effectsLoop: false,
+    gaFc: false,
+  },
+  0x01: {
+    family: 'mk1',
+    name: 'Katana-100',
+    backupName: 'KATANA-100 Mk1',
+    memorySlots: eightMemories,
+    effectsLoop: true,
+    gaFc: true,
+  },
+  0x02: {
+    family: 'mk1',
+    name: 'Katana-100/212',
+    backupName: 'KATANA-100/212 Mk1',
+    memorySlots: eightMemories,
+    effectsLoop: true,
+    gaFc: true,
+  },
+  0x03: {
+    family: 'mk1',
+    name: 'Katana-Head',
+    backupName: 'KATANA-HEAD Mk1',
+    memorySlots: eightMemories,
+    effectsLoop: true,
+    gaFc: true,
+  },
+  0x04: {
+    family: 'mk1',
+    name: 'Katana-Artist',
+    backupName: 'KATANA Artist Mk1',
+    memorySlots: eightMemories,
+    effectsLoop: true,
+    gaFc: true,
+  },
 }
 
 const mkiiModels: Readonly<Partial<Record<number, KatanaModel>>> = {
@@ -122,7 +157,7 @@ export function katanaModel(code: number, family: 'boss' | 'gen3' = 'boss') {
 }
 
 export function katanaBackupModel(name: string) {
-  return Object.values(mkiiModels).find((model) => model?.backupName === name)
+  return [...Object.values(mk1Models), ...Object.values(mkiiModels)].find((model) => model?.backupName === name)
 }
 
 export function hasSlot(model: KatanaModel, slot: number) {

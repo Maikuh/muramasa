@@ -162,3 +162,21 @@ test('Gen 3 amp backups keep Gen 3 settings', async () => {
     session.close()
   }
 })
+
+test('Gen 3 assignments map functions, parameters and pedal ranges', () => {
+  const device = gen3Patch('x')
+  device[47 * 256] = 2 // Expression pedal: Pedal FX.
+  device[46 * 256 + 3] = 9 // Chorus knob: crossover frequency.
+  device.set([0, 5, 13, 12], 49 * 256 + 1) // Delay heel: 1500 ms.
+  device[50 * 256 + 9] = 90 // Chorus toe.
+  const image = gen3Image(device)
+  const base = regions.assignments.base
+  assert.equal(image[base], 9)
+  assert.equal(image[base + 66 + 3], 10)
+  assert.deepEqual([image[base + 242 + 2], image[base + 242 + 3]], [11, 92])
+  assert.equal(image[base + 242 + 10 + 1], 90)
+  assert.deepEqual(gen3Writes(base + 66 + 3, [5], device), [{ offset: 46 * 256 + 3, bytes: [10] }])
+  assert.deepEqual(gen3Writes(base, [2], device), [{ offset: 47 * 256, bytes: [3] }])
+  assert.equal(supportsPatchField(katana100, 'assignments', 0), true)
+  assert.equal(supportsPatchField(katana100, 'assignments', 1098), true)
+})

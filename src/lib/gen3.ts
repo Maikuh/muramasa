@@ -1,6 +1,7 @@
 // Katana Gen 3 support. The editor works in MkII patch layout, so this module translates between
 // MkII patch offsets and Gen 3 patch offsets. Gen 3 keeps a parameter block per effect color, so
 // most effect offsets follow the colors selected in the patch.
+import { expressionInputs, expressionRanges } from './assignments.ts'
 import type { LiveBlock, Parameter } from './mkii.ts'
 import { mkiiDefaultBytes } from './original-katana-layout.ts'
 import { patchImageLayout } from './patch-image.ts'
@@ -8,7 +9,7 @@ import type { Address } from './sysex.ts'
 
 // Gen 3 patch blocks start every 256 bytes (0x200 in address form).
 const blockSize = 256
-export const gen3PatchLength = 46 * blockSize
+export const gen3PatchLength = 80 * blockSize
 const colorOffset = 2 * blockSize
 const ampOffset = 3 * blockSize
 const contourKnobOffset = 32 * blockSize
@@ -42,6 +43,87 @@ const runs: readonly (readonly [number, number, number, number?])[] = [
 // MkII stores these 14-bit values in two 7-bit bytes; Gen 3 uses four 4-bit bytes.
 const wideOffsets = new Set([206, 212, 219, 223, 340, 462, 468, 475, 479, 596, 642, 674, 707, 1948])
 
+// Patch assignments. MkII offsets are within the assignments region at 830.
+const assignmentBase = 830
+// [MkII offset, Gen 3 block] for one-byte functions; the GA-FC switch blocks hold three each.
+const assignmentFunctions = [
+  [0, 47],
+  [1, 54],
+  [2, 62],
+  [1090, 70],
+  [1091, 55],
+  [1092, 63],
+  [1093, 71],
+] as const
+const assignmentSwitches = [
+  [3, 52 * blockSize, 2],
+  [1094, 52 * blockSize + 2, 1],
+  [1095, 53 * blockSize, 3],
+  [1098, 51 * blockSize, 2],
+] as const
+const panelKnobs = { image: 66, block: 46 }
+// Expression pedal, GA-FC EXP 1–3, then Expand EXP 1–3: [parameter, heel, toe] blocks.
+const expressionBlocks = [
+  [48, 49, 50],
+  [56, 58, 60],
+  [64, 66, 68],
+  [72, 74, 76],
+  [57, 59, 61],
+  [65, 67, 69],
+  [73, 75, 77],
+] as const
+// Where each effect's heel or toe value sits in its Gen 3 block. Wide values take four bytes.
+const expressionLimitOffsets = expressionRanges.map((_, effect) => {
+  if (effect < 3) return [0, 1, 5][effect]
+  if (effect <= 25) return 9 + effect - 3
+  if (effect === 26) return 35
+  if (effect <= 30) return 39 + effect - 27
+  return [43, 47, 48][effect - 31]
+})
+
+// Gen 3 orders each effect's assignable parameters differently. Indexed by Gen 3 value: MkII value.
+// Matched by parameter name from each Tone Studio's assignment lists.
+// prettier-ignore
+const assignmentParameters: readonly (readonly number[])[] = [
+  [0, 1, 2, 3, 4, 5, 6, 7], [0, 1, 2, 3, 4, 5, 6, 7], [0, 1, 2, 5, 6, 7, 3, 4], [0, 1, 2, 3, 4, 6, 7, 8, 9, 10, 5],
+  [0, 1, 2, 3, 4, 6, 5, 7], [0, 1, 2, 3, 4, 6, 5, 7], [0, 1, 2, 3], [0, 1, 2, 3, 4], [0, 1, 2, 3], [0, 1, 2, 3],
+  [0, 1, 2, 3], [0, 1, 2, 3], [0, 1, 2, 3, 4], [0, 1, 2, 3, 4], [0, 1, 2, 3, 4, 5], [0, 1, 2, 3, 4, 5],
+  [0, 1, 2, 3, 4, 5, 6], [0, 1, 2, 3, 4, 5], [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11],
+  [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11], [0, 3, 1, 2, 4], [0, 1, 2, 3, 4], [0, 1, 2, 6, 3, 4, 5],
+  [0, 1, 2, 3, 4, 5, 6, 7], [0, 1, 2], [0, 1, 6, 7, 2, 8, 3, 9, 10, 4, 5], [0, 1, 7, 5, 6, 2, 9, 8, 3, 4],
+  [0, 1, 2, 4, 5, 3], [0, 1], [0, 1, 2, 3, 4], [0, 1, 2, 3, 4, 5], [0, 1, 2, 3, 4, 5, 6], [0, 1, 2, 3],
+  [0, 1, 2, 3, 4],
+]
+// Gen 3 lists Pedal FX third; MkII lists it last.
+const pedalFunctions = [0, 1, 9, 2, 3, 4, 6, 5, 7, 8]
+
+const assignmentRuns: (readonly [number, number, number])[] = [
+  ...assignmentFunctions.map(([image, block]) => [assignmentBase + image, block * blockSize, 1] as const),
+  ...assignmentSwitches.map(([image, device, length]) => [assignmentBase + image, device, length] as const),
+  [assignmentBase + panelKnobs.image, panelKnobs.block * blockSize, assignmentParameters.length],
+]
+const assignmentTables = new Map<number, readonly number[]>([
+  ...assignmentFunctions.map(([image]) => [assignmentBase + image, pedalFunctions] as const),
+  ...assignmentParameters.map((table, effect) => [assignmentBase + panelKnobs.image + effect, table] as const),
+])
+expressionInputs.forEach((input, index) => {
+  const [parameters, heel, toe] = expressionBlocks[index]
+  assignmentRuns.push([assignmentBase + input.parameter, parameters * blockSize, assignmentParameters.length])
+  assignmentParameters.forEach((table, effect) =>
+    assignmentTables.set(assignmentBase + input.parameter + effect, table),
+  )
+  expressionRanges.forEach((range, effect) => {
+    const image = assignmentBase + input.limits + range.min
+    for (const [at, block] of [
+      [image, heel],
+      [image + range.width, toe],
+    ]) {
+      assignmentRuns.push([at, block * blockSize + expressionLimitOffsets[effect], 1])
+      if (range.width === 2) wideOffsets.add(at)
+    }
+  })
+})
+
 // Gen 3 type numbers, indexed by Gen 3 value, as the matching MkII type numbers.
 const boostTypes = [0, 1, 2, 3, 4, 5, 6, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23]
 const effectTypes = [
@@ -56,6 +138,7 @@ const typeTables: ReadonlyMap<number, readonly number[]> = new Map([
   ...[129, 385, 807, 808, 809, 810, 811, 812].map((offset) => [offset, effectTypes] as const),
   ...[641, 673, 813, 814, 815, 819, 820, 821].map((offset) => [offset, delayTypes] as const),
   ...[705, 816, 817, 818].map((offset) => [offset, reverbTypes] as const),
+  ...assignmentTables,
 ])
 
 // Values with no MkII counterpart. They sit in MkII amp bytes the MkII leaves unused.
@@ -77,7 +160,7 @@ interface Link {
   selector?: number
 }
 const links = new Map<number, Link>()
-for (const [image, device, length, selector] of runs) {
+for (const [image, device, length, selector] of [...runs, ...assignmentRuns]) {
   for (let index = 0; index < length; index++) {
     links.set(image + index, { image: image + index, device: device + index, selector })
   }

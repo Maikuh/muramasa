@@ -1,7 +1,7 @@
 import { gen3ModelId, setData, unpack7 } from '../../src/lib/sysex.ts'
 import type { Address } from '../../src/lib/sysex.ts'
 
-const patchSize = 46 * 256
+const patchSize = 80 * 256
 const name = (text: string) => Array.from(text.padEnd(16), (letter) => letter.charCodeAt(0))
 
 /** Gen 3 patch bytes for a few known values, at Gen 3 patch offsets. */

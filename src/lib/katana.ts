@@ -190,6 +190,21 @@ class KatanaReplyTimeout extends Error {
 export class EditRejectedError extends Error {}
 
 const recallLog = logger('recall')
+// Gen 3 support is built from Tone Studio's address map without amp testing. These lines let testers report what the amp does.
+const gen3Log = logger('gen3')
+const hexAddress = (address: ArrayLike<number>) => Array.from(address, hexByte).join(' ')
+
+/** Command, address, size and the first data bytes of a SysEx message, for logs. */
+function describeMessage(message: Uint8Array, modelId: ModelId) {
+  const start = headerLength(modelId)
+  if (message.length < start + 5 || message[0] !== 0xf0)
+    return `${message.length} bytes: ${hexAddress(message.subarray(0, 16))}`
+  const { address, size } = messageAddress(message, modelId)
+  const command =
+    message[start - 1] === 0x11 ? 'RQ1' : message[start - 1] === 0x12 ? 'DT1' : hexByte(message[start - 1])
+  const data = message.subarray(start + 4, Math.min(message.length - 2, start + 12))
+  return `${command} ${hexAddress(address)} size ${size} data ${hexAddress(data)}${size > 8 ? ' …' : ''}`
+}
 
 function logRecallTiming(
   slot: number,
@@ -317,12 +332,14 @@ export class KatanaSession {
       const model = katanaModel(modelCode, family)
       if (!model) throw new Error('This Katana model is unsupported.')
       if (model.family === 'gen3') session.modelId = gen3ModelId
+      logger('usb').debug(`identity ${model.name} (code ${hexByte(modelCode)}, device ${hexByte(device)})`)
       session.device = device
       session.connectedModel = model
       session.output.send(session.dataSet(editorMode, [1]))
       session.editorEnabled = true
       const [version] = await session.read(protocolVersion, 1)
       const expected = editorProtocols[model.family]
+      logger('usb').debug(`editor protocol ${hexByte(version)}`)
       if (version !== expected) {
         throw new Error(`${model.name} needs a system program with USB editor protocol (${hexByte(expected)}).`)
       }
@@ -361,13 +378,14 @@ export class KatanaSession {
 
   private onMessage = (event: MIDIMessageEvent) => {
     const message = event.data
-    if (!message || this.pending?.receive(message) || this.device === undefined || !this.patchChanged) return
-    if (this.isLateReply(message)) return
-    const { address, size } = messageAddress(message, this.modelId)
+    if (!message || this.pending?.receive(message)) return
     if (this.gen3) {
-      this.onGen3Message(message, address, size)
+      this.onGen3Message(message)
       return
     }
+    if (this.device === undefined || !this.patchChanged) return
+    if (this.isLateReply(message)) return
+    const { address, size } = messageAddress(message, this.modelId)
     const offset = address[2] * 128 + address[3]
     const livePatch =
       address[0] === 0x60 &&
@@ -384,13 +402,22 @@ export class KatanaSession {
     for (const change of mk1ImageChanges(offset, data)) this.patchChanged(change.offset, Uint8Array.from(change.data))
   }
 
-  private onGen3Message(message: Uint8Array, address: Address, size: number) {
-    if (size <= 0 || !this.patchChanged) return
+  private onGen3Message(message: Uint8Array) {
+    if (this.device === undefined) return
+    if (this.isLateReply(message)) {
+      gen3Log.debug(`late reply: ${describeMessage(message, this.modelId)}`)
+      return
+    }
+    const { address, size } = messageAddress(message, this.modelId)
     const currentChannel = gen3ChannelAddress.every((byte, index) => address[index] === byte)
     const offset = gen3TemporaryOffset(address)
-    if (!currentChannel && offset === undefined) return
-    const data = this.parse(message, address, size)
-    if (!data) return
+    const data = size > 0 ? this.parse(message, address, size) : undefined
+    if (!data || (!currentChannel && offset === undefined)) {
+      gen3Log.debug(`unhandled message: ${describeMessage(message, this.modelId)}`)
+      return
+    }
+    gen3Log.debug(`amp reported ${size} bytes at ${hexAddress(address)}`)
+    if (!this.patchChanged) return
     if (currentChannel) {
       this.patchChanged(undefined, data)
       return
@@ -488,9 +515,17 @@ export class KatanaSession {
   }
 
   private read(address: Address, size: number, timeoutMs?: number) {
-    return this.exchange(this.dataRequest(address, size), (message) => this.parse(message, address, size), timeoutMs, {
-      address,
-      size,
+    const reply = this.exchange(
+      this.dataRequest(address, size),
+      (message) => this.parse(message, address, size),
+      timeoutMs,
+      { address, size },
+    )
+    if (!this.gen3) return reply
+    return reply.catch((error: unknown) => {
+      if (error instanceof KatanaReplyTimeout)
+        gen3Log.debug(`no single reply to read ${size} bytes at ${hexAddress(address)}`)
+      throw error
     })
   }
 
@@ -768,7 +803,9 @@ export class KatanaSession {
     const names = Array<string>(channels.length).fill('')
     names[0] = channels[0]
     for (const slot of this.model.memorySlots) {
-      names[slot] = decodePatchName(await this.read(this.patchImageAddress(0, slot), 16)) || channels[slot]
+      const address = this.patchImageAddress(0, slot)
+      names[slot] = decodePatchName(await this.read(address, 16)) || channels[slot]
+      if (this.gen3) gen3Log.debug(`${channels[slot]} name at ${hexAddress(address)}: "${names[slot]}"`)
     }
     return names
   }
@@ -1160,7 +1197,9 @@ export class KatanaSession {
           if (confirmedAt === undefined) return false
           if (this.gen3) {
             // The snapshot reads the Gen 3 patch afterwards, so its push only needs to finish.
-            if (gen3TemporaryOffset(messageAddress(message, this.modelId).address) === undefined) return false
+            const { address, size } = messageAddress(message, this.modelId)
+            if (gen3TemporaryOffset(address) === undefined) return false
+            gen3Log.debug(`recall push: ${size} bytes at ${hexAddress(address)}`)
             wait(replyGapMs)
             return true
           }

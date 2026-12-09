@@ -13,12 +13,15 @@ import {
   gen3Colors,
   gen3Image,
   gen3ImageChanges,
+  gen3PackPatch,
   gen3PatchAddress,
   gen3PatchLength,
   gen3ReadRanges,
+  gen3StoredRanges,
   gen3StoresImageByte,
   gen3SupportsImageValue,
   gen3TemporaryOffset,
+  gen3UnpackPatch,
   gen3Writes,
 } from './gen3.ts'
 import { logger } from './log.ts'
@@ -1021,6 +1024,7 @@ export class KatanaSession {
   }
 
   private async writePatchImage(image: PatchImage, current: PatchImage, slot?: number, guard?: () => Promise<void>) {
+    if (this.gen3 && image.Gen3Patch) return this.writeGen3Patch(image.Gen3Patch, image.PatchName, slot, guard)
     const [name, ...regions] = this.patchLayout
     // Keep the target's existing values for regions omitted by older files.
     const changes = [...regions, name].map((region) => ({
@@ -1064,12 +1068,58 @@ export class KatanaSession {
   }
 
   private async readPatchImage(slot?: number) {
+    if (this.gen3) return this.readGen3PatchImage(slot)
     const read = await this.patchReader(slot)
     const image = {} as PatchImage
     for (const { key, base, size } of this.patchLayout) {
       image[key] = Array.from(await read(base, size))
     }
     return image
+  }
+
+  /** Every stored Gen 3 block, so a captured tone keeps all three colors. */
+  private async readGen3Device(slot?: number) {
+    const device = slot === undefined ? this.gen3Live : new Uint8Array(gen3PatchLength)
+    for (const [from, to] of gen3StoredRanges) {
+      device.set(await this.read(gen3PatchAddress(from, slot), to - from), from)
+    }
+    return device
+  }
+
+  private async readGen3PatchImage(slot?: number) {
+    const device = await this.readGen3Device(slot)
+    const translated = gen3Image(device)
+    const image = { Gen3Patch: gen3PackPatch(device) } as PatchImage
+    for (const { key, base, size } of this.patchLayout) image[key] = Array.from(translated.subarray(base, base + size))
+    return image
+  }
+
+  /** Writes a tone captured from a Gen 3 block by block. Its name comes from the MkII name so renames apply. */
+  private async writeGen3Patch(packed: number[], name: number[], slot?: number, guard?: () => Promise<void>) {
+    const desired = gen3UnpackPatch(packed)
+    desired.set(name, 0)
+    const current = await this.readGen3Device(slot)
+    // Write the name last so a partial write cannot appear under the new name.
+    const [nameRange, ...ranges] = gen3StoredRanges
+    for (const [from, to] of [...ranges, nameRange]) {
+      for (let start = from; start < to; start += patchWriteChunkSize) {
+        const end = Math.min(to, start + patchWriteChunkSize)
+        const bytes = Array.from(desired.subarray(start, end))
+        if (bytes.every((byte, index) => byte === current[start + index])) continue
+        if (guard) await guard()
+        await this.sendParameter(gen3PatchAddress(start, slot), bytes)
+        const readback = await this.read(gen3PatchAddress(start, slot), bytes.length)
+        if (readback.some((byte, index) => byte !== bytes[index])) throw new Error('The patch returned different data.')
+      }
+    }
+    if (guard) await guard()
+    const verified = await this.readGen3PatchImage(slot)
+    const expected = gen3PackPatch(desired)
+    if (verified.Gen3Patch!.some((byte, index) => byte !== expected[index])) {
+      throw new Error('The patch changed during readback.')
+    }
+    if (guard) await guard()
+    return verified
   }
 
   snapshot() {

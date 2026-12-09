@@ -4,7 +4,7 @@
 import { expressionInputs, expressionRanges } from './assignments.ts'
 import type { LiveBlock, Parameter } from './mkii.ts'
 import { mkiiDefaultBytes } from './original-katana-layout.ts'
-import { patchImageLayout } from './patch-image.ts'
+import { gen3PatchSize, patchImageLayout } from './patch-image.ts'
 import type { Address } from './sysex.ts'
 
 // Gen 3 patch blocks start every 256 bytes (0x200 in address form).
@@ -168,6 +168,37 @@ for (const [image, device, length, selector] of [...runs, ...assignmentRuns]) {
 
 function deviceOffset(link: Link, colors: Gen3Colors) {
   return link.selector === undefined ? link.device : link.device + (colors[link.selector] ?? 0) * blockSize
+}
+
+// Bytes each stored Gen 3 block holds, by block. The two read-only knob blocks after them are left out.
+// prettier-ignore
+const storedBlockSizes = [
+  16, 3, 5, 10, 6, 8, 8, 8, 1, 1, 1, 1, 1, 1, 225, 225, 225, 225, 225, 225, 17, 17, 17, 17, 17, 17, 13, 13, 13, 2, 10,
+  14, 1, 2, 2, 2, 3, 15, 3, 3, 11, 11, 11, 11, 3, 5, 34, 1, 34, 49, 49, 2, 3, 3, 1, 1, 34, 34, 49, 49, 49, 49, 1, 1,
+  34, 34, 49, 49, 49, 49, 1, 1, 34, 34, 49, 49, 49, 49,
+]
+/** Gen 3 ranges a stored tone keeps, one per block, in address order. */
+export const gen3StoredRanges = storedBlockSizes.map(
+  (size, block) => [block * blockSize, block * blockSize + size] as const,
+)
+if (storedBlockSizes.reduce((total, size) => total + size, 0) !== gen3PatchSize) {
+  throw new Error('Gen 3 stored block sizes do not match the patch image size.')
+}
+
+/** The stored blocks of a Gen 3 patch, packed for a patch image. */
+export function gen3PackPatch(device: Uint8Array) {
+  return gen3StoredRanges.flatMap(([from, to]) => Array.from(device.subarray(from, to)))
+}
+
+/** Gen 3 patch bytes from a packed patch image block. */
+export function gen3UnpackPatch(packed: readonly number[]) {
+  const device = new Uint8Array(gen3PatchLength)
+  let at = 0
+  for (const [from, to] of gen3StoredRanges) {
+    device.set(packed.slice(at, at + to - from), from)
+    at += to - from
+  }
+  return device
 }
 
 export function gen3Colors(device: Uint8Array): Gen3Colors {

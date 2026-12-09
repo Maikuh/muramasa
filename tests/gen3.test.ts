@@ -6,6 +6,7 @@ import { gen3SystemOffsets, modelParameters, regions, supportsPatchField, system
 import { katanaModel } from '../src/lib/katana-model.ts'
 import { gen3ModelId, setData } from '../src/lib/sysex.ts'
 import { decodeAmpBackup, encodeAmpBackup } from '../src/lib/amp-backup.ts'
+import { gen3PatchSize, renamePatchImage } from '../src/lib/patch-image.ts'
 import { gen3Patch, mockGen3 } from './support/mock-gen3.ts'
 import { restoreMidiGlobals } from './support/mock-amp.ts'
 
@@ -112,12 +113,24 @@ test('Gen 3 memories read names and write at PATCH(slot + 1)', async () => {
     const names = await session.channelNames()
     assert.equal(names[1], 'Stored 1')
     const [first] = await session.captureMemories(() => {})
-    const edited = { ...first, PatchName: Array.from('Copied'.padEnd(16), (letter) => letter.charCodeAt(0)) }
+    assert.equal(first.Gen3Patch?.length, gen3PatchSize)
+
+    // A tone from another Katana has no Gen 3 blocks, so its MkII bytes are translated.
+    const { Gen3Patch: _, ...translated } = first
+    const edited = { ...translated, PatchName: Array.from('Copied'.padEnd(16), (letter) => letter.charCodeAt(0)) }
     edited.Patch_0 = first.Patch_0.slice()
     edited.Patch_0[0x22 - 16] = 12
     await session.writeMemory(1, edited, 'Stored 1')
     assert.equal(stored[1][768], 12)
     assert.equal(String.fromCharCode(...stored[1].subarray(0, 6)), 'Copied')
+
+    // A Gen 3 tone keeps every color, including inactive ones, and takes its name from PatchName.
+    stored[1][3584 + 5] = 77 // FX_DETAIL(1): mod green, inactive in this patch.
+    const [copied] = await session.captureMemories(() => {})
+    await session.writeMemory(2, renamePatchImage(copied, 'Clone'), names[2])
+    assert.equal(stored[2][3584 + 5], 77)
+    assert.equal(stored[2][768], 12)
+    assert.equal(String.fromCharCode(...stored[2].subarray(0, 5)), 'Clone')
   } finally {
     session.close()
   }
@@ -155,6 +168,7 @@ test('Gen 3 amp backups keep Gen 3 settings', async () => {
     image.system.Gen3Lineout![1] = 0
     const backup = decodeAmpBackup(encodeAmpBackup(image.patches, image.system, image.model))
     assert.equal(backup.family, 'gen3')
+    assert.deepEqual(backup.patches[0].image.Gen3Patch, image.patches[0]!.Gen3Patch)
     assert.equal(backup.settings?.lineOut?.[gen3SystemOffsets.airFeel], 0)
     await session.restoreAmpBackup(backup, await session.channelNames(), () => {})
     assert.equal(system[3073], 0)

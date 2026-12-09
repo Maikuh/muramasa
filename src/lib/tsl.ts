@@ -3,7 +3,7 @@ import { libraryId } from './live-sets.ts'
 import type { LiveSet } from './live-sets.ts'
 import { mkiiDefaultBytes } from './original-katana-layout.ts'
 import { convertOriginalTsl } from './original-katana-tsl.ts'
-import { gafcPatchLayout, patchImageLayout, soloDelayLayout } from './patch-image.ts'
+import { gafcPatchLayout, gen3PatchKey, gen3PatchSize, patchImageLayout, soloDelayLayout } from './patch-image.ts'
 import type { PatchImage } from './patch-image.ts'
 import { hexByte, isHexByte } from './text.ts'
 
@@ -125,12 +125,16 @@ function readMkIIPatch(cell: unknown, index: number, formatRev: string, fillMiss
     const bytes = stored.slice(0, size)
     if (bytes.every(isHexByte)) image[key] = bytes.map((byte) => Number.parseInt(byte, 16))
   }
+  const gen3 = params[keyFor(gen3PatchKey)]
+  if (Array.isArray(gen3) && gen3.length === gen3PatchSize && gen3.every(isHexByte)) {
+    image[gen3PatchKey] = gen3.map((byte) => Number.parseInt(byte, 16))
+  }
   return { image, source: compactSource(item, params, image), filled }
 }
 
 // Bytes after the modeled part of a block, kept so exports match the original file.
 const tailsKey = 'muramasaTails'
-const encodedLayout = [...patchImageLayout, ...gafcPatchLayout]
+const encodedLayout = [...patchImageLayout, ...gafcPatchLayout, { key: gen3PatchKey, size: gen3PatchSize } as const]
 
 function modeledLength(image: PatchImage, key: string, size: number) {
   // Tone Studio appends Solo Delay to the existing MkII Solo EQ block.

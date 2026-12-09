@@ -38,9 +38,14 @@ export const gafcPatchLayout = [
 ] as const
 export const soloDelayLayout = { key: 'SoloDelay', base: 1946, size: 12 } as const
 
+// Muramasa's own block: every Gen 3 patch block, packed, so Gen 3 tones keep all three colors.
+export const gen3PatchKey = 'Gen3Patch' as const
+export const gen3PatchSize = 2643
+
 export type PatchRegion = (typeof patchImageLayout)[number]['key']
 type GafcPatchRegion = (typeof gafcPatchLayout)[number]['key']
-export type PatchImage = Record<PatchRegion, number[]> & Partial<Record<GafcPatchRegion | 'SoloDelay', number[]>>
+export type PatchImage = Record<PatchRegion, number[]> &
+  Partial<Record<GafcPatchRegion | 'SoloDelay' | typeof gen3PatchKey, number[]>>
 
 function validBytes(bytes: number[] | undefined, size: number) {
   return (
@@ -55,7 +60,7 @@ export function isPatchImage(value: unknown): value is PatchImage {
   const image = value as Partial<PatchImage>
   return (
     patchImageLayout.every(({ key, size }) => validBytes(image[key], size)) &&
-    [...gafcPatchLayout, soloDelayLayout].every(
+    [...gafcPatchLayout, soloDelayLayout, { key: gen3PatchKey, size: gen3PatchSize } as const].every(
       ({ key, size }) => !Object.hasOwn(image, key) || validBytes(image[key], size),
     )
   )

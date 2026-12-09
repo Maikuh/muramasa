@@ -993,7 +993,7 @@ test('Katana-50 MkII uses the four fixed memory IDs across recall, write, and ba
     const counts: number[] = []
     const backup = await session.captureAmpBackup((count) => counts.push(count))
     assert.deepEqual(counts, [1, 2, 3, 4, 5])
-    backup.system.Midi[8] = 0x7f // Placeholder for an unsupported GA-FC control.
+    backup.system.Midi![8] = 0x7f // Placeholder for an unsupported GA-FC control.
     backup.patches[5] = renamePatchImage(tones[2], 'New B1 name')
     const encoded = encodeAmpBackup(backup.patches, backup.system, backup.model)
     const file = JSON.parse(encoded)

@@ -1,5 +1,6 @@
 import { expressionInputs, expressionRanges, panelKnobTargets } from './assignments.ts'
 import { hasSlot } from './katana-model.ts'
+import { gen3AmpFields, gen3Field, gen3StoresImageByte } from './gen3.ts'
 import { mk1DeviceOffset, mk1Field } from './mk1.ts'
 import type { KatanaModel } from './katana-model.ts'
 import { soloDelayLayout } from './patch-image.ts'
@@ -356,7 +357,7 @@ const gafcSwitchJacks = ['GA-FC FS 3', 'Expand FS 1', 'Expand FS 2', 'Expand FS 
 export const regions = {
   amp: {
     base: 0x21,
-    length: 8,
+    length: 10,
     fields: [
       menu('Amp type', 0, [
         ...ampVoices.map((option) => ({ ...option, group: 'Stock' })),
@@ -704,6 +705,7 @@ const emptyRegion: Region = { base: 0, length: 0, fields: [] }
 /** Where the amp keeps a settings section. Sections the model lacks have no fields. */
 export function systemRegion(section: SystemSection, model?: KatanaModel): Region {
   if (model?.family === 'mk1') return mk1SystemRegions[section] ?? emptyRegion
+  if (model?.family === 'gen3') return emptyRegion
   return systemRegions[section]
 }
 
@@ -732,6 +734,7 @@ export function systemFields(section: SystemSection, model?: KatanaModel): Param
 
 export function supportsPatchField(model: KatanaModel, block: LiveBlock, offset: number) {
   if (model.family === 'mk1' && mk1DeviceOffset(regions[block].base + offset) === undefined) return false
+  if (model.family === 'gen3' && !gen3StoresImageByte(regions[block].base + offset)) return false
   if (block === 'soloDelay') return !!model.artistControls
   if (block === 'loop' || (block === 'routing' && offset === 1)) return model.effectsLoop
   if (block === 'assignments' && !model.gaFc) {
@@ -1211,7 +1214,11 @@ export function parameters(block: LiveBlock, bytes: Uint8Array): Parameter[] {
 /** The fields this Katana offers for a block, with choices it doesn't have removed. */
 export function modelParameters(model: KatanaModel, block: LiveBlock, bytes: Uint8Array): Parameter[] {
   const fields = parameters(block, bytes).filter(({ offset }) => supportsPatchField(model, block, offset))
-  return model.family === 'mk1' ? fields.map((field) => mk1Field(block, field)) : fields
+  if (model.family === 'mk1') return fields.map((field) => mk1Field(block, field))
+  if (model.family === 'gen3') {
+    return [...fields.map((field) => gen3Field(block, field)), ...(block === 'amp' ? gen3AmpFields : [])]
+  }
+  return fields
 }
 
 export function modelOffset(block: LiveBlock) {

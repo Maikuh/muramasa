@@ -8,9 +8,23 @@ import {
   mk1PatchEnd,
   mk1Runs,
 } from './mk1.ts'
+import {
+  gen3ColorRange,
+  gen3Colors,
+  gen3Image,
+  gen3ImageChanges,
+  gen3PatchAddress,
+  gen3PatchLength,
+  gen3ReadRanges,
+  gen3StoresImageByte,
+  gen3SupportsImageValue,
+  gen3TemporaryOffset,
+  gen3Writes,
+} from './gen3.ts'
 import { logger } from './log.ts'
 import {
   bossModelId,
+  gen3ModelId,
   headerLength,
   identityRequest,
   katanaIdentity,
@@ -58,7 +72,10 @@ const protocolVersion = [0x7f, 0, 0, 0] as const
 // The editor protocol level each Tone Studio accepts. Mk1 needs system program 4.
 const editorProtocols = { mk1: 0x05, mkii: 0x08, gen3: 0x01 } as const
 const mk1UnsupportedMessage = 'This patch uses an option the Katana Mk1 does not have.'
+const gen3UnsupportedMessage = 'This patch uses an option the Katana Gen 3 does not have.'
 const channelAddress = [0, 1, 0, 0] as const
+const gen3ChannelAddress = [0, 0, 0, 0] as const
+const gen3PatchSelect = [0x7f, 0, 1, 0] as const
 const patchStatusStart = 848
 const patchStatusEnd = 866
 const parameterWriteIntervalMs = 25
@@ -66,6 +83,7 @@ const lateReplyWindowMs = 500
 const patchWriteChunkSize = 128
 // The amp answers a long read with 241-byte messages and skips addresses it doesn't map.
 const replyChunkSize = 241
+const patchImageEnd = 1992
 const patchReadRanges = [
   [0, 964],
   [1024, 1992],
@@ -224,6 +242,8 @@ export class KatanaSession {
   private device?: number
   private modelId: ModelId = bossModelId
   private connectedModel?: KatanaModel
+  // The Gen 3 temporary patch as last read or reported, so amp edits can be mapped to the editor.
+  private gen3Live = new Uint8Array(gen3PatchLength)
   private editorEnabled = false
   private closed = false
   private queue = Promise.resolve()
@@ -238,6 +258,14 @@ export class KatanaSession {
 
   get model() {
     return this.connectedModel!
+  }
+
+  private get gen3() {
+    return this.connectedModel?.family === 'gen3'
+  }
+
+  private get channelAddress(): Address {
+    return this.gen3 ? [...gen3ChannelAddress] : [...channelAddress]
   }
 
   private get patchLayout() {
@@ -288,7 +316,7 @@ export class KatanaSession {
       const { device, family, modelCode } = await session.exchange(identityRequest, katanaIdentity)
       const model = katanaModel(modelCode, family)
       if (!model) throw new Error('This Katana model is unsupported.')
-      if (model.family === 'gen3') throw new Error(`USB editing does not support the ${model.name} yet.`)
+      if (model.family === 'gen3') session.modelId = gen3ModelId
       session.device = device
       session.connectedModel = model
       session.output.send(session.dataSet(editorMode, [1]))
@@ -336,6 +364,10 @@ export class KatanaSession {
     if (!message || this.pending?.receive(message) || this.device === undefined || !this.patchChanged) return
     if (this.isLateReply(message)) return
     const { address, size } = messageAddress(message, this.modelId)
+    if (this.gen3) {
+      this.onGen3Message(message, address, size)
+      return
+    }
     const offset = address[2] * 128 + address[3]
     const livePatch =
       address[0] === 0x60 &&
@@ -350,6 +382,22 @@ export class KatanaSession {
       return
     }
     for (const change of mk1ImageChanges(offset, data)) this.patchChanged(change.offset, Uint8Array.from(change.data))
+  }
+
+  private onGen3Message(message: Uint8Array, address: Address, size: number) {
+    if (size <= 0 || !this.patchChanged) return
+    const currentChannel = gen3ChannelAddress.every((byte, index) => address[index] === byte)
+    const offset = gen3TemporaryOffset(address)
+    if (!currentChannel && offset === undefined) return
+    const data = this.parse(message, address, size)
+    if (!data) return
+    if (currentChannel) {
+      this.patchChanged(undefined, data)
+      return
+    }
+    for (const change of gen3ImageChanges(offset!, data, this.gen3Live)) {
+      this.patchChanged(change.offset, Uint8Array.from(change.data))
+    }
   }
 
   private isLateReply(message: Uint8Array) {
@@ -499,6 +547,7 @@ export class KatanaSession {
   /** Prefetches the patch in a few long reads. Parts the amp skipped are read one by one. */
   private async patchReader(slot?: number, timeoutMs?: number, buffer = emptyPatchBuffer()): Promise<PatchReader> {
     if (this.model.family === 'mk1') return this.mk1PatchReader(slot, timeoutMs)
+    if (this.gen3) return this.gen3Reader(0, patchImageEnd, slot, timeoutMs)
     const { bytes, received } = buffer
     const end = bytes.length
     for (const [from, to] of patchReadRanges) {
@@ -528,9 +577,27 @@ export class KatanaSession {
 
   /** Patch bytes in MkII layout, from the temporary patch or a stored one. */
   private async patchBytes(offset: number, size: number, slot?: number) {
+    if (this.gen3) return (await this.gen3Reader(offset, offset + size, slot))(offset, size)
     if (this.model.family !== 'mk1') return this.read(this.patchImageAddress(offset, slot), size)
     const read = await this.mk1Reader(offset, size, slot)
     return read(offset, size)
+  }
+
+  /** Reads the Gen 3 blocks behind MkII offsets `[start, end)` for the patch's colors. */
+  private async gen3Device(start: number, end: number, slot?: number, timeoutMs?: number) {
+    const device = slot === undefined ? this.gen3Live : new Uint8Array(gen3PatchLength)
+    const [from, to] = gen3ColorRange
+    device.set(await this.read(gen3PatchAddress(from, slot), to - from, timeoutMs), from)
+    for (const [first, last] of gen3ReadRanges(start, end, gen3Colors(device))) {
+      if (first >= from && last <= to) continue
+      device.set(await this.read(gen3PatchAddress(first, slot), last - first, timeoutMs), first)
+    }
+    return device
+  }
+
+  private async gen3Reader(start: number, end: number, slot?: number, timeoutMs?: number): Promise<PatchReader> {
+    const image = gen3Image(await this.gen3Device(start, end, slot, timeoutMs))
+    return (offset, size) => Promise.resolve(image.slice(offset, offset + size))
   }
 
   private async mk1Reader(offset: number, size: number, slot?: number): Promise<PatchReader> {
@@ -544,6 +611,12 @@ export class KatanaSession {
 
   /** Writes MkII-layout bytes, skipping those the Mk1 doesn't have. `guard` is the channel that must stay selected. */
   private async sendPatch(offset: number, bytes: number[], slot?: number, guard?: number) {
+    if (this.gen3) {
+      const writes = gen3Writes(offset, bytes, await this.gen3Device(offset, offset + bytes.length, slot))
+      if (!writes) throw new EditRejectedError(gen3UnsupportedMessage)
+      for (const write of writes) await this.sendParameter(gen3PatchAddress(write.offset, slot), write.bytes, guard)
+      return
+    }
     if (this.model.family !== 'mk1') return this.sendParameter(this.patchImageAddress(offset, slot), bytes, guard)
     for (const run of mk1Runs(offset, offset + bytes.length)) {
       const values = bytes
@@ -556,13 +629,16 @@ export class KatanaSession {
 
   /** Whether the connected amp stores this MkII patch byte. */
   private storesPatchByte(offset: number) {
+    if (this.gen3) return gen3StoresImageByte(offset)
     return this.model.family !== 'mk1' || mk1DeviceOffset(offset) !== undefined
   }
 
   private livePatch: PatchReader = (offset, size) => this.patchBytes(offset, size)
 
   private async readChannel(timeoutMs?: number) {
-    const slot = unpack7(await this.read(channelAddress, 2, timeoutMs))
+    const bytes = await this.read(this.channelAddress, 2, timeoutMs)
+    // Gen 3 reports the patch number in two 4-bit bytes.
+    const slot = this.gen3 ? bytes[0] * 16 + bytes[1] : unpack7(bytes)
     if (!hasSlot(this.model, slot)) throw new Error('The amp reported an unknown channel.')
     return slot
   }
@@ -687,7 +763,7 @@ export class KatanaSession {
     const names = Array<string>(channels.length).fill('')
     names[0] = channels[0]
     for (const slot of this.model.memorySlots) {
-      names[slot] = decodePatchName(await this.read([0x10, slot, 0, 0], 16)) || channels[slot]
+      names[slot] = decodePatchName(await this.read(this.patchImageAddress(0, slot), 16)) || channels[slot]
     }
     return names
   }
@@ -897,6 +973,7 @@ export class KatanaSession {
   }
 
   private patchImageAddress(base: number, slot?: number): Address {
+    if (this.gen3) return gen3PatchAddress(base, slot)
     const temporary = patchAddress(base)
     return slot === undefined ? temporary : [0x10, slot, temporary[2], temporary[3]]
   }
@@ -919,6 +996,11 @@ export class KatanaSession {
       )
     )
       throw new EditRejectedError(mk1UnsupportedMessage)
+    if (
+      this.gen3 &&
+      changes.some(({ base, bytes }) => bytes.some((byte, index) => !gen3SupportsImageValue(base + index, byte)))
+    )
+      throw new EditRejectedError(gen3UnsupportedMessage)
     // Write the name last so a partial write cannot appear under the new name.
     for (const { key, base, size, bytes: desired } of changes) {
       for (let start = 0; start < size; start += patchWriteChunkSize) {
@@ -1002,12 +1084,14 @@ export class KatanaSession {
 
     // Tone Studio's channel menu writes the fixed slot to PATCH NUM on every model, including the gaps on the 50.
     const stream = this.collectRecallStream(slot)
-    this.output.send(this.dataSet(channelAddress, pack7(slot, 2)))
+    this.output.send(
+      this.gen3 ? this.dataSet(gen3PatchSelect, [0, slot]) : this.dataSet(this.channelAddress, pack7(slot, 2)),
+    )
     const sent = performance.now()
     let { confirmedAt, patch } = await stream
     if (confirmedAt !== undefined) {
       try {
-        const snapshot = await this.readSnapshot(slot, undefined, this.model.family === 'mk1' ? undefined : patch)
+        const snapshot = await this.readSnapshot(slot, undefined, this.model.family === 'mkii' ? patch : undefined)
         logRecallTiming(slot, started, sent, confirmedAt, 0)
         return snapshot
       } catch (error) {
@@ -1060,15 +1144,21 @@ export class KatanaSession {
       this.pending = {
         reject: settle,
         receive: (message) => {
-          const echo = this.parse(message, channelAddress, 2)
+          const echo = this.parse(message, this.channelAddress, 2)
           if (echo) {
-            if (unpack7(echo) !== slot) return false
+            if ((this.gen3 ? echo[0] * 16 + echo[1] : unpack7(echo)) !== slot) return false
             if (confirmedAt === undefined) this.onSnapshotStart?.()
             confirmedAt ??= performance.now()
             wait(replyGapMs)
             return true
           }
           if (confirmedAt === undefined) return false
+          if (this.gen3) {
+            // The snapshot reads the Gen 3 patch afterwards, so its push only needs to finish.
+            if (gen3TemporaryOffset(messageAddress(message, this.modelId).address) === undefined) return false
+            wait(replyGapMs)
+            return true
+          }
           const range = patchReadRanges.find(([from, to]) =>
             inRange(message, this.patchImageAddress(from), to - from, this.modelId),
           )

@@ -30,6 +30,7 @@ export const mk1BackupSystemLayout = [
 ] as const
 
 export function backupLayout(model?: KatanaModel): readonly { key: BackupBlock; base: number; size: number }[] {
+  if (model?.family === 'gen3') return []
   return model?.family === 'mk1' ? mk1BackupSystemLayout : backupSystemLayout
 }
 

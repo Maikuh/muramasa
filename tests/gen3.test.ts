@@ -1,0 +1,123 @@
+import assert from 'node:assert/strict'
+import { test } from 'bun:test'
+import { EditRejectedError, KatanaSession } from '../src/lib/katana.ts'
+import { gen3Image, gen3PatchAddress, gen3ReadRanges, gen3Writes } from '../src/lib/gen3.ts'
+import { modelParameters, regions, supportsPatchField } from '../src/lib/mkii.ts'
+import { katanaModel } from '../src/lib/katana-model.ts'
+import { gen3ModelId, setData } from '../src/lib/sysex.ts'
+import { gen3Patch, mockGen3 } from './support/mock-gen3.ts'
+import { restoreMidiGlobals } from './support/mock-amp.ts'
+
+restoreMidiGlobals()
+const katana100 = katanaModel(0x06, 'gen3')!
+
+test('Gen 3 patch addresses follow PATCH(slot + 1)', () => {
+  assert.deepEqual(gen3PatchAddress(0), [0x20, 0, 0, 0])
+  assert.deepEqual(gen3PatchAddress(3584 + 2), [0x20, 0, 0x1c, 2])
+  assert.deepEqual(gen3PatchAddress(0, 0), [0x20, 0x10, 0, 0])
+  assert.deepEqual(gen3PatchAddress(0, 7), [0x21, 0, 0, 0])
+  assert.deepEqual(gen3PatchAddress(0, 8), [0x21, 0x10, 0, 0])
+})
+
+test('Gen 3 patches convert to MkII layout for the active colors', () => {
+  const image = gen3Image(gen3Patch('Gen 3 lead'))
+  assert.equal(image[0x21], 31) // Lead variation.
+  assert.equal(image[0x22], 70)
+  assert.equal(image[0x28], 60)
+  assert.equal(image[0x21 + 2], 40) // Resonance.
+  assert.equal(image[129], 29) // Mod red: Chorus.
+  assert.equal(image[641], 8) // Tape Echo.
+  assert.deepEqual([image[642], image[643]], [3, 116]) // 500 ms.
+  assert.equal(image[705], 5) // Spring.
+  assert.deepEqual([image[790], image[791]], [1, 1])
+  assert.deepEqual(
+    gen3ReadRanges(129, 131, [0, 1, 0, 0, 0]).map(([from]) => from),
+    [2304, 3840],
+  )
+})
+
+test('Gen 3 writes reject MkII-only values and keep Contour consistent', () => {
+  const device = gen3Patch('x')
+  assert.equal(gen3Writes(0x21, [0], device), undefined) // Natural Clean is a MkII Sneaky Amp.
+  assert.equal(gen3Writes(705, [3], device), undefined) // Hall 2.
+  assert.deepEqual(gen3Writes(791, [0], device), [{ offset: 8192, bytes: [1] }])
+  device[8192] = 0
+  assert.equal(gen3Writes(791, [2], device), undefined)
+  assert.deepEqual(gen3Writes(790, [1], device), [{ offset: 8192, bytes: [1] }])
+})
+
+test('Gen 3 hides MkII-only fields and choices', () => {
+  assert.equal(supportsPatchField(katana100, 'amp', 8), false)
+  assert.equal(supportsPatchField(katana100, 'amp', 2), true)
+  const amp = modelParameters(katana100, 'amp', new Uint8Array(regions.amp.length))
+  assert.equal(amp.find(({ offset }) => offset === 1)!.max, 100)
+  assert.ok(amp.some(({ label }) => label === 'Power amp variation'))
+  const reverb = modelParameters(katana100, 'reverb', new Uint8Array(regions.reverb.length)).find(
+    ({ offset }) => offset === 1,
+  )!
+  assert.deepEqual(
+    reverb.options!.map(({ value }) => value),
+    [1, 2, 4, 5, 6],
+  )
+})
+
+test('USB session edits a Katana Gen 3 through the MkII layout', async () => {
+  const { amp, temporary, notify, writes } = mockGen3()
+  const changes: [number | undefined, number[]][] = []
+  const session = await KatanaSession.connect(
+    () => assert.fail('Unexpected disconnect'),
+    (offset, data) => changes.push([offset, Array.from(data)]),
+  )
+  try {
+    assert.equal(session.model.name, 'Katana-100 Gen 3')
+    let snapshot = await session.snapshot()
+    assert.equal(snapshot.name, 'Gen 3 lead')
+    assert.equal(snapshot.patch.amp[0], 31)
+    assert.equal(snapshot.patch.mod[1], 29)
+
+    snapshot = await session.apply('amp', { 1: 45 }, snapshot)
+    assert.equal(temporary[768], 45)
+    snapshot = await session.apply('amp', { 0: 8 }, snapshot)
+    assert.deepEqual([temporary[775], temporary[777]], [1, 0])
+    snapshot = await session.apply('delay1', { 2: 1000 }, snapshot)
+    assert.deepEqual(Array.from(temporary.subarray(5121, 5125)), [0, 3, 14, 8])
+    // Mod red edits FX_DETAIL(2), not the green block.
+    const field = modelParameters(katana100, 'mod', snapshot.patch.mod).find(
+      ({ offset, options }) => offset > 1 && !options,
+    )!
+    const [write] = gen3Writes(regions.mod.base + field.offset, [33], temporary)!
+    assert.ok(write.offset >= 3840 && write.offset < 4096)
+    snapshot = await session.applyControl('mod', field.offset, 33, snapshot)
+    assert.equal(temporary[write.offset], 33)
+    await assert.rejects(session.apply('reverb', { 1: 0 }, snapshot), EditRejectedError)
+    assert.ok(writes().every((message) => message[7] === 0x20 && message[8] === 0))
+
+    notify(setData(0, [0x20, 0, 6, 0], [55], gen3ModelId))
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    assert.deepEqual(changes.at(-1), [0x22, [55]])
+
+    snapshot = await session.recall(5, snapshot.slot)
+    assert.equal(amp.channel, 5)
+    assert.equal(snapshot.slot, 5)
+  } finally {
+    session.close()
+  }
+})
+
+test('Gen 3 memories read names and write at PATCH(slot + 1)', async () => {
+  const { stored } = mockGen3()
+  const session = await KatanaSession.connect(() => assert.fail('Unexpected disconnect'))
+  try {
+    const names = await session.channelNames()
+    assert.equal(names[1], 'Stored 1')
+    const [first] = await session.captureMemories(() => {})
+    const edited = { ...first, PatchName: Array.from('Copied'.padEnd(16), (letter) => letter.charCodeAt(0)) }
+    edited.Patch_0 = first.Patch_0.slice()
+    edited.Patch_0[0x22 - 16] = 12
+    await session.writeMemory(1, edited, 'Stored 1')
+    assert.equal(stored[1][768], 12)
+    assert.equal(String.fromCharCode(...stored[1].subarray(0, 6)), 'Copied')
+  } finally {
+    session.close()
+  }
+})

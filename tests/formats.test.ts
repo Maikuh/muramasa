@@ -212,12 +212,12 @@ test('All Data Backup captures Panel, memories, and system blocks and restores r
     patches[0] = renamePatchImage(patches[0], 'Backup Panel')
     patches[8] = renamePatchImage(patches[8], 'Backup slot 8')
     system.Info = [0, 1]
-    system['SysEq(1)'][13] = 21
-    system.LineoutCustom[0] = 1
-    system.System[0x2c] = 45
-    system.System[6] = 1
-    system.Midi[0] = 4
-    system.Midi[28] = 61
+    system['SysEq(1)']![13] = 21
+    system.LineoutCustom![0] = 1
+    system.System![0x2c] = 45
+    system.System![6] = 1
+    system.Midi![0] = 4
+    system.Midi![28] = 61
     assert.ok(system.GafcSetting)
     system.GafcSetting[4] = 8
     const backup = decodeAmpBackup(encodeAmpBackup(patches, system))

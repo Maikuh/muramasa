@@ -20,7 +20,7 @@ export type KatanaFamily = 'mk1' | 'mkii' | 'gen3'
 export interface KatanaModel {
   readonly family: KatanaFamily
   readonly name: string
-  /** Model name in amp backups. Mk1 and Gen 3 names are Muramasa's own, since backups keep MkII-format patches. */
+  /** Model name in amp backups. Muramasa's own for Mk1 and Gen 3, since Tone Studio names neither model exactly. */
   readonly backupName?: string
   readonly memorySlots: readonly number[]
   readonly effectsLoop: boolean

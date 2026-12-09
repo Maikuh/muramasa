@@ -1,4 +1,5 @@
-import { katanaBackupModel } from './katana-model.ts'
+import { encodeGen3Patch, gen3FileDevice, gen3FileRevision } from './gen3-files.ts'
+import { katanaBackupModel, katanaModel } from './katana-model.ts'
 import type { KatanaFamily, KatanaModel } from './katana-model.ts'
 import { systemFields, systemRegion, systemRegions } from './mkii.ts'
 import { parameterBytes, parameterValue } from './parameter-codec.ts'
@@ -29,25 +30,32 @@ export const mk1BackupSystemLayout = [
   { key: 'Mk1Midi', base: 2 * 128 ** 2, size: 0x29 },
 ] as const
 
-// Muramasa's own blocks for Gen 3 SYSTEM settings, 256 bytes apart as on the amp.
+// Gen 3 SYSTEM blocks by their Tone Studio names, 256 bytes apart as on the amp.
 export const gen3BackupSystemLayout = [
-  { key: 'Gen3Usb', base: 256, size: 5 },
-  { key: 'Gen3GlobalEq', base: 512, size: 2 },
-  ...([1, 2, 3] as const).flatMap((preset) => [
-    { key: `Gen3GlobalEq(${preset})`, base: (2 + preset) * 256, size: 2 } as const,
-    { key: `Gen3GlobalPeq(${preset})`, base: (5 + preset) * 256, size: 11 } as const,
-    { key: `Gen3GlobalGe10(${preset})`, base: (8 + preset) * 256, size: 11 } as const,
-  ]),
-  { key: 'Gen3Lineout', base: 12 * 256, size: 3 },
-  { key: 'Gen3Lineout(1)', base: 13 * 256, size: 5 },
-  { key: 'Gen3Lineout(2)', base: 14 * 256, size: 5 },
-  { key: 'Gen3PowerAmpIn', base: 15 * 256, size: 3 },
-  { key: 'Gen3PowerAdjust', base: 16 * 256, size: 1 },
-  { key: 'Gen3Gafc', base: 17 * 256, size: 5 },
-  { key: 'Gen3MidiChannel', base: 18 * 256, size: 1 },
-  { key: 'Gen3MidiCc', base: 19 * 256, size: 19 },
-  { key: 'Gen3MidiPc', base: 20 * 256, size: 9 },
+  { key: 'USB_COM', base: 256, size: 5 },
+  { key: 'GLOBAL_COM', base: 512, size: 2 },
+  ...([1, 2, 3] as const).map(
+    (preset) => ({ key: `GLOBAL_EACH(${preset})`, base: (2 + preset) * 256, size: 2 }) as const,
+  ),
+  ...([1, 2, 3] as const).map(
+    (preset) => ({ key: `GLOBAL_PEQ(${preset})`, base: (5 + preset) * 256, size: 11 }) as const,
+  ),
+  ...([1, 2, 3] as const).map(
+    (preset) => ({ key: `GLOBAL_GE10(${preset})`, base: (8 + preset) * 256, size: 11 }) as const,
+  ),
+  { key: 'LINEOUT_COM', base: 12 * 256, size: 3 },
+  { key: 'LINEOUT(1)', base: 13 * 256, size: 5 },
+  { key: 'LINEOUT(2)', base: 14 * 256, size: 5 },
+  { key: 'POWERAMPIN', base: 15 * 256, size: 3 },
+  { key: 'POWERADJUST', base: 16 * 256, size: 1 },
+  { key: 'GAFC', base: 17 * 256, size: 5 },
+  { key: 'MIDI_COM', base: 18 * 256, size: 1 },
+  { key: 'MIDI_CC', base: 19 * 256, size: 19 },
+  { key: 'MIDI_PC', base: 20 * 256, size: 9 },
 ] as const
+// Tone Studio writes one model name for every Gen 3; Muramasa keeps the exact model alongside it.
+const gen3BackupModel = 'KATANA3'
+const exactModelKey = 'muramasaModel'
 
 export function backupLayout(model?: KatanaModel): readonly { key: BackupBlock; base: number; size: number }[] {
   if (model?.family === 'gen3') return gen3BackupSystemLayout
@@ -78,13 +86,25 @@ type BackupSettings = Partial<Record<SystemSection, Record<number, number>>>
 /** `family` is the amp the settings came from; their offsets only apply to that family. */
 export type BackupRestore = { patches: StoredTone[]; settings?: BackupSettings; family?: KatanaFamily }
 
+const systemKey = (key: string, family?: KatanaFamily) => (family === 'gen3' ? `SYSTEM%${key}` : `System%${key}`)
+
 export function encodeAmpBackup(tones: (PatchImage | null)[], image: BackupSystemImage, model?: KatanaModel) {
   const system = Object.fromEntries(
     backupLayout(model).flatMap(({ key }) => {
       const bytes = image[key]
-      return bytes ? [[`System%${key}`, bytes.map(hexByte)]] : []
+      return bytes ? [[systemKey(key, model?.family), bytes.map(hexByte)]] : []
     }),
   )
+  if (model?.family === 'gen3') {
+    return JSON.stringify({
+      system,
+      userPatch: tones.map((tone) => tone && encodeGen3Patch(tone)),
+      formatRev: gen3FileRevision,
+      device: gen3FileDevice,
+      model: gen3BackupModel,
+      [exactModelKey]: model.backupName,
+    })
+  }
   const userPatch = tones.map((tone) => tone && encodeToneStudioPatch(tone).paramSet)
   return JSON.stringify({
     system,
@@ -95,13 +115,17 @@ export function encodeAmpBackup(tones: (PatchImage | null)[], image: BackupSyste
   })
 }
 
+// Tone Studio backups do not say which Gen 3 they came from. The Artist has every setting.
+const fullGen3Model = () => katanaModel(0x09, 'gen3')
+
 export function decodeAmpBackup(text: string): BackupRestore {
-  const { patches, system, formatRev, model } = readToneStudioBackup(text)
-  const sourceModel = katanaBackupModel(model)
+  const { patches, system, formatRev, model, exactModel } = readToneStudioBackup(text)
+  const sourceModel =
+    model === gen3BackupModel ? (katanaBackupModel(exactModel) ?? fullGen3Model()) : katanaBackupModel(model)
   const image = new Map<number, number>()
   for (const { key, base, size } of backupLayout(sourceModel)) {
     if (key === 'Info') continue
-    const raw = system[`System%${key}`]
+    const raw = system[systemKey(key, sourceModel?.family)]
     if (raw === undefined) continue
     if (!Array.isArray(raw) || !raw.slice(0, size).every(isHexByte)) {
       throw new Error(`The backup has invalid ${key} settings.`)

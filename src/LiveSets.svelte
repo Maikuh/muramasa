@@ -18,6 +18,7 @@
   import { decodeMemoryBackup, patchImageName, renamePatchImage } from './lib/patch-image.ts'
   import type { PatchImage } from './lib/patch-image.ts'
   import { exportTsl, importToneStudioBackup, importTsl } from './lib/tsl.ts'
+  import { capturedFromGen3 } from './lib/gen3-files.ts'
 
   interface Props {
     model?: KatanaModel
@@ -258,6 +259,7 @@
   function setItems(set: LiveSet): MenuItem[] {
     return [
       { label: 'Rename set…', onselect: () => openRename(set.name) },
+      ...(isGen3Set(set) ? [{ label: 'Export MkII .tsl', onselect: () => downloadTsl('mkii') }] : []),
       ...(sets[0]?.id !== set.id ? [{ label: 'Move set up', onselect: () => void moveSet(-1) }] : []),
       ...(sets.at(-1)?.id !== set.id ? [{ label: 'Move set down', onselect: () => void moveSet(1) }] : []),
       ...(connected && set.patches.length === memorySlots.length
@@ -373,10 +375,14 @@
     }
   }
 
-  function downloadTsl() {
+  // Gen 3 Tone Studio files keep every color, so tones captured from a Gen 3 export in that format by default.
+  const isGen3Set = (set: LiveSet) =>
+    set.patches.length > 0 && set.patches.every(({ image }) => capturedFromGen3(image))
+
+  function downloadTsl(format: 'mkii' | 'gen3' = selected && isGen3Set(selected) ? 'gen3' : 'mkii') {
     if (!selected) return
     try {
-      download(exportTsl(selected), `${selected.name.replace(/[^\w .-]/g, '_')}.tsl`)
+      download(exportTsl(selected, format), `${selected.name.replace(/[^\w .-]/g, '_')}.tsl`)
     } catch (error) {
       status = errorMessage(error, 'Could not export the Live Set.')
     }
@@ -523,7 +529,9 @@
         </div>
         <div class="inspector-actions">
           {#if selected.patches.length}
-            <button class="button" type="button" onclick={downloadTsl}>Export .tsl</button>
+            <button class="button" type="button" onclick={() => downloadTsl()}
+              >{isGen3Set(selected) ? 'Export Gen 3 .tsl' : 'Export .tsl'}</button
+            >
           {/if}
           <MenuButton
             label="⋯"

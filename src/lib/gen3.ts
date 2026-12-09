@@ -4,7 +4,8 @@
 import { expressionInputs, expressionRanges } from './assignments.ts'
 import type { LiveBlock, Parameter } from './mkii.ts'
 import { mkiiDefaultBytes } from './original-katana-layout.ts'
-import { gen3PatchSize, patchImageLayout } from './patch-image.ts'
+import { gafcPatchLayout, gen3PatchSize, patchImageLayout, soloDelayLayout } from './patch-image.ts'
+import type { PatchImage } from './patch-image.ts'
 import type { Address } from './sysex.ts'
 
 // Gen 3 patch blocks start every 256 bytes (0x200 in address form).
@@ -185,6 +186,45 @@ if (storedBlockSizes.reduce((total, size) => total + size, 0) !== gen3PatchSize)
   throw new Error('Gen 3 stored block sizes do not match the patch image size.')
 }
 
+const numbered = (name: string, count: number) => Array.from({ length: count }, (_, index) => `${name}(${index + 1})`)
+const gafcPedalBlocks = (pedal: number) =>
+  ['FUNC', 'DETAIL', 'MIN', 'MAX'].flatMap((part) => numbered(`ASSIGN_GAFCEXPPDL${pedal}_${part}`, 2))
+/** Tone Studio's names for the stored blocks, in address order. */
+export const gen3BlockNames = [
+  'COM',
+  'OTHER',
+  'COLOR',
+  'AMP',
+  'SW',
+  ...numbered('BOOSTER', 3),
+  ...numbered('FX', 6),
+  ...numbered('FX_DETAIL', 6),
+  ...numbered('DELAY', 6),
+  ...numbered('REVERB', 3),
+  'SOLO_COM',
+  'SOLO_EQ',
+  'SOLO_DELAY',
+  'CONTOUR_COM',
+  ...numbered('CONTOUR', 3),
+  'PEDALFX_COM',
+  'PEDALFX',
+  ...numbered('EQ_EACH', 2),
+  ...numbered('EQ_PEQ', 2),
+  ...numbered('EQ_GE10', 2),
+  'NS',
+  'SENDRETURN',
+  'ASSIGN_KNOBS',
+  'ASSIGN_EXPPDL_FUNC',
+  'ASSIGN_EXPPDL_DETAIL',
+  'ASSIGN_EXPPDL_MIN',
+  'ASSIGN_EXPPDL_MAX',
+  'ASSIGN_FS',
+  ...numbered('ASSIGN_GAFCFS', 2),
+  ...[1, 2, 3].flatMap(gafcPedalBlocks),
+]
+if (gen3BlockNames.length !== storedBlockSizes.length)
+  throw new Error('Gen 3 block names do not match the block sizes.')
+
 /** The stored blocks of a Gen 3 patch, packed for a patch image. */
 export function gen3PackPatch(device: Uint8Array) {
   return gen3StoredRanges.flatMap(([from, to]) => Array.from(device.subarray(from, to)))
@@ -199,6 +239,16 @@ export function gen3UnpackPatch(packed: readonly number[]) {
     at += to - from
   }
   return device
+}
+
+const toneLayout = [...patchImageLayout, ...gafcPatchLayout, soloDelayLayout]
+
+/** A patch image from Gen 3 patch bytes, keeping every Gen 3 block alongside the MkII translation. */
+export function gen3PatchImage(device: Uint8Array): PatchImage {
+  const translated = gen3Image(device)
+  const image = { Gen3Patch: gen3PackPatch(device) } as PatchImage
+  for (const { key, base, size } of toneLayout) image[key] = Array.from(translated.subarray(base, base + size))
+  return image
 }
 
 export function gen3Colors(device: Uint8Array): Gen3Colors {

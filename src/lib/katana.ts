@@ -14,6 +14,7 @@ import {
   gen3Image,
   gen3ImageChanges,
   gen3PackPatch,
+  gen3PatchImage,
   gen3PatchAddress,
   gen3PatchLength,
   gen3ReadRanges,
@@ -821,8 +822,8 @@ export class KatanaSession {
     return this.enqueue(async () => {
       const system: BackupSystemImage = {}
       for (const { key, base, size } of backupLayout(this.model)) {
-        if ((key === 'GafcSetting' || key === 'Gen3Gafc') && !this.model.gaFc) continue
-        if ((key === 'SysPwrAdj' || key === 'Gen3PowerAdjust') && !this.model.artistControls) continue
+        if ((key === 'GafcSetting' || key === 'GAFC') && !this.model.gaFc) continue
+        if ((key === 'SysPwrAdj' || key === 'POWERADJUST') && !this.model.artistControls) continue
         const length = key === 'Midi' && !this.model.gaFc ? basicMidiLength : size
         system[key] = Array.from(await this.read(this.systemAddress(base), length))
       }
@@ -1087,11 +1088,7 @@ export class KatanaSession {
   }
 
   private async readGen3PatchImage(slot?: number) {
-    const device = await this.readGen3Device(slot)
-    const translated = gen3Image(device)
-    const image = { Gen3Patch: gen3PackPatch(device) } as PatchImage
-    for (const { key, base, size } of this.patchLayout) image[key] = Array.from(translated.subarray(base, base + size))
-    return image
+    return gen3PatchImage(await this.readGen3Device(slot))
   }
 
   /** Writes a tone captured from a Gen 3 block by block. Its name comes from the MkII name so renames apply. */

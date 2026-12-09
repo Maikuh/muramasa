@@ -1,12 +1,14 @@
 import assert from 'node:assert/strict'
 import { test } from 'bun:test'
 import { EditRejectedError, KatanaSession } from '../src/lib/katana.ts'
-import { gen3Image, gen3PatchAddress, gen3ReadRanges, gen3Writes } from '../src/lib/gen3.ts'
+import { gen3Image, gen3PatchAddress, gen3PatchImage, gen3ReadRanges, gen3Writes } from '../src/lib/gen3.ts'
+import { liveSetLibrary } from '../src/lib/live-sets.ts'
+import { exportTsl, importTsl } from '../src/lib/tsl.ts'
 import { gen3SystemOffsets, modelParameters, regions, supportsPatchField, systemFields } from '../src/lib/mkii.ts'
 import { katanaModel } from '../src/lib/katana-model.ts'
 import { gen3ModelId, setData } from '../src/lib/sysex.ts'
 import { decodeAmpBackup, encodeAmpBackup } from '../src/lib/amp-backup.ts'
-import { gen3PatchSize, renamePatchImage } from '../src/lib/patch-image.ts'
+import { gen3PatchSize, patchImageName, renamePatchImage } from '../src/lib/patch-image.ts'
 import { gen3Patch, mockGen3 } from './support/mock-gen3.ts'
 import { restoreMidiGlobals } from './support/mock-amp.ts'
 
@@ -164,9 +166,17 @@ test('Gen 3 amp backups keep Gen 3 settings', async () => {
   const session = await KatanaSession.connect(() => assert.fail('Unexpected disconnect'))
   try {
     const image = await session.captureAmpBackup(() => {})
-    assert.deepEqual(image.system.Gen3Lineout, [1, 1, 1])
-    image.system.Gen3Lineout![1] = 0
-    const backup = decodeAmpBackup(encodeAmpBackup(image.patches, image.system, image.model))
+    assert.deepEqual(image.system.LINEOUT_COM, [1, 1, 1])
+    image.system.LINEOUT_COM![1] = 0
+    const encoded = encodeAmpBackup(image.patches, image.system, image.model)
+    const file = JSON.parse(encoded)
+    assert.equal(file.device, 'KATANA Gen3')
+    assert.equal(file.model, 'KATANA3')
+    assert.deepEqual(file.system['SYSTEM%LINEOUT_COM'], ['01', '00', '01'])
+    assert.equal(file.userPatch[0]['PATCH%COM'].length, 16)
+    assert.equal(file.userPatch[0]['PATCH%FX_DETAIL(1)'].length, 225)
+    assert.equal(Object.keys(file.userPatch[0]).length, 78)
+    const backup = decodeAmpBackup(encoded)
     assert.equal(backup.family, 'gen3')
     assert.deepEqual(backup.patches[0].image.Gen3Patch, image.patches[0]!.Gen3Patch)
     assert.equal(backup.settings?.lineOut?.[gen3SystemOffsets.airFeel], 0)
@@ -193,4 +203,54 @@ test('Gen 3 assignments map functions, parameters and pedal ranges', () => {
   assert.deepEqual(gen3Writes(base, [2], device), [{ offset: 47 * 256, bytes: [3] }])
   assert.equal(supportsPatchField(katana100, 'assignments', 0), true)
   assert.equal(supportsPatchField(katana100, 'assignments', 1098), true)
+})
+
+test('Gen 3 Live Sets use the Gen 3 Tone Studio format', () => {
+  const tone = gen3PatchImage(gen3Patch('Lead'))
+  const set = { id: 'set', name: 'Gig', patches: [{ id: 'p', image: renamePatchImage(tone, 'Solo') }] }
+  const file = JSON.parse(exportTsl(set, 'gen3'))
+  assert.equal(file.device, 'KATANA Gen3')
+  assert.equal(file.formatRev, '0000')
+  assert.equal(
+    String.fromCharCode(...file.data[0][0].paramSet['PATCH%COM'].slice(0, 4).map((b: string) => parseInt(b, 16))),
+    'Solo',
+  )
+
+  const imported = importTsl(JSON.stringify(file), 'fallback')
+  assert.equal(imported.name, 'Gig')
+  assert.equal(patchImageName(imported.patches[0].image), 'Solo')
+  assert.deepEqual(imported.patches[0].image.Gen3Patch!.slice(16), tone.Gen3Patch!.slice(16))
+
+  const mkii = JSON.parse(exportTsl(set))
+  assert.equal(mkii.device, 'KATANA MkII')
+  assert.ok(!Object.keys(mkii.data[0][0].paramSet).some((key) => key.includes('Gen3')))
+  const { Gen3Patch: _, ...translated } = tone
+  assert.throws(() => exportTsl({ ...set, patches: [{ id: 'p', image: translated }] }, 'gen3'), /not captured/)
+})
+
+test('Live Sets store Gen 3 blocks as base64', async () => {
+  const storage = new Map<string, string>()
+  const globals = globalThis as unknown as Record<string, unknown>
+  const previous = { localStorage: globals.localStorage, locks: Object.getOwnPropertyDescriptor(navigator, 'locks') }
+  globals.localStorage = {
+    getItem: (key: string) => storage.get(key) ?? null,
+    setItem: (key: string, value: string) => void storage.set(key, value),
+  }
+  Object.defineProperty(navigator, 'locks', {
+    configurable: true,
+    value: { request: (_: string, task: () => unknown) => Promise.resolve(task()) },
+  })
+  try {
+    const tone = gen3PatchImage(gen3Patch('Lead'))
+    const set = { id: 'set', name: 'Gig', patches: [{ id: 'p', image: tone }] }
+    await liveSetLibrary.save(liveSetLibrary.read(), [set])
+    const raw = storage.get('muramasa.live-sets.v1')!
+    assert.equal(typeof JSON.parse(raw)[0].patches[0].image.Gen3Patch, 'string')
+    assert.ok(raw.length < 8000)
+    assert.deepEqual(liveSetLibrary.read().items[0].patches[0].image.Gen3Patch, tone.Gen3Patch)
+  } finally {
+    globals.localStorage = previous.localStorage
+    if (previous.locks) Object.defineProperty(navigator, 'locks', previous.locks)
+    else delete (navigator as unknown as Record<string, unknown>).locks
+  }
 })

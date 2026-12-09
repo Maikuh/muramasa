@@ -7,6 +7,7 @@
   import { patchImageName } from './lib/patch-image.ts'
   import type { PatchImage } from './lib/patch-image.ts'
   import { exportTsl, importTsl } from './lib/tsl.ts'
+  import { capturedFromGen3 } from './lib/gen3-files.ts'
   import MenuButton from './MenuButton.svelte'
   import PatchWarnings from './PatchWarnings.svelte'
 
@@ -80,7 +81,8 @@
       const image = await oncapture(slot)
       const patchName = patchImageName(image) || 'Untitled'
       const filename = `${channel} - ${patchName.replace(/[^\w .-]/g, '_')}.tsl`
-      download(exportTsl({ id: channel, name: patchName, patches: [{ id: channel, image }] }), filename)
+      const set = { id: channel, name: patchName, patches: [{ id: channel, image }] }
+      download(exportTsl(set, capturedFromGen3(image) ? 'gen3' : 'mkii'), filename)
       onstatus(`Exported ${channel} as ${filename}.`)
     } catch (error) {
       onstatus(errorMessage(error, 'Could not export the patch.'))

@@ -38,6 +38,18 @@ export function mockGen3() {
   const amp = { channel: 1, sent: [] as number[][] }
   const temporary = gen3Patch('Gen 3 lead')
   const stored = Array.from({ length: 10 }, (_, index) => gen3Patch(`Stored ${index}`))
+  const system = new Uint8Array(21 * 256)
+  // Global EQ on with preset Red, whose graphic EQ is selected.
+  system.set([1, 1], 512)
+  system.set([1, 1], 1024)
+  system.set([24, 24, 30], 2560)
+  // Line out: custom memory 2, Air Feel Live, custom mic on.
+  system.set([1, 1, 1], 3072)
+  system.set([2, 10, 5, 20, 40], 3584)
+  system.set([20, 50, 25, 0, 50], 256)
+  system[4608] = 3
+  system.set([15, 16, 17, 18, 19, 20, 21, 22, 23, 24], 4864)
+  system.set([4, 0, 1, 2, 3, 5, 6, 7, 8], 5120)
 
   const input = new Port()
   const output = new Port()
@@ -59,8 +71,9 @@ export function mockGen3() {
     // PATCH(n) sits n × 16 × 128² above the temporary patch at 20 00 00 00.
     const fromPatch = (high - 0x20) * 128 ** 3 + middle * 128 ** 2 + low * 128 + offset
     const index = Math.floor(fromPatch / (16 * 128 ** 2))
-    const memory = high >= 0x20 && high < 0x30 ? (index ? stored[index - 1] : temporary) : undefined
-    const linear = fromPatch % (16 * 128 ** 2)
+    const patch = high >= 0x20 && high < 0x30 ? (index ? stored[index - 1] : temporary) : undefined
+    const memory = high === 0x10 ? system : patch
+    const linear = high === 0x10 ? middle * 128 ** 2 + low * 128 + offset : fromPatch % (16 * 128 ** 2)
     if (bytes[6] === 0x11) {
       const size = unpack7(Uint8Array.from(payload))
       let data: number[]
@@ -89,6 +102,7 @@ export function mockGen3() {
     amp,
     temporary,
     stored,
+    system,
     notify: reply,
     writes: () => amp.sent.filter((message) => message[6] === 0x12 && message[7] >= 0x20 && message[7] < 0x30),
   }

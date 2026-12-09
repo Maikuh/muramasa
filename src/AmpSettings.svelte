@@ -1,7 +1,7 @@
 <script lang="ts">
   import ParameterControls from './ParameterControls.svelte'
   import type { KatanaModel } from './lib/katana-model.ts'
-  import { eqPresetBases, micPresetBases, systemFields, systemOffsets } from './lib/mkii.ts'
+  import { eqPresetBases, gen3SystemOffsets, micPresetBases, systemFields, systemOffsets } from './lib/mkii.ts'
   import { parameterValue } from './lib/parameter-codec.ts'
   import type { Parameter, SystemSection, SystemSettings } from './lib/mkii.ts'
 
@@ -64,8 +64,35 @@
     return pending[section]?.[offset] ?? settings[section][offset]
   }
 
+  function gen3VisibleFields(section: SystemSection, fields: Parameter[]) {
+    const offsets = gen3SystemOffsets
+    if (section === 'globalEq') {
+      const preset = displayByte(section, offsets.eqPreset)
+      const each = offsets.eqEach[preset]
+      const bands = displayByte(section, each + 1) === 1 ? offsets.eqGraphic[preset] : offsets.eqParametric[preset]
+      return fields.filter(
+        ({ offset }) =>
+          offset === offsets.eqSwitch ||
+          offset === offsets.eqPreset ||
+          offset === each ||
+          offset === each + 1 ||
+          (offset >= bands && offset < bands + 11),
+      )
+    }
+    if (section !== 'lineOut') return fields
+    const custom = displayByte(section, offsets.customSwitch) === 1
+    const mic = offsets.mics[displayByte(section, offsets.customPreset)]
+    return fields.filter(
+      ({ offset }) =>
+        offset === offsets.customSwitch ||
+        offset === (custom ? offsets.customPreset : offsets.airFeel) ||
+        (custom && offset >= mic && offset < mic + 5),
+    )
+  }
+
   function visibleFields(section: SystemSection) {
     const fields = systemFields(section, model)
+    if (model?.family === 'gen3') return gen3VisibleFields(section, fields)
     if (model?.family === 'mk1') {
       if (section !== 'globalEq') return fields
       // Offsets 1–11 are the parametric bands, 14 onward the graphic EQ.

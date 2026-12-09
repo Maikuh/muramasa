@@ -2,9 +2,10 @@ import assert from 'node:assert/strict'
 import { test } from 'bun:test'
 import { EditRejectedError, KatanaSession } from '../src/lib/katana.ts'
 import { gen3Image, gen3PatchAddress, gen3ReadRanges, gen3Writes } from '../src/lib/gen3.ts'
-import { modelParameters, regions, supportsPatchField } from '../src/lib/mkii.ts'
+import { gen3SystemOffsets, modelParameters, regions, supportsPatchField, systemFields } from '../src/lib/mkii.ts'
 import { katanaModel } from '../src/lib/katana-model.ts'
 import { gen3ModelId, setData } from '../src/lib/sysex.ts'
+import { decodeAmpBackup, encodeAmpBackup } from '../src/lib/amp-backup.ts'
 import { gen3Patch, mockGen3 } from './support/mock-gen3.ts'
 import { restoreMidiGlobals } from './support/mock-amp.ts'
 
@@ -117,6 +118,46 @@ test('Gen 3 memories read names and write at PATCH(slot + 1)', async () => {
     await session.writeMemory(1, edited, 'Stored 1')
     assert.equal(stored[1][768], 12)
     assert.equal(String.fromCharCode(...stored[1].subarray(0, 6)), 'Copied')
+  } finally {
+    session.close()
+  }
+})
+
+test('Gen 3 amp settings read and write in SYSTEM blocks', async () => {
+  const { system } = mockGen3()
+  const session = await KatanaSession.connect(() => assert.fail('Unexpected disconnect'))
+  try {
+    const settings = await session.settings()
+    assert.equal(settings.globalEq[gen3SystemOffsets.eqPreset], 1)
+    assert.equal(settings.globalEq[gen3SystemOffsets.eqGraphic[1] + 2], 30)
+    assert.equal(settings.lineOut[gen3SystemOffsets.mics[1] + 3], 20)
+    assert.equal(settings.usbAudio[1], 50)
+    assert.equal(settings.midi[0], 3)
+    const ccs = systemFields('midi', katana100).filter(({ offset }) => offset >= 256 && offset < 512)
+    assert.equal(ccs.length, 19)
+    await session.applySettings('lineOut', { [gen3SystemOffsets.airFeel]: 2 }, settings.lineOut)
+    assert.equal(system[3073], 2)
+    await session.applySettings('midi', { 256: 40 }, settings.midi)
+    assert.equal(system[4864], 40)
+    await session.applySettings('powerAmpIn', { 2: 5 }, settings.powerAmpIn)
+    assert.equal(system[3842], 25)
+  } finally {
+    session.close()
+  }
+})
+
+test('Gen 3 amp backups keep Gen 3 settings', async () => {
+  const { system } = mockGen3()
+  const session = await KatanaSession.connect(() => assert.fail('Unexpected disconnect'))
+  try {
+    const image = await session.captureAmpBackup(() => {})
+    assert.deepEqual(image.system.Gen3Lineout, [1, 1, 1])
+    image.system.Gen3Lineout![1] = 0
+    const backup = decodeAmpBackup(encodeAmpBackup(image.patches, image.system, image.model))
+    assert.equal(backup.family, 'gen3')
+    assert.equal(backup.settings?.lineOut?.[gen3SystemOffsets.airFeel], 0)
+    await session.restoreAmpBackup(backup, await session.channelNames(), () => {})
+    assert.equal(system[3073], 0)
   } finally {
     session.close()
   }

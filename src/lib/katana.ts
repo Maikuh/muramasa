@@ -705,7 +705,12 @@ export class KatanaSession {
     return this.readRegion({ ...region, length }, this.system)
   }
 
-  private system: PatchReader = (offset, size) => this.read(systemAddress(offset), size)
+  private system: PatchReader = (offset, size) => this.read(this.systemAddress(offset), size)
+
+  private systemAddress(offset: number): Address {
+    const [, high, middle, low] = systemAddress(offset)
+    return this.gen3 ? [0x10, high, middle, low] : [0, high, middle, low]
+  }
 
   private async sendParameter(address: Address, bytes: number[], slot?: number) {
     const wait = this.lastParameterWrite + parameterWriteIntervalMs - performance.now()
@@ -746,7 +751,7 @@ export class KatanaSession {
       throw new Error('The amp settings changed. Read settings again.')
     }
     for (const { field, value, bytes } of edits) {
-      await this.writeParameter(systemAddress(region.base + field.offset), field, bytes, value)
+      await this.writeParameter(this.systemAddress(region.base + field.offset), field, bytes, value)
     }
     const verified = await this.readSystemRegion(section)
     if (edits.some(({ field, value }) => parameterValue(verified, field) !== value)) {
@@ -776,10 +781,10 @@ export class KatanaSession {
     return this.enqueue(async () => {
       const system: BackupSystemImage = {}
       for (const { key, base, size } of backupLayout(this.model)) {
-        if (key === 'GafcSetting' && !this.model.gaFc) continue
-        if (key === 'SysPwrAdj' && !this.model.artistControls) continue
+        if ((key === 'GafcSetting' || key === 'Gen3Gafc') && !this.model.gaFc) continue
+        if ((key === 'SysPwrAdj' || key === 'Gen3PowerAdjust') && !this.model.artistControls) continue
         const length = key === 'Midi' && !this.model.gaFc ? basicMidiLength : size
-        system[key] = Array.from(await this.read(systemAddress(base), length))
+        system[key] = Array.from(await this.read(this.systemAddress(base), length))
       }
       const slots = [0, ...this.model.memorySlots]
       const tones = await this.readStoredTones(slots, onRead)

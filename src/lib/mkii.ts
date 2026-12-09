@@ -702,10 +702,111 @@ const mk1SystemRegions: Partial<Record<SystemSection, Region>> = {
 }
 const emptyRegion: Region = { base: 0, length: 0, fields: [] }
 
+// Gen 3 settings live in SYSTEM (10 00 xx xx) with one block every 256 bytes.
+const gen3Block = (index: number) => index * 256
+const gen3EqPresets = [0, 1, 2] as const
+export const gen3SystemOffsets = {
+  eqSwitch: gen3Block(2),
+  eqPreset: gen3Block(2) + 1,
+  eqEach: gen3EqPresets.map((preset) => gen3Block(3 + preset)),
+  eqParametric: gen3EqPresets.map((preset) => gen3Block(6 + preset)),
+  eqGraphic: gen3EqPresets.map((preset) => gen3Block(9 + preset)),
+  customPreset: gen3Block(12),
+  airFeel: gen3Block(12) + 1,
+  customSwitch: gen3Block(12) + 2,
+  mics: [gen3Block(13), gen3Block(14)],
+} as const
+export const gen3MidiCcOffset = 256
+export const gen3MidiProgramOffset = 512
+const gen3MidiCcTargets = [
+  ...midiCcTargets.slice(0, 9),
+  'GA-FC EXP 3',
+  ...midiCcTargets.slice(9),
+  'GA-FC FS 3',
+  ...midiGafcTargets.filter((label) => label.startsWith('Expand')),
+]
+const gen3SystemRegions: Record<SystemSection, Region> = {
+  globalEq: {
+    base: 0,
+    length: gen3Block(12),
+    spans: [
+      [gen3SystemOffsets.eqSwitch, 2],
+      ...gen3EqPresets.flatMap((preset) => [
+        [gen3SystemOffsets.eqEach[preset], 2] as const,
+        [gen3SystemOffsets.eqParametric[preset], 11] as const,
+        [gen3SystemOffsets.eqGraphic[preset], 11] as const,
+      ]),
+    ],
+    fields: [
+      ...gen3EqPresets.flatMap((preset) => {
+        const each = gen3SystemOffsets.eqEach[preset]
+        return [
+          { ...systemRegions.globalEq.fields[1], offset: each },
+          { ...systemRegions.globalEq.fields[0], offset: each + 1 },
+          ...eqBands(0).map((field) => ({
+            ...field,
+            offset:
+              field.offset < 13
+                ? gen3SystemOffsets.eqParametric[preset] + field.offset - 2
+                : gen3SystemOffsets.eqGraphic[preset] + field.offset - 13,
+          })),
+        ]
+      }),
+      menu('Global EQ preset', gen3SystemOffsets.eqPreset, options(['Green', 'Red', 'Orange'])),
+      menu('Global EQ', gen3SystemOffsets.eqSwitch, switchOptions),
+    ],
+  },
+  lineOut: {
+    base: 0,
+    length: gen3Block(15),
+    spans: [[gen3SystemOffsets.customPreset, 3], ...gen3SystemOffsets.mics.map((offset) => [offset, 5] as const)],
+    fields: [
+      ...gen3SystemOffsets.mics.flatMap((offset): Parameter[] => [
+        ...systemRegions.lineOut.fields
+          .slice(0, 3)
+          .map((field) => ({ ...field, offset: offset + field.offset - 0x92 })),
+        { ...dial('Ambience pre-delay', offset + 3), unit: 'ms' },
+        dial('Ambience level', offset + 4),
+      ]),
+      { ...systemRegions.lineOut.fields[6], offset: gen3SystemOffsets.airFeel },
+      { ...systemRegions.lineOut.fields[7], offset: gen3SystemOffsets.customPreset },
+      { ...systemRegions.lineOut.fields[8], offset: gen3SystemOffsets.customSwitch },
+    ],
+  },
+  powerAmpIn: { ...systemRegions.powerAmpIn, base: gen3Block(15) },
+  usbAudio: {
+    base: gen3Block(1),
+    length: 5,
+    fields: [
+      db('To effects', 0, 20),
+      usbPercent('Effect output', 1),
+      usbPercent('Mix level', 2),
+      usbPercent('Dry output', 4),
+      menu('USB loopback', 3, switchOptions),
+    ],
+  },
+  midi: {
+    base: gen3Block(18),
+    length: gen3MidiProgramOffset + midiTargets.length,
+    spans: [
+      [0, 1],
+      [gen3MidiCcOffset, gen3MidiCcTargets.length],
+      [gen3MidiProgramOffset, midiTargets.length],
+    ],
+    fields: [
+      systemRegions.midi.fields[0],
+      ...midiTargets.map((label, index) => menu(`${label} program`, gen3MidiProgramOffset + index, midiPrograms)),
+      ...gen3MidiCcTargets.map((label, index) => menu(`${label} CC`, gen3MidiCcOffset + index, midiCCs)),
+    ],
+  },
+  gafc: { ...systemRegions.gafc, base: gen3Block(17) },
+  powerControl: { ...systemRegions.powerControl, base: gen3Block(16) },
+}
+
 /** Where the amp keeps a settings section. Sections the model lacks have no fields. */
 export function systemRegion(section: SystemSection, model?: KatanaModel): Region {
   if (model?.family === 'mk1') return mk1SystemRegions[section] ?? emptyRegion
-  if (model?.family === 'gen3') return emptyRegion
+  if (model?.family === 'gen3') return gen3SystemRegions[section]
   return systemRegions[section]
 }
 
@@ -717,6 +818,14 @@ export function systemFields(section: SystemSection, model?: KatanaModel): Param
       if (offset >= mk1MidiProgramOffset) return hasSlot(model, offset - mk1MidiProgramOffset)
       if (offset === mk1MidiCcOffset + 3) return model.effectsLoop
       if (offset >= mk1MidiCcOffset + 5) return model.gaFc
+      return true
+    })
+  }
+  if (model?.family === 'gen3' && section === 'midi') {
+    return fields.filter(({ offset }) => {
+      if (offset >= gen3MidiProgramOffset) return hasSlot(model, offset - gen3MidiProgramOffset)
+      if (offset === gen3MidiCcOffset + 5) return model.effectsLoop
+      if (offset >= gen3MidiCcOffset + 7) return model.gaFc
       return true
     })
   }

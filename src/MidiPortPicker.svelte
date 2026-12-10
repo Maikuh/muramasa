@@ -1,7 +1,7 @@
 <script lang="ts">
   import { onMount } from 'svelte'
   import type { PendingPortRequest } from './lib/usb-connection.svelte.ts'
-  import type { MidiPortOption } from './lib/katana.ts'
+  import type { MidiPortOption } from './lib/midi-ports.ts'
 
   let { request }: { request: PendingPortRequest } = $props()
   let dialog: HTMLDialogElement

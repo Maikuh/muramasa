@@ -2,6 +2,7 @@
 // MkII patch offsets and Gen 3 patch offsets. Gen 3 keeps a parameter block per effect color, so
 // most effect offsets follow the colors selected in the patch.
 import { expressionInputs, expressionRanges } from './assignments.ts'
+import { oneOf, restrictField, valueOptions } from './field-options.ts'
 import type { LiveBlock, Parameter } from './mkii.ts'
 import { mkiiDefaultBytes } from './original-katana-layout.ts'
 import { gafcPatchLayout, gen3PatchSize, patchImageLayout, patchImageLength, soloDelayLayout } from './patch-image.ts'
@@ -419,8 +420,7 @@ export function gen3TemporaryOffset(address: Address) {
   return address[1] * 128 ** 2 + address[2] * 128 + address[3]
 }
 
-const options = (entries: [number, string][]) => entries.map(([value, label]) => ({ value, label }))
-const gen3AmpTypes = options([
+const gen3AmpTypes = valueOptions([
   [1, 'Acoustic'],
   [8, 'Clean'],
   [11, 'Crunch'],
@@ -433,15 +433,6 @@ const gen3AmpTypes = options([
   [32, 'Brown variation'],
 ])
 
-function restrict(field: Parameter, allowed: readonly number[], labels: Record<number, string> = {}) {
-  const kept = field.options!.filter(({ value }) => allowed.includes(value))
-  return {
-    ...field,
-    max: Math.max(...kept.map(({ value }) => value)),
-    options: kept.map((option) => (labels[option.value] ? { ...option, label: labels[option.value] } : option)),
-  }
-}
-
 /** Gen 3 fields with no MkII counterpart. */
 export const gen3AmpFields: Parameter[] = [
   { label: 'Resonance', offset: gen3AmpOffsets.resonance, min: 0, max: 100 },
@@ -450,7 +441,7 @@ export const gen3AmpFields: Parameter[] = [
     offset: gen3AmpOffsets.powerAmpVariation,
     min: 0,
     max: 1,
-    options: options([
+    options: valueOptions([
       [0, 'Off'],
       [1, 'On'],
     ]),
@@ -472,13 +463,13 @@ export function gen3Field(block: LiveBlock, field: Parameter): Parameter {
   if (block === 'amp' && offset === 1) return { ...field, max: 100 }
   if (!field.options) return field
   if (block === 'amp' && offset === 0) return { ...field, max: 32, options: gen3AmpTypes }
-  if (block === 'boost' && offset === 1) return restrict(field, boostTypes)
-  if ((block === 'mod' || block === 'fx') && offset === 1) return restrict(field, effectTypes)
-  if ((block === 'delay1' || block === 'delay2') && offset === 1) return restrict(field, delayTypes)
-  if (block === 'reverb' && offset === 1) return restrict(field, reverbTypes, { 2: 'Hall' })
+  if (block === 'boost' && offset === 1) return restrictField(field, oneOf(boostTypes))
+  if ((block === 'mod' || block === 'fx') && offset === 1) return restrictField(field, oneOf(effectTypes))
+  if ((block === 'delay1' || block === 'delay2') && offset === 1) return restrictField(field, oneOf(delayTypes))
+  if (block === 'reverb' && offset === 1) return restrictField(field, oneOf(reverbTypes), { 2: 'Hall' })
   if (block === 'colors') {
     const table = colorTypeTables[offset - (offset % 3)]
-    if (offset < 18 && table) return restrict(field, table, table === reverbTypes ? { 2: 'Hall' } : {})
+    if (offset < 18 && table) return restrictField(field, oneOf(table), table === reverbTypes ? { 2: 'Hall' } : {})
   }
   return field
 }

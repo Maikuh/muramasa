@@ -1,5 +1,6 @@
 // Original Katana (Mk1) support. The editor works in MkII patch layout, so this module
 // translates between MkII patch offsets and Mk1 temporary-patch offsets (60 00 xx xx).
+import { oneOf, restrictField, valueOptions } from './field-options.ts'
 import type { LiveBlock, Parameter } from './mkii.ts'
 import { mkiiDefaultBytes } from './original-katana-layout.ts'
 import { patchImageLayout, patchImageLength } from './patch-image.ts'
@@ -125,17 +126,15 @@ export function mk1Runs(start: number, end: number) {
   return pieces
 }
 
-const options = (entries: [number, string][]) => entries.map(([value, label]) => ({ value, label }))
-
 const ampTypes = [
-  ...options([
+  ...valueOptions([
     [1, 'Acoustic'],
     [8, 'Clean'],
     [11, 'Crunch'],
     [24, 'Lead'],
     [23, 'Brown'],
   ]).map((option) => ({ ...option, group: 'Stock' })),
-  ...options([
+  ...valueOptions([
     [0, 'Natural Clean'],
     [2, 'Combo Crunch'],
     [3, 'Stack Crunch'],
@@ -166,30 +165,20 @@ const ampTypes = [
 const reverbTypes = [1, 3, 4, 5, 6]
 const colorModelLimits: Readonly<Record<number, number>> = { 0: 20, 3: 31, 6: 31, 9: 9, 15: 9 }
 
-function restrict(field: Parameter, allowed: (value: number) => boolean, labels: Record<number, string> = {}) {
-  const kept = field.options!.filter(({ value }) => allowed(value))
-  return {
-    ...field,
-    max: Math.max(...kept.map(({ value }) => value)),
-    options: kept.map((option) => (labels[option.value] ? { ...option, label: labels[option.value] } : option)),
-  }
-}
-
 /** The MkII field as the Mk1 offers it: the same encoding with fewer choices. */
 export function mk1Field(block: LiveBlock, field: Parameter): Parameter {
   if (!field.options) return field
   const { offset } = field
   if (block === 'amp' && offset === 0) return { ...field, max: 27, options: ampTypes }
-  if (block === 'boost' && offset === 1) return restrict(field, (value) => value <= 20)
+  if (block === 'boost' && offset === 1) return restrictField(field, (value) => value <= 20)
   // Pedal Bend is MkII only.
-  if ((block === 'mod' || block === 'fx') && offset === 1) return restrict(field, (value) => value !== 40)
-  if (block === 'reverb' && offset === 1) return restrict(field, (value) => reverbTypes.includes(value), { 3: 'Hall' })
-  if (block === 'routing' && offset === 0)
-    return restrict(field, (value) => valueTables.get(chainOffset)!.includes(value))
+  if ((block === 'mod' || block === 'fx') && offset === 1) return restrictField(field, (value) => value !== 40)
+  if (block === 'reverb' && offset === 1) return restrictField(field, oneOf(reverbTypes), { 3: 'Hall' })
+  if (block === 'routing' && offset === 0) return restrictField(field, oneOf(valueTables.get(chainOffset)!))
   if (block === 'colors') {
     const limit = colorModelLimits[offset - (offset % 3)]
-    if (offset >= 12 && offset < 15) return restrict(field, (value) => reverbTypes.includes(value), { 3: 'Hall' })
-    if (limit !== undefined) return restrict(field, (value) => value <= limit && value !== 40)
+    if (offset >= 12 && offset < 15) return restrictField(field, oneOf(reverbTypes), { 3: 'Hall' })
+    if (limit !== undefined) return restrictField(field, (value) => value <= limit && value !== 40)
   }
   return field
 }

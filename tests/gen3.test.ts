@@ -4,14 +4,8 @@ import { EditRejectedError, KatanaSession } from '../src/lib/katana.ts'
 import { gen3Image, gen3PatchAddress, gen3PatchImage, gen3ReadRanges, gen3Writes } from '../src/lib/gen3.ts'
 import { liveSetLibrary } from '../src/lib/live-sets.ts'
 import { exportTsl, importTsl } from '../src/lib/tsl.ts'
-import {
-  effectColorLayout,
-  gen3SystemOffsets,
-  modelParameters,
-  regions,
-  supportsPatchField,
-  systemFields,
-} from '../src/lib/mkii.ts'
+import { effectColorLayout, modelParameters, regions, supportsPatchField } from '../src/lib/mkii.ts'
+import { gen3SystemOffsets, systemFields } from '../src/lib/system-settings.ts'
 import { katanaModel } from '../src/lib/katana-model.ts'
 import { gen3ModelId, setData } from '../src/lib/sysex.ts'
 import { decodeAmpBackup, encodeAmpBackup } from '../src/lib/amp-backup.ts'

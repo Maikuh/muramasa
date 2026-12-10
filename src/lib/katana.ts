@@ -44,7 +44,6 @@ import { channels, hasSlot, katanaModel } from './katana-model.ts'
 import type { KatanaModel } from './katana-model.ts'
 import {
   algorithmParameters,
-  basicMidiLength,
   bypassOffset,
   controlNeedsFullPatch,
   expressionRangeAssignment,
@@ -53,11 +52,11 @@ import {
   modelParameters,
   regions,
   supportsPatchField,
-  systemFields,
-  systemRegion,
 } from './mkii.ts'
+import { basicMidiLength, systemFields, systemRegion } from './system-settings.ts'
 import { parameterBytes, parameterValue, patchAddress, systemAddress } from './parameter-codec.ts'
-import type { BypassBlock, LiveBlock, Parameter, Patch, Region, SystemSection, SystemSettings } from './mkii.ts'
+import type { BypassBlock, LiveBlock, Parameter, Patch, Region } from './mkii.ts'
+import type { SystemSection, SystemSettings } from './system-settings.ts'
 import { backupLayout, backupSettingSections, backupSettingTitles } from './amp-backup.ts'
 import type { BackupRestore, BackupSystemImage } from './amp-backup.ts'
 import {

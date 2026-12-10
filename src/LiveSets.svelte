@@ -15,7 +15,7 @@
   import { libraryId, liveSetLibrary } from './lib/live-sets.ts'
   import { LibraryConflictError } from './lib/stored-library.ts'
   import type { LiveSet } from './lib/live-sets.ts'
-  import { systemFields } from './lib/mkii.ts'
+  import { systemFields } from './lib/system-settings.ts'
   import { decodeMemoryBackup, patchImageName, renamePatchImage } from './lib/patch-image.ts'
   import type { PatchImage } from './lib/patch-image.ts'
   import { exportTsl, importToneStudioBackup, importTsl } from './lib/tsl.ts'

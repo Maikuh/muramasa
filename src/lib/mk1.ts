@@ -1,6 +1,6 @@
 // Original Katana (Mk1) support. The editor works in MkII patch layout, so this module
 // translates between MkII patch offsets and Mk1 temporary-patch offsets (60 00 xx xx).
-import { oneOf, restrictField, valueOptions } from './field-options.ts'
+import { oneOf, restrictField, valueOptions } from './fields.ts'
 import type { LiveBlock, Parameter } from './mkii.ts'
 import { mkiiDefaultBytes } from './original-katana-layout.ts'
 import { patchImageLayout, patchImageLength } from './patch-image.ts'

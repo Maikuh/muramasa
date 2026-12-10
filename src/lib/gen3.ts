@@ -2,7 +2,7 @@
 // MkII patch offsets and Gen 3 patch offsets. Gen 3 keeps a parameter block per effect color, so
 // most effect offsets follow the colors selected in the patch.
 import { expressionInputs, expressionRanges } from './assignments.ts'
-import { oneOf, restrictField, valueOptions } from './field-options.ts'
+import { oneOf, restrictField, valueOptions } from './fields.ts'
 import type { LiveBlock, Parameter } from './mkii.ts'
 import { mkiiDefaultBytes } from './original-katana-layout.ts'
 import { gafcPatchLayout, gen3PatchSize, patchImageLayout, patchImageLength, soloDelayLayout } from './patch-image.ts'

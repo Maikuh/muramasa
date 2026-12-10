@@ -4,7 +4,14 @@ import { EditRejectedError, KatanaSession } from '../src/lib/katana.ts'
 import { gen3Image, gen3PatchAddress, gen3PatchImage, gen3ReadRanges, gen3Writes } from '../src/lib/gen3.ts'
 import { liveSetLibrary } from '../src/lib/live-sets.ts'
 import { exportTsl, importTsl } from '../src/lib/tsl.ts'
-import { gen3SystemOffsets, modelParameters, regions, supportsPatchField, systemFields } from '../src/lib/mkii.ts'
+import {
+  effectColorLayout,
+  gen3SystemOffsets,
+  modelParameters,
+  regions,
+  supportsPatchField,
+  systemFields,
+} from '../src/lib/mkii.ts'
 import { katanaModel } from '../src/lib/katana-model.ts'
 import { gen3ModelId, setData } from '../src/lib/sysex.ts'
 import { decodeAmpBackup, encodeAmpBackup } from '../src/lib/amp-backup.ts'
@@ -99,6 +106,16 @@ test('USB session edits a Katana Gen 3 through the MkII layout', async () => {
     notify(setData(0, [0x20, 0, 6, 0], [55], gen3ModelId))
     await new Promise((resolve) => setTimeout(resolve, 0))
     assert.deepEqual(changes.at(-1), [0x22, [55]])
+
+    const reported = changes.length
+    notify(setData(0, [0x10, 0, 2, 0], [1], gen3ModelId))
+    notify(setData(0, [0, 0, 0, 0], [0, 3], gen3ModelId))
+    // A color switch reports only the selector. Patch sync rereads the whole patch for it.
+    notify(setData(0, [0x20, 0, 4, 1], [0], gen3ModelId))
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    const [channel, ...color] = changes.slice(reported)
+    assert.deepEqual(channel, [undefined, [0, 3]], 'A system report should be ignored and a channel report passed on')
+    assert.deepEqual(color, [[regions.colors.base + effectColorLayout.mod.selector, [0]]])
 
     snapshot = await session.recall(5, snapshot.slot)
     assert.equal(amp.channel, 5)

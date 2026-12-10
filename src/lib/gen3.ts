@@ -386,16 +386,35 @@ export function gen3Writes(start: number, bytes: readonly number[], device: Uint
   return writes
 }
 
+// Gen 3 offset → MkII offsets it holds, per color selection. Amp-side messages arrive often, so this is cached.
+const imageOffsetsByColors = new Map<string, Map<number, number[]>>()
+
+function imageOffsetsFor(colors: Gen3Colors) {
+  const key = colors.join()
+  let index = imageOffsetsByColors.get(key)
+  if (index) return index
+  index = new Map()
+  for (let image = 0; image < patchImageLength; image++) {
+    if (!gen3StoresImageByte(image)) continue
+    for (const device of deviceOffsets(image, image + 1, colors)) {
+      const images = index.get(device)
+      if (images) images.push(image)
+      else index.set(device, [image])
+    }
+  }
+  imageOffsetsByColors.set(key, index)
+  return index
+}
+
 /** MkII bytes for data the Gen 3 reported at `offset`, grouped into contiguous image runs. */
 export function gen3ImageChanges(offset: number, data: Uint8Array, device: Uint8Array) {
   device.set(data.subarray(0, Math.max(0, device.length - offset)), offset)
   const image = gen3Image(device)
+  const index = imageOffsetsFor(gen3Colors(device))
   const touched = new Set<number>()
-  for (let index = 0; index < data.length; index++) touched.add(offset + index)
+  for (let at = offset; at < offset + data.length; at++) for (const mapped of index.get(at) ?? []) touched.add(mapped)
   const changes: { offset: number; data: number[] }[] = []
-  for (let at = 0; at < patchImageLength; at++) {
-    if (!gen3StoresImageByte(at)) continue
-    if (![...deviceOffsets(at, at + 1, gen3Colors(device))].some((value) => touched.has(value))) continue
+  for (const at of [...touched].sort((a, b) => a - b)) {
     const last = changes.at(-1)
     if (last && last.offset + last.data.length === at) last.data.push(image[at])
     else changes.push({ offset: at, data: [image[at]] })

@@ -4,7 +4,7 @@
 import { expressionInputs, expressionRanges } from './assignments.ts'
 import type { LiveBlock, Parameter } from './mkii.ts'
 import { mkiiDefaultBytes } from './original-katana-layout.ts'
-import { gafcPatchLayout, gen3PatchSize, patchImageLayout, soloDelayLayout } from './patch-image.ts'
+import { gafcPatchLayout, gen3PatchSize, patchImageLayout, patchImageLength, soloDelayLayout } from './patch-image.ts'
 import type { PatchImage } from './patch-image.ts'
 import type { Address } from './sysex.ts'
 
@@ -305,9 +305,8 @@ function fromNibbles(bytes: ArrayLike<number>) {
   return ((bytes[0] & 15) << 12) | ((bytes[1] & 15) << 8) | ((bytes[2] & 15) << 4) | (bytes[3] & 15)
 }
 
-const imageLength = 1992
 // Bytes the Gen 3 lacks keep MkII defaults, so captured tones still load on a MkII.
-const defaultImage = new Uint8Array(imageLength)
+const defaultImage = new Uint8Array(patchImageLength)
 for (const { key, base } of patchImageLayout) defaultImage.set(mkiiDefaultBytes(key), base)
 
 /** A MkII patch image from Gen 3 patch bytes at Gen 3 offset 0. Only bytes read are meaningful. */
@@ -393,7 +392,7 @@ export function gen3ImageChanges(offset: number, data: Uint8Array, device: Uint8
   const touched = new Set<number>()
   for (let index = 0; index < data.length; index++) touched.add(offset + index)
   const changes: { offset: number; data: number[] }[] = []
-  for (let at = 0; at < imageLength; at++) {
+  for (let at = 0; at < patchImageLength; at++) {
     if (!gen3StoresImageByte(at)) continue
     if (![...deviceOffsets(at, at + 1, gen3Colors(device))].some((value) => touched.has(value))) continue
     const last = changes.at(-1)

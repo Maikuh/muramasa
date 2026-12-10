@@ -2,7 +2,7 @@
 // translates between MkII patch offsets and Mk1 temporary-patch offsets (60 00 xx xx).
 import type { LiveBlock, Parameter } from './mkii.ts'
 import { mkiiDefaultBytes } from './original-katana-layout.ts'
-import { patchImageLayout } from './patch-image.ts'
+import { patchImageLayout, patchImageLength } from './patch-image.ts'
 
 // [MkII offset, Mk1 offset, length], matched by the parameter IDs both Tone Studios use.
 // MkII offsets missing here have no Mk1 parameter.
@@ -72,10 +72,6 @@ export function mk1DeviceOffset(imageOffset: number) {
   return deviceOffsets.get(imageOffset)
 }
 
-export function mk1ImageOffset(deviceOffset: number) {
-  return imageOffsets.get(deviceOffset)
-}
-
 /** The MkII value for a byte the Mk1 stored at the MkII offset. */
 export function mk1ImageValue(imageOffset: number, raw: number) {
   return valueTables.get(imageOffset)?.[raw] ?? raw
@@ -89,9 +85,8 @@ export function mk1DeviceValue(imageOffset: number, value: number) {
   return raw < 0 ? undefined : raw
 }
 
-const imageLength = 1992
 // Bytes the Mk1 lacks keep MkII defaults, so captured tones still load on a MkII.
-const defaultImage = new Uint8Array(imageLength)
+const defaultImage = new Uint8Array(patchImageLength)
 for (const { key, base } of patchImageLayout) defaultImage.set(mkiiDefaultBytes(key), base)
 
 /** A MkII patch image from Mk1 patch bytes read at device offset 0. */

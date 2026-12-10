@@ -2,7 +2,8 @@ import assert from 'node:assert/strict'
 import { test } from 'bun:test'
 import { backupSystemLayout, decodeAmpBackup, encodeAmpBackup } from '../src/lib/amp-backup.ts'
 import { KatanaSession } from '../src/lib/katana.ts'
-import { decodeMemoryBackup, encodeMemoryBackup, patchImageName, renamePatchImage } from '../src/lib/patch-image.ts'
+import { decodeMemoryBackup, patchImageName, renamePatchImage } from '../src/lib/patch-image.ts'
+import type { PatchImage } from '../src/lib/patch-image.ts'
 import { exportTsl, importToneStudioBackup, importTsl } from '../src/lib/tsl.ts'
 import { mockAmp, restoreMidiGlobals } from './support/mock-amp.ts'
 
@@ -156,20 +157,23 @@ test('memory backup restores each slot in order and stops after an unverified sl
     const original = await device.captureMemories((slot) => progress.push(slot))
     const slots = [1, 2, 3, 4, 5, 6, 7, 8]
     assert.deepEqual(progress, slots)
-    assert.deepEqual(decodeMemoryBackup(encodeMemoryBackup(original)), original)
-    assert.throws(() => decodeMemoryBackup(encodeMemoryBackup(original.slice(1))), /all eight/)
+    const encode = (memories: PatchImage[]) =>
+      JSON.stringify({ format: 'muramasa-katana-mkii-memories', version: 1, memories })
+    assert.deepEqual(decodeMemoryBackup(encode(original)), original)
+    assert.throws(() => decodeMemoryBackup(encode(original.slice(1))), /all eight/)
     assert.ok(!amp.sent.some((message) => message[7] === 0x12 && message[8] === 0x10))
     const images = original.map((image, index) => renamePatchImage(image, `Backup tone ${index + 1}`))
+    const backup = { patches: images.map((image, index) => ({ slot: slots[index], image })) }
     const names = await device.channelNames()
     await assert.rejects(
-      device.restoreMemories(images, [...names.slice(0, 8), 'Stale'], () => {}),
+      device.restoreAmpBackup(backup, [...names.slice(0, 8), 'Stale'], () => {}),
       /since confirmation/,
     )
     assert.ok(!amp.sent.some((message) => message[7] === 0x12 && message[8] === 0x10))
 
     progress.length = 0
     await assert.rejects(
-      device.restoreMemories(images, names, (slot) => {
+      device.restoreAmpBackup(backup, names, (slot) => {
         progress.push(slot)
         if (slot === 2) amp.holdWrites = true
       }),
@@ -184,7 +188,7 @@ test('memory backup restores each slot in order and stops after an unverified sl
 
     amp.holdWrites = false
     progress.length = 0
-    await device.restoreMemories(images, await device.channelNames(), (slot) => progress.push(slot))
+    await device.restoreAmpBackup(backup, await device.channelNames(), (slot) => progress.push(slot))
     assert.deepEqual(progress, slots)
     assert.deepEqual(await device.captureMemories(() => {}), images)
     assert.equal(amp.channel, 5)

@@ -65,6 +65,7 @@ import {
   gafcPatchLayout,
   isPatchImage,
   patchImageLayout,
+  patchImageLength,
   patchImageName,
   patchNameBytes,
   soloDelayLayout,
@@ -87,10 +88,9 @@ const lateReplyWindowMs = 500
 const patchWriteChunkSize = 128
 // The amp answers a long read with 241-byte messages and skips addresses it doesn't map.
 const replyChunkSize = 241
-const patchImageEnd = 1992
 const patchReadRanges = [
   [0, 964],
-  [1024, 1992],
+  [1024, patchImageLength],
 ] as const
 const replyGapMs = 250
 // The amp echoes PATCH NUM about 12 ms after a switch, then pushes the patch over roughly 300 ms.
@@ -586,7 +586,7 @@ export class KatanaSession {
   /** Prefetches the patch in a few long reads. Parts the amp skipped are read one by one. */
   private async patchReader(slot?: number, timeoutMs?: number, buffer = emptyPatchBuffer()): Promise<PatchReader> {
     if (this.model.family === 'mk1') return this.mk1PatchReader(slot, timeoutMs)
-    if (this.gen3) return this.gen3Reader(0, patchImageEnd, slot, timeoutMs)
+    if (this.gen3) return this.gen3Reader(0, patchImageLength, slot, timeoutMs)
     const { bytes, received } = buffer
     const end = bytes.length
     for (const [from, to] of patchReadRanges) {
@@ -844,20 +844,6 @@ export class KatanaSession {
       onRead(patches.length)
     }
     return patches
-  }
-
-  async restoreMemories(memories: PatchImage[], expectedNames: string[], onWrite: (slot: number) => void) {
-    const slots = this.model.memorySlots
-    if (memories.length !== slots.length) {
-      throw new Error(`The backup must contain all ${slots.length} memories for this Katana.`)
-    }
-    return this.restoreAmpBackup(
-      {
-        patches: Array.from(memories, (image, index) => ({ slot: slots[index], image })),
-      },
-      expectedNames,
-      onWrite,
-    )
   }
 
   restoreAmpBackup(

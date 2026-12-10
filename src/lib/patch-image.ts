@@ -94,11 +94,10 @@ export function renamePatchImage(image: PatchImage, name: string): PatchImage {
   return { ...image, PatchName: patchNameBytes(name) }
 }
 
-const backupFormat = 'muramasa-katana-mkii-memories'
+/** Bytes in a patch image: the MkII patch address range every family is translated into. */
+export const patchImageLength = 1992
 
-export function encodeMemoryBackup(memories: PatchImage[]): string {
-  return JSON.stringify({ format: backupFormat, version: 1, memories })
-}
+const backupFormat = 'muramasa-katana-mkii-memories'
 
 export function decodeMemoryBackup(text: string): PatchImage[] {
   const message = 'Choose a Muramasa memory backup containing all eight amp memories.'

@@ -176,7 +176,7 @@ export const effectColorLayout = {
 export type ColorBlock = keyof typeof effectColorLayout
 const effectColorBlocks = Object.keys(effectColorLayout) as ColorBlock[]
 export const layerOffset = 18
-export const layerOptions = options(['Delay 2', 'Delay 2 + Reverb', 'Reverb'])
+const layerOptions = options(['Delay 2', 'Delay 2 + Reverb', 'Reverb'])
 
 export function hasEffectColors(block: LiveBlock): block is ColorBlock {
   return Object.hasOwn(effectColorLayout, block)

@@ -257,6 +257,7 @@
   <div class="inspector-body">
     {#if hasEffectColors(selected)}
       <EffectColors
+        {model}
         block={selected}
         values={snapshot.patch.colors}
         {busy}

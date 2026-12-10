@@ -33,11 +33,9 @@ import {
   identityRequest,
   katanaIdentity,
   messageAddress,
-  pack7,
   parseData,
   requestData,
   setData,
-  unpack7,
 } from './sysex.ts'
 import type { Address, ModelId } from './sysex.ts'
 import { channels, hasSlot, katanaModel } from './katana-model.ts'
@@ -54,7 +52,7 @@ import {
   supportsPatchField,
 } from './mkii.ts'
 import { basicMidiLength, systemFields, systemRegion } from './system-settings.ts'
-import { parameterBytes, parameterValue, patchAddress, systemAddress } from './parameter-codec.ts'
+import { parameterBytes, parameterValue } from './parameter-codec.ts'
 import type { BypassBlock, LiveBlock, Parameter, Patch, Region } from './mkii.ts'
 import type { SystemSection, SystemSettings } from './system-settings.ts'
 import { backupLayout, backupSettingSections, backupSettingTitles } from './amp-backup.ts'
@@ -70,18 +68,15 @@ import {
   soloDelayLayout,
 } from './patch-image.ts'
 import type { PatchImage } from './patch-image.ts'
+import { familyProtocols } from './family-protocol.ts'
 import { chooseEditorPorts, openPorts, requestMidiAccess } from './midi-ports.ts'
 import type { ChoosePorts } from './midi-ports.ts'
 
 const editorMode = [0x7f, 0, 0, 1] as const
 const protocolVersion = [0x7f, 0, 0, 0] as const
 // The editor protocol level each Tone Studio accepts. Mk1 needs system program 4.
-const editorProtocols = { mk1: 0x05, mkii: 0x08, gen3: 0x01 } as const
 const mk1UnsupportedMessage = 'This patch uses an option the Katana Mk1 does not have.'
 const gen3UnsupportedMessage = 'This patch uses an option the Katana Gen 3 does not have.'
-const channelAddress = [0, 1, 0, 0] as const
-const gen3ChannelAddress = [0, 0, 0, 0] as const
-const gen3PatchSelect = [0x7f, 0, 1, 0] as const
 const patchStatusStart = 848
 const patchStatusEnd = 866
 const parameterWriteIntervalMs = 25
@@ -226,8 +221,12 @@ export class KatanaSession {
     return this.connectedModel?.family === 'gen3'
   }
 
+  private get protocol() {
+    return familyProtocols[this.model.family]
+  }
+
   private get channelAddress(): Address {
-    return this.gen3 ? [...gen3ChannelAddress] : [...channelAddress]
+    return [...this.protocol.channelAddress]
   }
 
   private get patchLayout() {
@@ -274,7 +273,7 @@ export class KatanaSession {
       session.output.send(session.dataSet(editorMode, [1]))
       session.editorEnabled = true
       const [version] = await session.read(protocolVersion, 1)
-      const expected = editorProtocols[model.family]
+      const expected = familyProtocols[model.family].editorProtocol
       logger('usb').debug(`editor protocol ${hexByte(version)}`)
       if (version !== expected) {
         throw new Error(`${model.name} needs a system program with USB editor protocol (${hexByte(expected)}).`)
@@ -301,7 +300,7 @@ export class KatanaSession {
       address[0] === 0x60 &&
       address[1] === 0 &&
       (this.connectedModel?.family === 'mk1' || offset < patchStatusStart || offset >= patchStatusEnd)
-    const currentChannel = channelAddress.every((byte, index) => address[index] === byte)
+    const currentChannel = this.channelAddress.every((byte, index) => address[index] === byte)
     if ((!livePatch && !currentChannel) || size <= 0) return
     const data = this.parse(message, address, size)
     if (!data) return
@@ -319,7 +318,7 @@ export class KatanaSession {
       return
     }
     const { address, size } = messageAddress(message, this.modelId)
-    const currentChannel = gen3ChannelAddress.every((byte, index) => address[index] === byte)
+    const currentChannel = this.channelAddress.every((byte, index) => address[index] === byte)
     const offset = gen3TemporaryOffset(address)
     const data = size > 0 ? this.parse(message, address, size) : undefined
     if (!data || (!currentChannel && offset === undefined)) {
@@ -582,8 +581,7 @@ export class KatanaSession {
 
   private async readChannel(timeoutMs?: number) {
     const bytes = await this.read(this.channelAddress, 2, timeoutMs)
-    // Gen 3 reports the patch number in two 4-bit bytes.
-    const slot = this.gen3 ? bytes[0] * 16 + bytes[1] : unpack7(bytes)
+    const slot = this.protocol.decodeChannel(bytes)
     if (!hasSlot(this.model, slot)) throw new Error('The amp reported an unknown channel.')
     return slot
   }
@@ -653,8 +651,7 @@ export class KatanaSession {
   private system: PatchReader = (offset, size) => this.read(this.systemAddress(offset), size)
 
   private systemAddress(offset: number): Address {
-    const [, high, middle, low] = systemAddress(offset)
-    return this.gen3 ? [0x10, high, middle, low] : [0, high, middle, low]
+    return this.protocol.systemAddress(offset)
   }
 
   private async sendParameter(address: Address, bytes: number[], slot?: number) {
@@ -911,9 +908,7 @@ export class KatanaSession {
   }
 
   private patchImageAddress(base: number, slot?: number): Address {
-    if (this.gen3) return gen3PatchAddress(base, slot)
-    const temporary = patchAddress(base)
-    return slot === undefined ? temporary : [0x10, slot, temporary[2], temporary[3]]
+    return this.protocol.patchAddress(base, slot)
   }
 
   private async writePatchImage(image: PatchImage, current: PatchImage, slot?: number, guard?: () => Promise<void>) {
@@ -1068,9 +1063,8 @@ export class KatanaSession {
 
     // Tone Studio's channel menu writes the fixed slot to PATCH NUM on every model, including the gaps on the 50.
     const stream = this.collectRecallStream(slot)
-    this.output.send(
-      this.gen3 ? this.dataSet(gen3PatchSelect, [0, slot]) : this.dataSet(this.channelAddress, pack7(slot, 2)),
-    )
+    const select = this.protocol.channelSelect(slot)
+    this.output.send(this.dataSet(select.address, select.data))
     const sent = performance.now()
     let { confirmedAt, patch } = await stream
     if (confirmedAt !== undefined) {
@@ -1130,7 +1124,7 @@ export class KatanaSession {
         receive: (message) => {
           const echo = this.parse(message, this.channelAddress, 2)
           if (echo) {
-            if ((this.gen3 ? echo[0] * 16 + echo[1] : unpack7(echo)) !== slot) return false
+            if (this.protocol.decodeChannel(echo) !== slot) return false
             if (confirmedAt === undefined) this.onSnapshotStart?.()
             confirmedAt ??= performance.now()
             wait(replyGapMs)

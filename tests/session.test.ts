@@ -386,6 +386,11 @@ test('recall skips the pre-switch channel read when the caller knows a different
     const again = amp.sent.length
     await session.recall(2, 2)
     assert.deepEqual(selectedSlots(amp.sent.slice(again)), [], 'Recalling the active slot should not reload it')
+
+    const reload = amp.sent.length
+    const reloaded = await session.recall(2, 2, true)
+    assert.equal(reloaded.slot, 2)
+    assert.deepEqual(selectedSlots(amp.sent.slice(reload)), [2], 'A reload should switch to the active slot again')
   } finally {
     session.close()
   }

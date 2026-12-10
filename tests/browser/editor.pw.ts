@@ -703,3 +703,21 @@ test('asks before a recall discards unsaved edits', async ({ page }) => {
   await expect(page.getByRole('heading', { name: 'Current patch 1' })).toBeVisible()
   await expect(page.getByText('Unsaved edits', { exact: true })).toBeHidden()
 })
+
+test('reloads the active channel to discard unsaved edits', async ({ page }) => {
+  await page.addInitScript(installAmp)
+  await page.goto('/')
+  await page.getByRole('button', { name: 'Connect USB', exact: true }).click()
+  await expect(page.getByRole('heading', { name: 'Current patch 5' })).toBeVisible()
+
+  const gain = page.getByRole('spinbutton', { name: 'Gain value', exact: true })
+  await gain.fill('52')
+  await gain.press('Tab')
+  await expect(page.getByText('Unsaved edits', { exact: true })).toBeVisible()
+
+  await page.getByRole('button', { name: /Bank B · CH 1: Stored patch 5/ }).click()
+  const dialog = page.getByRole('dialog', { name: 'Discard unsaved edits?' })
+  await dialog.getByRole('button', { name: 'Discard and reload' }).click()
+  await expect(page.getByText('Reloaded Bank B · CH 1.')).toBeVisible()
+  await expect(page.getByText('Unsaved edits', { exact: true })).toBeHidden()
+})

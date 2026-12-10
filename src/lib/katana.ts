@@ -1158,16 +1158,19 @@ export class KatanaSession {
     return { slot, name: name || channels[slot], nameBytes, channel: channels[slot], patch }
   }
 
-  /** `knownSlot` is the slot the caller last read from the amp; when it differs from `slot`, the pre-switch read is skipped. */
-  recall(slot: number, knownSlot?: number) {
-    return this.enqueue(() => this.recallChannel(slot, knownSlot))
+  /**
+   * `knownSlot` is the slot the caller last read from the amp; when it differs from `slot`, the pre-switch read is skipped.
+   * `reload` switches even when `slot` is active, which replaces unsaved edits with the stored sound.
+   */
+  recall(slot: number, knownSlot?: number, reload = false) {
+    return this.enqueue(() => this.recallChannel(slot, knownSlot, reload))
   }
 
-  private async recallChannel(slot: number, knownSlot?: number) {
+  private async recallChannel(slot: number, knownSlot?: number, reload = false) {
     if (!hasSlot(this.model, slot)) throw new RangeError('Unknown Katana slot.')
     const started = performance.now()
     // Rewriting the active slot reloads it and drops unsaved edits, so only skip the check when the caller knows better.
-    if (knownSlot === undefined || knownSlot === slot) {
+    if (!reload && (knownSlot === undefined || knownSlot === slot)) {
       if ((await this.readChannel()) === slot) return this.readSnapshot(slot)
     }
 

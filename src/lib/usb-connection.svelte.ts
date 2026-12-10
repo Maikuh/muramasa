@@ -322,19 +322,20 @@ export class UsbConnection {
     })
   }
 
-  recall = (slot: number) => {
+  /** `reload` reloads the active channel's stored sound, discarding unsaved edits. */
+  recall = (slot: number, reload = false) => {
     if (!this.session || this.busy) return
     this.#onshow()
-    if (slot === this.snapshot?.slot && !this.needsRead) return
+    if (!reload && slot === this.snapshot?.slot && !this.needsRead) return
     const knownSlot = this.needsRead || this.#channelUpdates.size ? undefined : this.snapshot?.slot
     return this.#run(async (device) => {
       this.recalling = slot
       this.status = `Recalling ${channels[slot]}…`
       try {
-        const recalled = await device.recall(slot, knownSlot)
+        const recalled = await device.recall(slot, knownSlot, reload)
         this.snapshot = recalled
         this.edited = false
-        this.status = `Recalled ${recalled.channel}.`
+        this.status = `${reload ? 'Reloaded' : 'Recalled'} ${recalled.channel}.`
       } finally {
         this.recalling = undefined
       }

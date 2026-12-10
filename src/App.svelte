@@ -29,7 +29,7 @@
   let usbDialog: HTMLDialogElement
   let discardDialog: HTMLDialogElement
   let experimentalDialog: HTMLDialogElement
-  let pendingRecall = $state<{ slot: number }>()
+  let pendingRecall = $state<{ slot: number; reload: boolean }>()
   const connectLabel = $derived(
     usb.session ? 'Disconnect' : usb.unavailable ? 'USB help' : usb.busy ? 'Connecting…' : 'Connect USB',
   )
@@ -82,17 +82,19 @@
   }
 
   function requestRecall(slot: number) {
-    if (usb.edited && !usb.needsRead && slot !== usb.snapshot?.slot) {
-      pendingRecall = { slot }
+    // Selecting the active channel with unsaved edits offers to reload its stored sound.
+    const reload = slot === usb.snapshot?.slot && !usb.needsRead
+    if (usb.edited && !usb.needsRead) {
+      pendingRecall = { slot, reload }
       discardDialog.showModal()
-    } else void usb.recall(slot)
+    } else if (!reload) void usb.recall(slot)
   }
 
   function confirmRecall(event: SubmitEvent) {
     event.preventDefault()
     const target = pendingRecall
     discardDialog.close()
-    if (target) void usb.recall(target.slot)
+    if (target) void usb.recall(target.slot, target.reload)
   }
 
   function disconnect() {
@@ -384,12 +386,16 @@
   <h2 id="discard-heading">Discard unsaved edits?</h2>
   <form onsubmit={confirmRecall}>
     <p class="hint">
-      Recalling {pendingRecall ? channels[pendingRecall.slot] : 'a channel'} replaces the sound you edited. Use Write to amp
-      first to keep it in a stored channel.
+      {pendingRecall?.reload ? 'Reloading' : 'Recalling'}
+      {pendingRecall ? channels[pendingRecall.slot] : 'a channel'} replaces the sound you edited{pendingRecall?.reload
+        ? ' with its stored version'
+        : ''}. Use Write to amp first to keep it in a stored channel.
     </p>
     <div class="page-actions">
       <button class="button" type="button" onclick={() => discardDialog.close()}>Keep editing</button>
-      <button class="button danger" type="submit">Discard and recall</button>
+      <button class="button danger" type="submit"
+        >{pendingRecall?.reload ? 'Discard and reload' : 'Discard and recall'}</button
+      >
     </div>
   </form>
 </dialog>

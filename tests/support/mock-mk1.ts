@@ -3,7 +3,7 @@ import { setData, unpack7 } from '../../src/lib/sysex.ts'
 import type { Address } from '../../src/lib/sysex.ts'
 
 // An original Katana-100 that answers each read with one message.
-export function mockMk1() {
+export function mk1Amp() {
   class Port extends EventTarget {
     name = 'KATANA'
     state = 'connected'
@@ -82,12 +82,8 @@ export function mockMk1() {
     inputs: new Map([['editor', input]]),
     outputs: new Map([['editor', Object.assign(output, { send })]]),
   })
-  Object.defineProperty(globalThis, 'navigator', {
-    configurable: true,
-    value: { requestMIDIAccess: async () => access },
-  })
-  Object.defineProperty(globalThis, 'window', { configurable: true, value: { isSecureContext: true } })
   return {
+    access,
     amp,
     temporary,
     stored,
@@ -96,4 +92,15 @@ export function mockMk1() {
     notify: reply,
     writes: () => amp.sent.filter((message) => message[7] === 0x12 && (message[8] === 0x60 || message[8] === 0x10)),
   }
+}
+
+/** Installs mk1Amp() as the Web MIDI of a Bun test. */
+export function mockMk1() {
+  const mock = mk1Amp()
+  Object.defineProperty(globalThis, 'navigator', {
+    configurable: true,
+    value: { requestMIDIAccess: async () => mock.access },
+  })
+  Object.defineProperty(globalThis, 'window', { configurable: true, value: { isSecureContext: true } })
+  return mock
 }

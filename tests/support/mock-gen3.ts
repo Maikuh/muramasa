@@ -24,7 +24,7 @@ export function gen3Patch(label: string) {
 }
 
 // A Katana-100 Gen 3 that answers each read with one message.
-export function mockGen3() {
+export function gen3Amp() {
   class Port extends EventTarget {
     name = 'KATANA'
     state = 'connected'
@@ -93,12 +93,8 @@ export function mockGen3() {
     inputs: new Map([['editor', input]]),
     outputs: new Map([['editor', Object.assign(output, { send })]]),
   })
-  Object.defineProperty(globalThis, 'navigator', {
-    configurable: true,
-    value: { requestMIDIAccess: async () => access },
-  })
-  Object.defineProperty(globalThis, 'window', { configurable: true, value: { isSecureContext: true } })
   return {
+    access,
     amp,
     temporary,
     stored,
@@ -106,4 +102,15 @@ export function mockGen3() {
     notify: reply,
     writes: () => amp.sent.filter((message) => message[6] === 0x12 && message[7] >= 0x20 && message[7] < 0x30),
   }
+}
+
+/** Installs gen3Amp() as the Web MIDI of a Bun test. */
+export function mockGen3() {
+  const mock = gen3Amp()
+  Object.defineProperty(globalThis, 'navigator', {
+    configurable: true,
+    value: { requestMIDIAccess: async () => mock.access },
+  })
+  Object.defineProperty(globalThis, 'window', { configurable: true, value: { isSecureContext: true } })
+  return mock
 }

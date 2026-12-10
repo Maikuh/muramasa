@@ -24,7 +24,7 @@ body:
     attributes:
       label: Muramasa version
       description: Shown in the app footer.
-      placeholder: '0.6.1'
+      placeholder: '0.7.0'
     validations:
       required: true
   - type: input

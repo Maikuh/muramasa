@@ -8,10 +8,13 @@
   import type { PatchImage } from './lib/patch-image.ts'
   import { exportTsl, importTsl } from './lib/tsl.ts'
   import { capturedFromGen3 } from './lib/gen3-files.ts'
+  import type { KatanaModel } from './lib/katana-model.ts'
+  import ExperimentalConsent from './ExperimentalConsent.svelte'
   import MenuButton from './MenuButton.svelte'
   import PatchWarnings from './PatchWarnings.svelte'
 
   interface Props {
+    model: KatanaModel
     slot: number
     name: string
     busy: boolean
@@ -21,7 +24,7 @@
     onstatus: (message: string) => void
   }
 
-  let { slot, name, busy, oncapture, onwrite, onrename, onstatus }: Props = $props()
+  let { model, slot, name, busy, oncapture, onwrite, onrename, onstatus }: Props = $props()
   const channel = $derived(memoryChannelLabel(slot))
   let importDialog: HTMLDialogElement
   let importInput: HTMLInputElement
@@ -152,6 +155,7 @@
     </p>
     {#if chosen}<PatchWarnings image={chosen.image} />{/if}
     {#if importError}<p class="hint error-text" role="alert">{importError}</p>{/if}
+    <ExperimentalConsent {model} />
     <div class="page-actions">
       <button class="button" type="button" onclick={() => importDialog.close()}>Cancel</button>
       <button class="button danger" type="submit" disabled={busy || !chosen}>Overwrite {channel}</button>
@@ -175,6 +179,7 @@
       />
     </label>
     <p class="hint" id="channel-name-hint">Use up to 16 printable ASCII characters.</p>
+    <ExperimentalConsent {model} />
     <div class="page-actions">
       <button class="button" type="button" onclick={() => renameDialog.close()}>Cancel</button>
       <button class="button primary" type="submit" disabled={busy}>Save name</button>

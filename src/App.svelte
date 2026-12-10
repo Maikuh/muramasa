@@ -10,7 +10,7 @@
   import MidiPortPicker from './MidiPortPicker.svelte'
   import WriteCurrentPatch from './WriteCurrentPatch.svelte'
   import { AppUpdates } from './lib/app-updates.svelte.ts'
-  import { channels } from './lib/katana-model.ts'
+  import { channels, isExperimental } from './lib/katana-model.ts'
   import type { TempoSettings } from './lib/tempo.ts'
   import { UsbConnection } from './lib/usb-connection.svelte.ts'
 
@@ -28,6 +28,7 @@
   let licenseDialog: HTMLDialogElement
   let usbDialog: HTMLDialogElement
   let discardDialog: HTMLDialogElement
+  let experimentalDialog: HTMLDialogElement
   let pendingRecall = $state<{ slot: number }>()
   const connectLabel = $derived(
     usb.session ? 'Disconnect' : usb.unavailable ? 'USB help' : usb.busy ? 'Connecting…' : 'Connect USB',
@@ -45,7 +46,7 @@
 
   function startConnection() {
     if (usb.unavailable || !usbSetupAcknowledged) usbDialog.showModal()
-    else connect()
+    else void connect()
   }
 
   function confirmUsbSetup() {
@@ -56,11 +57,16 @@
       // Keep the acknowledgement for this page if browser storage is unavailable.
     }
     usbDialog.close()
-    connect()
+    void connect()
   }
 
-  function connect() {
-    void usb.connect()
+  async function connect() {
+    await usb.connect()
+    if (usb.session && isExperimental(usb.session.model)) experimentalDialog.showModal()
+  }
+
+  function warnBeforeLeaving(event: BeforeUnloadEvent) {
+    if (usb.writingMemory) event.preventDefault()
   }
 
   // A finished operation's message belongs to the page it ran on; errors that block editing stay.
@@ -98,7 +104,7 @@
   onMount(updates.start)
 </script>
 
-<svelte:window onpagehide={disconnect} />
+<svelte:window onpagehide={disconnect} onbeforeunload={warnBeforeLeaving} />
 <a class="skip-link" href="#content">Skip to editor</a>
 
 <div class="app" class:toggling-bypass={usb.controlEdits[0]?.kind === 'bypass'}>
@@ -143,6 +149,9 @@
   <div class="layout">
     <aside class="sidebar" aria-label="Preset sources">
       <div class="sidebar-model"><strong>{usb.session?.model.name ?? 'Katana'}</strong></div>
+      {#if usb.session && isExperimental(usb.session.model)}
+        <p class="hint warning">Experimental support</p>
+      {/if}
       {#if usb.session}
         <AmpChannels
           active={page === 'editor' && !usb.needsRead ? usb.snapshot?.slot : undefined}
@@ -238,6 +247,7 @@
             {#if usb.snapshot && usb.snapshot.slot > 0 && !usb.needsRead}
               {#key usb.snapshot.slot}
                 <ChannelPatchActions
+                  model={usb.session.model}
                   slot={usb.snapshot.slot}
                   name={usb.channelNames[usb.snapshot.slot] || usb.snapshot.channel}
                   busy={usb.busy}
@@ -252,6 +262,7 @@
             {/if}
             {#if usb.snapshot && usb.session}
               <WriteCurrentPatch
+                model={usb.session.model}
                 source={usb.snapshot}
                 slots={usb.session.model.memorySlots}
                 names={usb.channelNames}
@@ -381,6 +392,25 @@
       <button class="button danger" type="submit">Discard and recall</button>
     </div>
   </form>
+</dialog>
+
+<dialog bind:this={experimentalDialog} aria-labelledby="experimental-heading">
+  <h2 id="experimental-heading">Experimental support</h2>
+  {#if usb.session}
+    <p>
+      Muramasa supports the {usb.session.model.name} experimentally.
+      {usb.session.model.family === 'gen3'
+        ? 'Its support follows Gen 3 Tone Studio’s address map and hasn’t been tested on an amp yet.'
+        : 'Its support has been tested with simulated MIDI, not on an amp.'}
+    </p>
+    <p>
+      Download a backup from <strong>Library → Amp backup</strong> before writing memories. Muramasa asks you to confirm each
+      write. If something looks wrong, report it with the browser console’s Verbose messages.
+    </p>
+  {/if}
+  <div class="page-actions">
+    <button class="button primary" type="button" onclick={() => experimentalDialog.close()}>Continue</button>
+  </div>
 </dialog>
 
 <dialog class="usb-dialog" bind:this={usbDialog} aria-labelledby="usb-heading">

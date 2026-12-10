@@ -4,6 +4,7 @@
   import LibraryRecovery from './LibraryRecovery.svelte'
   import MenuButton from './MenuButton.svelte'
   import type { MenuItem } from './MenuButton.svelte'
+  import ExperimentalConsent from './ExperimentalConsent.svelte'
   import PatchWarnings from './PatchWarnings.svelte'
   import { backupSettingSections, backupSettingTitles, decodeAmpBackup, encodeAmpBackup } from './lib/amp-backup.ts'
   import type { AmpBackupImage, BackupRestore } from './lib/amp-backup.ts'
@@ -691,6 +692,7 @@
         {/each}
       </ul>
     {/if}
+    <ExperimentalConsent {model} />
     <div class="page-actions">
       <button class="button" type="button" onclick={() => restoreDialog.close()}>Cancel</button>
       <button class="button danger" type="submit" disabled={busy || !connected}>Overwrite amp data</button>
@@ -773,6 +775,7 @@
       <p class="hint warning">This replaces {names[destination] || 'the stored tone'} in {channels[destination]}.</p>
     {/if}
     {#if writeImage}<PatchWarnings image={writeImage} />{/if}
+    <ExperimentalConsent {model} />
     <div class="page-actions">
       <button class="button" type="button" onclick={() => writeDialog.close()}>Cancel</button>
       <button class="button danger" type="submit" disabled={!destination || busy || !connected}>Overwrite memory</button

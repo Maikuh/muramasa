@@ -1729,3 +1729,14 @@ dialog .page-actions {
   overflow: hidden;
   clip-path: inset(50%);
 }
+
+.experimental-consent {
+  display: flex;
+  gap: 8px;
+  align-items: flex-start;
+  color: var(--warn);
+  font-size: 0.875rem;
+}
+.experimental-consent input {
+  margin-top: 3px;
+}

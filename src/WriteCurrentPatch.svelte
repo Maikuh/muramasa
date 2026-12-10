@@ -2,9 +2,12 @@
   import { errorMessage } from './lib/text.ts'
   import type { Snapshot } from './lib/katana.ts'
   import { channels, memoryChannelLabel } from './lib/katana-model.ts'
+  import type { KatanaModel } from './lib/katana-model.ts'
   import { asciiPatchName } from './lib/patch-image.ts'
+  import ExperimentalConsent from './ExperimentalConsent.svelte'
 
   let {
+    model,
     source,
     slots,
     names,
@@ -12,6 +15,7 @@
     onwrite,
     onstatus,
   }: {
+    model: KatanaModel
     source: Snapshot
     slots: readonly number[]
     names: string[]
@@ -89,6 +93,7 @@
     {#if destination}
       <p class="hint warning">This replaces “{destinationNames[destination] || 'the stored tone'}” in {channel}.</p>
     {/if}
+    <ExperimentalConsent {model} />
     <div class="page-actions">
       <button class="button" type="button" bind:this={cancelButton} onclick={() => dialog.close()}>Cancel</button>
       <button class="button danger" type="submit" disabled={disabled || !destination}>

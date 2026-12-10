@@ -59,6 +59,8 @@ export class UsbConnection {
   channelNames = $state<string[]>([])
   channelNamesStale = $state(false)
   busy = $state(false)
+  /** A write to stored memories or amp settings is running, so leaving the page could leave it partial. */
+  writingMemory = $state(false)
   needsRead = $state(false)
   status = $state('')
   controlEdits = $state.raw<ControlEdit[]>([])
@@ -214,10 +216,12 @@ export class UsbConnection {
   runMemoryOperation = async <T>(
     operation: (device: KatanaSession) => Promise<T>,
     refreshNames?: 'always' | 'on-error',
+    writes = false,
   ) => {
     const device = this.session
     if (!device || this.busy) throw new Error('Connect the Katana and wait for other USB operations to finish.')
     this.busy = true
+    this.writingMemory = writes
     try {
       return await operation(device)
     } catch (error) {
@@ -228,6 +232,7 @@ export class UsbConnection {
         if (refreshNames === 'always' && this.session === device) await this.refreshChannelNames(device)
       } finally {
         this.busy = false
+        this.writingMemory = false
         this.#queuePatchSync()
       }
     }
@@ -245,29 +250,41 @@ export class UsbConnection {
   }
 
   writeMemory = async (slot: number, image: PatchImage, expectedName: string) => {
-    await this.runMemoryOperation(async (device) => {
-      const verified = await device.writeMemory(slot, image, expectedName)
-      if (this.session === device) this.channelNames[slot] = patchImageName(verified) || channels[slot]
-      await this.#refreshActiveSlot(device, [slot])
-    }, 'on-error')
+    await this.runMemoryOperation(
+      async (device) => {
+        const verified = await device.writeMemory(slot, image, expectedName)
+        if (this.session === device) this.channelNames[slot] = patchImageName(verified) || channels[slot]
+        await this.#refreshActiveSlot(device, [slot])
+      },
+      'on-error',
+      true,
+    )
   }
 
   writeCurrentPatch = async (sourceSlot: number, slot: number, name: string, expectedName: string) => {
-    await this.runMemoryOperation(async (device) => {
-      const verified = await device.writeCurrentPatch(sourceSlot, slot, name, expectedName)
-      if (this.session === device) {
-        this.channelNames[slot] = patchImageName(verified) || channels[slot]
-        this.edited = false
-      }
-      await this.#refreshActiveSlot(device, [slot])
-    }, 'on-error')
+    await this.runMemoryOperation(
+      async (device) => {
+        const verified = await device.writeCurrentPatch(sourceSlot, slot, name, expectedName)
+        if (this.session === device) {
+          this.channelNames[slot] = patchImageName(verified) || channels[slot]
+          this.edited = false
+        }
+        await this.#refreshActiveSlot(device, [slot])
+      },
+      'on-error',
+      true,
+    )
   }
 
   renameMemory = async (slot: number, name: string, expectedName: string) => {
-    await this.runMemoryOperation(async (device) => {
-      const verified = await device.renameMemory(slot, name, expectedName)
-      if (this.session === device) this.channelNames[slot] = verified
-    }, 'on-error')
+    await this.runMemoryOperation(
+      async (device) => {
+        const verified = await device.renameMemory(slot, name, expectedName)
+        if (this.session === device) this.channelNames[slot] = verified
+      },
+      'on-error',
+      true,
+    )
   }
 
   restoreBackup = (backup: BackupRestore, names: string[], progress: (message: string) => void) =>
@@ -291,6 +308,7 @@ export class UsbConnection {
         }
       },
       backup.patches.length ? 'always' : undefined,
+      true,
     )
 
   previewPatch = (image: PatchImage) => {

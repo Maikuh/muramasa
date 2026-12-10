@@ -30,10 +30,13 @@ See the [Tone Studio feature comparison](docs/tone-studio-parity.md) for coverag
 | Original Katana (Mk1)                   | Experimental. Editing, amp settings, and backup tested with simulated MIDI. Requires system program 4             |
 | Katana Gen 3                            | Experimental. Built from Tone Studio’s address map and not yet tested on hardware. Please report what you observe |
 | Other Katana families                   | Unsupported                                                                                                       |
-| Browser                                 | USB editing                                                                                                       | Library |
-| ------------------------------------    | ---------------------------------------                                                                           | ------- |
-| Chrome, Edge, and Firefox on desktop    | Yes, with Web MIDI and SysEx permission                                                                           | Yes     |
-| Safari and browsers on iOS              | Unavailable                                                                                                       | Yes     |
+
+On an experimental amp, Muramasa shows a notice after connecting and asks you to confirm every write to amp memories and every restore. Download a backup first.
+
+| Browser                              | USB editing                             | Library |
+| ------------------------------------ | --------------------------------------- | ------- |
+| Chrome, Edge, and Firefox on desktop | Yes, with Web MIDI and SysEx permission | Yes     |
+| Safari and browsers on iOS           | Unavailable                             | Yes     |
 
 USB editing requires HTTPS or localhost. Install the BOSS USB driver if your OS requires it. [Katana-100 MkII downloads](https://www.boss.info/us/products/katana-100_mk2/downloads/)
 
@@ -59,7 +62,7 @@ If another tab saves first, Muramasa refreshes the library and asks you to revie
 
 Hover over a block or focus it with the keyboard to reveal its power button. On touchscreens the button stays visible. Cabinet, Amp Solo, and Solo Delay settings are in the **Amp** block. In **Edit routing**, drop a marked block in its new position or choose a pattern from the menu. For tempo, open either delay and choose **Set delay time** when the tempo and division are ready.
 
-Edits affect the sound the Katana is currently playing. To save it to amp memory, select **Write to amp** at the top of the editor, choose a destination, name the patch, and confirm the overwrite. After an edit, the editor shows **Unsaved edits** and asks before a channel recall replaces them.
+While Muramasa writes amp memories or restores a backup, the browser asks before you leave the page. Edits affect the sound the Katana is currently playing. To save it to amp memory, select **Write to amp** at the top of the editor, choose a destination, name the patch, and confirm the overwrite. After an edit, the editor shows **Unsaved edits** and asks before a channel recall replaces them.
 
 ## Save, share, and back up tones
 

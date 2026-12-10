@@ -24,7 +24,7 @@ body:
     attributes:
       label: Muramasa version
       description: Shown in the app footer.
-      placeholder: '0.4.0'
+      placeholder: '0.6.1'
     validations:
       required: true
   - type: input
@@ -45,6 +45,8 @@ body:
         - Katana-50 MkII
         - Katana-50 MkII EX
         - Katana-Artist MkII or Artist MkII Head
+        - Original Katana (Mk1)
+        - Katana Gen 3
         - Other
     validations:
       required: true
@@ -67,4 +69,4 @@ body:
     id: extra
     attributes:
       label: Additional context
-      description: Screenshots, console errors, or `.tsl` files that reproduce the issue.
+      description: Screenshots, console errors, or `.tsl` files that reproduce the issue. For original Katana and Gen 3 amps, set the browser console to show Verbose messages, reproduce the issue, and paste the lines that start with `[gen3]`, `[usb]`, or `[recall]`.

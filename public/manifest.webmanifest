@@ -2,7 +2,7 @@
   "id": "/muramasa",
   "name": "Muramasa – Editor for BOSS Katana",
   "short_name": "Muramasa",
-  "description": "Edit BOSS Katana MkII tones and save presets from your browser.",
+  "description": "Edit BOSS Katana tones and save presets from your browser.",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",

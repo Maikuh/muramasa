@@ -31,7 +31,7 @@ Keep SysEx framing, address maps, parsing, and the MIDI queue in plain TypeScrip
 
 ## Report a problem or open a pull request
 
-Include the Muramasa version from the footer, browser, OS, and steps to reproduce. For USB issues, include the amp model, firmware version, and whether the issue occurred on Panel or a memory. In a pull request, describe the user-visible change and which checks ran. For hardware changes, identify what you tested on an amp and what you verified with simulated MIDI.
+Include the Muramasa version from the footer, browser, OS, and steps to reproduce. For USB issues, include the amp model, firmware version, and whether the issue occurred on Panel or a memory. Muramasa logs MIDI traffic at the browser console’s Verbose level with `[usb]`, `[recall]`, and `[gen3]` prefixes. Those lines help most with original Katana and Gen 3 reports, which have no hardware coverage yet. In a pull request, describe the user-visible change and which checks ran. For hardware changes, identify what you tested on an amp and what you verified with simulated MIDI.
 
 ## Release to GitHub Pages
 

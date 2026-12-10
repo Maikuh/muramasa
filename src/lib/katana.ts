@@ -874,7 +874,7 @@ export class KatanaSession {
         !patches.every((patch) => patch && hasSlot(this.model, patch.slot) && isPatchImage(patch.image)) ||
         new Set(patches.map(({ slot }) => slot)).size !== patches.length
       ) {
-        throw new Error('The backup contains invalid or repeated MkII destinations.')
+        throw new Error('The backup contains invalid or repeated destinations.')
       }
       if (patches.length) {
         const currentNames = await this.readChannelNames()
@@ -985,7 +985,7 @@ export class KatanaSession {
 
   previewPatch(image: PatchImage, expectedSlot: number) {
     return this.enqueue(async () => {
-      if (!isPatchImage(image)) throw new Error('Choose a valid MkII patch.')
+      if (!isPatchImage(image)) throw new Error('Choose a valid patch.')
       await this.requireChannel(expectedSlot)
       const current = await this.readPatchImage()
       try {
@@ -1001,7 +1001,7 @@ export class KatanaSession {
 
   private async writeStoredPatch(slot: number, image: PatchImage, expectedName: string) {
     if (!hasSlot(this.model, slot) || !isPatchImage(image)) {
-      throw new Error('Select a valid MkII patch and a destination on this Katana.')
+      throw new Error('Select a valid patch and a destination on this Katana.')
     }
     const current = await this.readPatchImage(slot)
     const name = slot === 0 ? channels[slot] : patchImageName(current) || channels[slot]

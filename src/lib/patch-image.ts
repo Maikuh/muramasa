@@ -101,7 +101,7 @@ export function encodeMemoryBackup(memories: PatchImage[]): string {
 }
 
 export function decodeMemoryBackup(text: string): PatchImage[] {
-  const message = 'Choose a Muramasa MkII backup containing all eight amp memories.'
+  const message = 'Choose a Muramasa memory backup containing all eight amp memories.'
   let backup: { format?: unknown; version?: unknown; memories?: unknown } | undefined
   try {
     backup = JSON.parse(text.replace(/^\uFEFF/, ''))

@@ -7,7 +7,9 @@
 </script>
 
 {#if unsupported.length}
-  <p class="hint warning">Values outside the MkII range: {unsupported.join(', ')}. The amp may reject or clamp them.</p>
+  <p class="hint warning">
+    Values outside the supported range: {unsupported.join(', ')}. The amp may reject or clamp them.
+  </p>
 {/if}
 {#if filled.length}
   <p class="hint warning">Missing from the file and filled with MkII defaults: {filled.join(', ')}.</p>

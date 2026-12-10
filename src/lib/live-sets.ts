@@ -1,5 +1,5 @@
 import { storedLibrary } from './stored-library.ts'
-import { gen3PatchKey, isPatchImage } from './patch-image.ts'
+import { isPatchImage } from './patch-image.ts'
 import type { PatchImage } from './patch-image.ts'
 
 export interface LiveSet {
@@ -31,16 +31,19 @@ function isLiveSet(value: unknown): value is LiveSet {
   )
 }
 
-// Gen 3 blocks are kept as base64, a third of the size of a JSON number list.
-function mapGen3Blocks(value: unknown, convert: (bytes: unknown) => unknown) {
+// Patch blocks are kept as base64, a third of the size of a JSON number list. Older saves hold number lists.
+function mapPatchBlocks(value: unknown, convert: (bytes: unknown) => unknown) {
   const set = value as Partial<LiveSet> | null
   if (!set || !Array.isArray(set.patches)) return value
   return {
     ...set,
     patches: set.patches.map((patch) =>
-      patch?.image?.[gen3PatchKey] === undefined
-        ? patch
-        : { ...patch, image: { ...patch.image, [gen3PatchKey]: convert(patch.image[gen3PatchKey]) } },
+      patch?.image && typeof patch.image === 'object'
+        ? {
+            ...patch,
+            image: Object.fromEntries(Object.entries(patch.image).map(([key, bytes]) => [key, convert(bytes)])),
+          }
+        : patch,
     ),
   }
 }
@@ -59,6 +62,6 @@ function decodeBase64(text: unknown) {
 }
 
 export const liveSetLibrary = storedLibrary(key, isLiveSet, {
-  store: (set) => mapGen3Blocks(set, encodeBase64),
-  load: (stored) => mapGen3Blocks(stored, decodeBase64),
+  store: (set) => mapPatchBlocks(set, encodeBase64),
+  load: (stored) => mapPatchBlocks(stored, decodeBase64),
 })

@@ -228,7 +228,7 @@ test('Gen 3 Live Sets use the Gen 3 Tone Studio format', () => {
   assert.throws(() => exportTsl({ ...set, patches: [{ id: 'p', image: translated }] }, 'gen3'), /not captured/)
 })
 
-test('Live Sets store Gen 3 blocks as base64', async () => {
+test('Live Sets store patch blocks as base64 and read older number lists', async () => {
   const storage = new Map<string, string>()
   const globals = globalThis as unknown as Record<string, unknown>
   const previous = { localStorage: globals.localStorage, locks: Object.getOwnPropertyDescriptor(navigator, 'locks') }
@@ -248,6 +248,19 @@ test('Live Sets store Gen 3 blocks as base64', async () => {
     assert.equal(typeof JSON.parse(raw)[0].patches[0].image.Gen3Patch, 'string')
     assert.ok(raw.length < 8000)
     assert.deepEqual(liveSetLibrary.read().items[0].patches[0].image.Gen3Patch, tone.Gen3Patch)
+
+    const mkii = JSON.parse(raw)[0].patches[0].image
+    assert.ok(
+      Object.entries(mkii).every(([, bytes]) => typeof bytes === 'string'),
+      'Every block should be base64',
+    )
+
+    const legacy = JSON.parse(raw)
+    legacy[0].patches[0].image = Object.fromEntries(
+      Object.entries(tone).map(([key, bytes]) => [key, Array.from(bytes as number[])]),
+    )
+    storage.set('muramasa.live-sets.v1', JSON.stringify(legacy))
+    assert.deepEqual(liveSetLibrary.read().items[0].patches[0].image, tone, 'Older number-list saves should still load')
   } finally {
     globals.localStorage = previous.localStorage
     if (previous.locks) Object.defineProperty(navigator, 'locks', previous.locks)

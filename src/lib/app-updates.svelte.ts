@@ -51,6 +51,11 @@ export class AppUpdates {
   #activate(worker: ServiceWorker) {
     if (this.#activating) return
     this.#activating = true
+    // Another tab may have activated this worker already, so no controllerchange would follow.
+    if (worker.state === 'activated' || navigator.serviceWorker.controller === worker) {
+      window.location.reload()
+      return
+    }
     navigator.serviceWorker.addEventListener('controllerchange', () => window.location.reload(), { once: true })
     worker.postMessage('skip-waiting')
   }

@@ -1,6 +1,6 @@
 import type { Snapshot } from './katana.ts'
 import type { KatanaModel } from './katana-model.ts'
-import { controlNeedsFullPatch, liveBlocks, parameters, regions, supportsPatchField } from './mkii.ts'
+import { controlNeedsFullPatch, liveBlocks, modelParameters, regions } from './mkii.ts'
 import type { LiveBlock } from './mkii.ts'
 import { decodePatchName } from './patch-image.ts'
 
@@ -23,8 +23,8 @@ export function planPatchRefresh(
   for (const block of liveBlocks) {
     const current = snapshot.patch[block]
     const base = regions[block].base
-    for (const field of parameters(block, current)) {
-      if (!supportsPatchField(model, block, field.offset)) continue
+    // Model fields include controls only some families have, such as Gen 3 amp resonance.
+    for (const field of modelParameters(model, block, current)) {
       let changed = false
       for (let offset = field.offset; offset < field.offset + (field.width ?? 1); offset++) {
         const reported = bytes.get(base + offset)

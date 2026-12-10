@@ -138,10 +138,11 @@ export class UsbConnection {
           return choice
         },
       )
-      if (chosen) writeRememberedPorts({ input: chosen.input, output: chosen.output })
       this.session = connected
       this.snapshot = await connected.snapshot()
       this.channelNames = await connected.channelNames()
+      // Remember a picked pair only once it has proven to be a working Katana.
+      if (chosen) writeRememberedPorts({ input: chosen.input, output: chosen.output })
       this.#onshow()
     } catch (error) {
       this.end()

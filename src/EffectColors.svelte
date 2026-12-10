@@ -45,11 +45,7 @@
         <div class="color-assignment">
           <label class="type-select">
             <span>{color} model</span>
-            <select
-              value={current}
-              disabled={busy}
-              {...keyboardSafeSelect((select) => onchange(offset, Number(select.value)))}
-            >
+            <select value={current} disabled={busy} {...keyboardSafeSelect((value) => onchange(offset, Number(value)))}>
               {#if !layout.models.some(({ value }) => value === current)}
                 <option value={current} disabled>Type {current}</option>
               {/if}
@@ -63,7 +59,7 @@
               <select
                 value={values[layer]}
                 disabled={busy}
-                {...keyboardSafeSelect((select) => onchange(layer, Number(select.value)))}
+                {...keyboardSafeSelect((value) => onchange(layer, Number(value)))}
               >
                 {#each layerOptions as option (option.value)}
                   <option value={option.value}>{option.label}</option>

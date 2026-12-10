@@ -21,7 +21,7 @@
       {@const value = valueFor(field)}
       {@const choices = field.options ?? []}
       {@const groups = [...new Set(choices.flatMap((choice) => (choice.group ? [choice.group] : [])))]}
-      {@const handlers = keyboardSafeSelect((select) => onupdate(field.offset, Number(select.value)))}
+      {@const handlers = keyboardSafeSelect((value) => onupdate(field.offset, Number(value)))}
       <label class="type-select">
         <span>{field.label}</span>
         <select {value} {disabled} {...handlers}>

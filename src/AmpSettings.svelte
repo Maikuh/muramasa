@@ -135,9 +135,9 @@
 </nav>
 <div class="settings-sections">
   {#each visibleSections as { id, title } (id)}
-    <section class="inspector" id={`settings-${id}`} data-section={id} aria-labelledby={id}>
+    <section class="inspector" id={`settings-${id}`} data-section={id} aria-labelledby={`settings-${id}-title`}>
       <div class="inspector-head">
-        <h2 {id} tabindex="-1">{title}</h2>
+        <h2 id={`settings-${id}-title`} tabindex="-1">{title}</h2>
       </div>
       <div class="inspector-body">
         <ParameterControls

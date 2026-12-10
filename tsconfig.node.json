@@ -3,5 +3,5 @@
   "compilerOptions": {
     "types": ["vite/client", "bun"]
   },
-  "include": ["tests/**/*.ts", "vite.config.ts", "playwright.config.ts"]
+  "include": ["tests/**/*.ts", "vite.config.ts", "playwright.config.ts", "playwright.production.config.ts"]
 }

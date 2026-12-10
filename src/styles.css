@@ -1720,3 +1720,12 @@ dialog .page-actions {
     justify-content: end;
   }
 }
+
+/* Live regions stay mounted so screen readers announce their first message. */
+.status-line:empty {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}

@@ -156,8 +156,13 @@
   async function renamePatch(patchId: string, name: string) {
     if (!selected) return
     const target = selected.id
+    const patch = selected.patches.find(({ id }) => id === patchId)
+    if (!patch) {
+      status = 'The patch was removed. Choose a patch and try again.'
+      return
+    }
     try {
-      const image = renamePatchImage(selected.patches.find(({ id }) => id === patchId)!.image, name)
+      const image = renamePatchImage(patch.image, name)
       await persist(
         (current) =>
           updateSet(current, target, (set) => ({
@@ -627,7 +632,7 @@
         {:else}
           <p class="page-meta">This Live Set is empty. Capture tones from the amp or import a Tone Studio file.</p>
         {/if}
-        {#if status}<p class="page-meta" role="status">{status}</p>{/if}
+        <p class="page-meta status-line" role="status">{status}</p>
       </div>
     {:else}
       <div class="library-empty">
@@ -636,7 +641,7 @@
           Live Sets group tones for a gig or session. Create a set, then capture tones from the amp, or import a Tone
           Studio <code>.tsl</code> or <code>.alb</code> file.
         </p>
-        {#if status}<p class="page-meta" role="status">{status}</p>{/if}
+        <p class="page-meta status-line" role="status">{status}</p>
       </div>
     {/if}
   </section>
@@ -659,7 +664,7 @@
         >
       {/if}
     </div>
-    {#if backupStatus}<p class="page-meta" role="status">{backupStatus}</p>{/if}
+    <p class="page-meta status-line" role="status">{backupStatus}</p>
   </div>
 </section>
 

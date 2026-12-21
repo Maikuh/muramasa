@@ -16,15 +16,16 @@ export function parameterValue(bytes: Uint8Array, field: Parameter) {
   return (raw - (field.bias ?? 0)) * (field.step ?? 1)
 }
 
+export function isParameterValue(field: Parameter, value: number) {
+  return (
+    Number.isInteger(value / (field.step ?? 1)) &&
+    value >= field.min &&
+    value <= field.max &&
+    (!field.options || field.options.some((option) => option.value === value))
+  )
+}
+
 export function parameterBytes(field: Parameter, value: number) {
-  const steps = value / (field.step ?? 1)
-  if (
-    !Number.isInteger(steps) ||
-    value < field.min ||
-    value > field.max ||
-    (field.options && !field.options.some((option) => option.value === value))
-  ) {
-    throw new RangeError(`Unsupported ${field.label.toLowerCase()} value.`)
-  }
-  return pack7(steps + (field.bias ?? 0), field.width ?? 1)
+  if (!isParameterValue(field, value)) throw new RangeError(`Unsupported ${field.label.toLowerCase()} value.`)
+  return pack7(value / (field.step ?? 1) + (field.bias ?? 0), field.width ?? 1)
 }

@@ -1,23 +1,12 @@
 import { expect, test } from '@playwright/test'
-
-function installFamilyAmp(family: 'mk1' | 'gen3') {
-  // A path the Vite dev server serves, kept in a variable so TypeScript doesn't resolve it.
-  const mock = '/tests/support/browser-amp.ts'
-  localStorage.setItem('muramasa.usb-setup-acknowledged.v1', 'true')
-  Object.defineProperty(navigator, 'requestMIDIAccess', {
-    value: async () => {
-      const { midiAccess } = (await import(/* @vite-ignore */ mock)) as typeof import('../support/browser-amp.ts')
-      return midiAccess(family)
-    },
-  })
-}
+import { installAmp } from './install-amp.ts'
 
 for (const [family, model, patch] of [
   ['mk1', 'Katana-100', 'Mk1 lead'],
   ['gen3', 'Katana-100 Gen 3', 'Gen 3 lead'],
 ] as const) {
   test(`edits a ${model} after an experimental support notice`, async ({ page }) => {
-    await page.addInitScript(installFamilyAmp, family)
+    await page.addInitScript(installAmp, { family })
     await page.goto('/')
     await page.getByRole('button', { name: 'Connect USB', exact: true }).click()
 

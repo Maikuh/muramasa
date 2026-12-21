@@ -712,6 +712,12 @@
         {/each}
       </ul>
     {/if}
+    {#if restoreSource?.skipped?.length}
+      <p class="hint warning">
+        Unsupported values that won’t be restored: {restoreSource.skipped.join(', ')}. The amp keeps its current
+        settings for these.
+      </p>
+    {/if}
     <ExperimentalConsent {model} />
     <div class="page-actions">
       <button class="button" type="button" onclick={() => restoreDialog.close()}>Cancel</button>

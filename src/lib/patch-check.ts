@@ -1,6 +1,6 @@
 import type { KatanaModel } from './katana-model.ts'
 import { liveBlocks, modelParameters, parameters, regions } from './mkii.ts'
-import { parameterValue } from './parameter-codec.ts'
+import { isParameterValue, parameterValue } from './parameter-codec.ts'
 import type { LiveBlock } from './mkii.ts'
 import { gafcPatchLayout, patchImageLayout, soloDelayLayout } from './patch-image.ts'
 import type { PatchImage } from './patch-image.ts'
@@ -45,12 +45,7 @@ export function unsupportedPatchValues(image: PatchImage, model?: KatanaModel) {
     for (const field of model ? modelParameters(model, block, blockBytes) : parameters(block, blockBytes)) {
       const start = base + field.offset
       if (!known.subarray(start, start + (field.width ?? 1)).every(Boolean)) continue
-      const value = parameterValue(blockBytes, field)
-      if (
-        value < field.min ||
-        value > field.max ||
-        (field.options && !field.options.some((option) => option.value === value))
-      ) {
+      if (!isParameterValue(field, parameterValue(blockBytes, field))) {
         problems.add(`${blockTitles[block]} ${field.label.toLowerCase()}`)
       }
     }

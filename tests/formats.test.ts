@@ -310,6 +310,22 @@ test('full restore validates settings before writes and reports interrupted sett
   }
 })
 
+test('a backup with an unsupported setting still opens and lists what it skips', async () => {
+  mockAmp()
+  const device = await KatanaSession.connect(() => {})
+  try {
+    const { patches, system, model } = await device.captureAmpBackup(() => {})
+    system.Midi![1] = 0
+    const backup = decodeAmpBackup(encodeAmpBackup(patches, system, model))
+    assert.equal(backup.patches.length, 9)
+    assert.deepEqual(backup.skipped, ['MIDI: Booster CC'])
+    assert.equal(backup.settings?.midi?.[1], undefined)
+    assert.equal(backup.settings?.midi?.[2], 16)
+  } finally {
+    device.close()
+  }
+})
+
 test('older All Data Backups keep vacant slots and migrate the first global EQ', () => {
   const legacySystem = Array(0x29).fill('00')
   legacySystem[1] = '14'

@@ -2,7 +2,7 @@ import { encodeGen3Patch, gen3FileDevice, gen3FileRevision } from './gen3-files.
 import { katanaBackupModel, katanaModel } from './katana-model.ts'
 import type { KatanaFamily, KatanaModel } from './katana-model.ts'
 import { systemFields, systemRegion, systemRegions } from './system-settings.ts'
-import { parameterBytes, parameterValue } from './parameter-codec.ts'
+import { isParameterValue, parameterValue } from './parameter-codec.ts'
 import type { SystemSection } from './system-settings.ts'
 import type { PatchImage } from './patch-image.ts'
 import { hexByte, isHexByte } from './text.ts'
@@ -84,7 +84,13 @@ export type AmpBackupImage = { patches: (PatchImage | null)[]; system: BackupSys
 type StoredTone = { slot: number; image: PatchImage; filled?: string[] }
 type BackupSettings = Partial<Record<SystemSection, Record<number, number>>>
 /** `family` is the amp the settings came from; their offsets only apply to that family. */
-export type BackupRestore = { patches: StoredTone[]; settings?: BackupSettings; family?: KatanaFamily }
+export type BackupRestore = {
+  patches: StoredTone[]
+  settings?: BackupSettings
+  family?: KatanaFamily
+  /** Settings left out because the file holds a value Muramasa can't restore. */
+  skipped?: string[]
+}
 
 const systemKey = (key: string, family?: KatanaFamily) => (family === 'gen3' ? `SYSTEM%${key}` : `System%${key}`)
 
@@ -145,6 +151,7 @@ export function decodeAmpBackup(text: string): BackupRestore {
   }
 
   const settings: BackupSettings = {}
+  const skipped: string[] = []
   for (const section of backupSettingSections) {
     const { base } = systemRegion(section, sourceModel)
     const values: Record<number, number> = {}
@@ -152,8 +159,8 @@ export function decodeAmpBackup(text: string): BackupRestore {
       const bytes = Array.from({ length: field.width ?? 1 }, (_, index) => image.get(base + field.offset + index))
       if (bytes.some((byte) => byte === undefined)) continue
       const value = parameterValue(Uint8Array.from(bytes as number[]), { ...field, offset: 0 })
-      parameterBytes(field, value)
-      values[field.offset] = value
+      if (isParameterValue(field, value)) values[field.offset] = value
+      else skipped.push(`${backupSettingTitles[section]}: ${field.label}`)
     }
     if (Object.keys(values).length) settings[section] = values
   }
@@ -161,6 +168,7 @@ export function decodeAmpBackup(text: string): BackupRestore {
   return {
     patches: patches.map(({ slot, image, filled }) => ({ slot, image, filled })),
     settings,
+    skipped,
     family: sourceModel?.family ?? 'mkii',
   }
 }

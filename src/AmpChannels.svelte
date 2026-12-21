@@ -31,8 +31,10 @@
     title={busyTitle}
     onclick={() => {
       if (!busy) onrecall(0)
-    }}>Panel</button
+    }}
   >
+    Panel
+  </button>
   <div class="amp-banks">
     {#each banks as bank (bank.label)}
       <div class="channel-bank" role="group" aria-label={`Bank ${bank.label}`}>

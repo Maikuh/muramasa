@@ -119,24 +119,25 @@
     <nav class="topnav" aria-label="Muramasa">
       <button aria-current={page === 'editor' ? 'page' : undefined} onclick={() => navigate('editor')}>Editor</button>
       {#if usb.session}
-        <button aria-current={page === 'settings' ? 'page' : undefined} disabled={usb.busy} onclick={openSettings}
-          >Amp settings</button
-        >
+        <button aria-current={page === 'settings' ? 'page' : undefined} disabled={usb.busy} onclick={openSettings}>
+          Amp settings
+        </button>
       {/if}
-      <button aria-current={page === 'library' ? 'page' : undefined} onclick={() => navigate('library')}>Library</button
-      >
+      <button aria-current={page === 'library' ? 'page' : undefined} onclick={() => navigate('library')}>
+        Library
+      </button>
     </nav>
 
     <div class="connection">
-      <span class="connection-label"
-        ><i class:online={!!usb.session} aria-hidden="true"></i><span class="connection-text"
-          >{usb.session
+      <span class="connection-label">
+        <i class:online={!!usb.session} aria-hidden="true"></i><span class="connection-text">
+          {usb.session
             ? `${usb.session.model.name} connected`
             : usb.unavailable
               ? 'USB unavailable'
-              : 'USB disconnected'}</span
-        ></span
-      >
+              : 'USB disconnected'}
+        </span>
+      </span>
       <button
         class="button connection-button"
         class:primary={!usb.session && !usb.unavailable}
@@ -169,8 +170,10 @@
             class="button"
             type="button"
             disabled={usb.busy}
-            onclick={() => usb.runMemoryOperation(usb.refreshChannelNames)}>Retry channel names</button
+            onclick={() => usb.runMemoryOperation(usb.refreshChannelNames)}
           >
+            Retry channel names
+          </button>
         {/if}
       {/if}
       {#if !usb.session}
@@ -237,8 +240,9 @@
                 <span
                   class="edited-badge"
                   title="Recalling a channel replaces this sound. Use Write to amp to keep it in a stored channel."
-                  >Unsaved edits</span
                 >
+                  Unsaved edits
+                </span>
               {/if}
             </p>
           </div>
@@ -247,8 +251,10 @@
               class="button patch-refresh"
               onclick={usb.readPatch}
               disabled={usb.busy || !usb.session}
-              title="Reload the current sound from the amp">Refresh patch</button
+              title="Reload the current sound from the amp"
             >
+              Refresh patch
+            </button>
             {#if usb.snapshot && usb.snapshot.slot > 0 && !usb.needsRead}
               {#key usb.snapshot.slot}
                 <ChannelPatchActions
@@ -308,9 +314,9 @@
           </p>
           <div class="page-actions">
             <button class="button" onclick={() => navigate('library')}>Open Library</button>
-            <button class="button primary" onclick={startConnection} disabled={usb.busy}
-              >{usb.unavailable ? 'USB help' : usb.busy ? 'Connecting…' : 'Connect amp'}</button
-            >
+            <button class="button primary" onclick={startConnection} disabled={usb.busy}>
+              {usb.unavailable ? 'USB help' : usb.busy ? 'Connecting…' : 'Connect amp'}
+            </button>
           </div>
         </section>
       {/if}
@@ -318,30 +324,32 @@
   </div>
   <footer class="footer">
     <span>Muramasa v{version}</span>
-    <span
-      >{page === 'settings'
+    <span>
+      {page === 'settings'
         ? 'Global settings over USB'
         : usb.session
           ? 'Live amp editing over USB'
-          : 'No amp connected'}</span
-    >
+          : 'No amp connected'}
+    </span>
     {#if updates.offlineReady}<span>Offline ready</span>{/if}
     {#if updates.waitingWorker}
-      <span class="update-ready" role="status"
-        >Update available
+      <span class="update-ready" role="status">
+        Update available
         <button class="button" type="button" onclick={updates.install}>Reload to update</button>
       </span>
     {/if}
     <button class="footer-license" type="button" onclick={() => licenseDialog.showModal()}>License &amp; source</button>
     <div class="footer-links">
-      <span
-        >Made by <a
+      <span>
+        Made by <a
           href="https://github.com/Maikuh"
           target="_blank"
           rel="noopener noreferrer"
-          aria-label="Maikuh on GitHub (opens in a new tab)">Maikuh</a
-        ></span
-      >
+          aria-label="Maikuh on GitHub (opens in a new tab)"
+        >
+          Maikuh
+        </a>
+      </span>
       <a
         class="footer-github"
         href={repositoryUrl}
@@ -396,9 +404,9 @@
     </p>
     <div class="page-actions">
       <button class="button" type="button" onclick={() => discardDialog.close()}>Keep editing</button>
-      <button class="button danger" type="submit"
-        >{pendingRecall?.reload ? 'Discard and reload' : 'Discard and recall'}</button
-      >
+      <button class="button danger" type="submit">
+        {pendingRecall?.reload ? 'Discard and reload' : 'Discard and recall'}
+      </button>
     </div>
   </form>
 </dialog>

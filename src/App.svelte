@@ -222,6 +222,9 @@
           onbackup={(progress) => usb.runMemoryOperation((device) => device.captureMemories(progress))}
           onampbackup={(progress) => usb.runMemoryOperation((device) => device.captureAmpBackup(progress))}
           onrestore={usb.restoreBackup}
+          onstatus={(message) => {
+            usb.status = message
+          }}
         />
       {:else if usb.session}
         <div class="page-heading">

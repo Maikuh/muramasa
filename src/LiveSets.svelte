@@ -31,9 +31,12 @@
     onbackup: (progress: (slot: number) => void) => Promise<PatchImage[]>
     onampbackup: (progress: (count: number) => void) => Promise<AmpBackupImage>
     onrestore: (backup: BackupRestore, names: string[], progress: (message: string) => void) => Promise<void>
+    /** Reports results that arrive after the user has left the Library. */
+    onstatus: (message: string) => void
   }
 
-  let { model, busy, names, oncapture, onwrite, onpreview, onbackup, onampbackup, onrestore }: Props = $props()
+  let { model, busy, names, oncapture, onwrite, onpreview, onbackup, onampbackup, onrestore, onstatus }: Props =
+    $props()
   const connected = $derived(!!model)
   const memorySlots = $derived(model?.memorySlots ?? [])
   let savedSets = $state.raw(liveSetLibrary.read())
@@ -64,11 +67,26 @@
   const selected = $derived(sets.find(({ id }) => id === setId) ?? sets[0])
   const selection = $derived(selected?.patches.filter(({ id }) => checked.includes(id)).map(({ id }) => id) ?? [])
 
-  onMount(() =>
-    liveSetLibrary.watch(() => {
+  let mounted = true
+  onMount(() => {
+    const stopWatching = liveSetLibrary.watch(() => {
       savedSets = liveSetLibrary.read()
-    }),
-  )
+    })
+    return () => {
+      mounted = false
+      stopWatching()
+    }
+  })
+
+  function report(message: string) {
+    if (mounted) status = message
+    else onstatus(message)
+  }
+
+  function reportBackup(message: string) {
+    if (mounted) backupStatus = message
+    else onstatus(message)
+  }
 
   type LiveSetUpdate = (current: LiveSet[]) => LiveSet[]
   let saving = Promise.resolve()
@@ -80,12 +98,12 @@
       for (let attempt = 0; ; attempt++) {
         try {
           savedSets = await liveSetLibrary.save(savedSets, update(savedSets.items), options.recover)
-          status = message
+          report(message)
           return true
         } catch (error) {
           savedSets = liveSetLibrary.read()
           if (options.additive && attempt === 0 && error instanceof LibraryConflictError) continue
-          status = errorMessage(error, 'The browser could not save these Live Set changes.')
+          report(errorMessage(error, 'The browser could not save these Live Set changes.'))
           return false
         }
       }
@@ -115,12 +133,12 @@
     if (!selected || !connected || busy) return
     const target = selected.id
     const count = memorySlots.length
-    status = 'Reading the patch from the amp…'
+    report('Reading the patch from the amp…')
     try {
       const images =
         origin === -1
           ? await onbackup((slot) => {
-              status = `Read ${slot} of ${count} amp memories…`
+              report(`Read ${slot} of ${count} amp memories…`)
             })
           : [await oncapture(origin || undefined)]
       const patches = images.map((image) => ({ id: libraryId(), image }))
@@ -134,7 +152,7 @@
         { additive: true },
       )
     } catch (error) {
-      status = errorMessage(error, 'Could not capture the patch.')
+      report(errorMessage(error, 'Could not capture the patch.'))
     }
   }
 
@@ -159,7 +177,7 @@
     const target = selected.id
     const patch = selected.patches.find(({ id }) => id === patchId)
     if (!patch) {
-      status = 'The patch was removed. Choose a patch and try again.'
+      report('The patch was removed. Choose a patch and try again.')
       return
     }
     try {
@@ -175,7 +193,7 @@
         'Renamed the captured patch.',
       )
     } catch (error) {
-      status = errorMessage(error, 'Could not rename the patch.')
+      report(errorMessage(error, 'Could not rename the patch.'))
     }
   }
 
@@ -354,12 +372,12 @@
     const slot = destination
     const image = writeImage
     writeDialog.close()
-    status = `Writing ${channels[slot]}…`
+    report(`Writing ${channels[slot]}…`)
     try {
       await onwrite(slot, image, names[slot] || channels[slot])
-      status = `Wrote and verified ${patchImageName(image) || 'the patch'} in ${channels[slot]}.`
+      report(`Wrote and verified ${patchImageName(image) || 'the patch'} in ${channels[slot]}.`)
     } catch (error) {
-      status = errorMessage(error, 'Could not write the patch.')
+      report(errorMessage(error, 'Could not write the patch.'))
     }
   }
 
@@ -377,7 +395,7 @@
       )
         setId = set.id
     } catch (error) {
-      status = errorMessage(error, 'Could not import the Live Set.')
+      report(errorMessage(error, 'Could not import the Live Set.'))
     }
   }
 
@@ -390,26 +408,26 @@
     try {
       download(exportTsl(selected, format), `${selected.name.replace(/[^\w .-]/g, '_')}.tsl`)
     } catch (error) {
-      status = errorMessage(error, 'Could not export the Live Set.')
+      report(errorMessage(error, 'Could not export the Live Set.'))
     }
   }
 
   async function backUp() {
     if (!model || busy) return
     const count = model.memorySlots.length
-    backupStatus = 'Reading amp-wide settings…'
+    reportBackup('Reading amp-wide settings…')
     try {
       const backupImage = await onampbackup((read) => {
-        backupStatus = `Read ${read} of ${count + 1} amp slots…`
+        reportBackup(`Read ${read} of ${count + 1} amp slots…`)
       })
       const date = new Intl.DateTimeFormat('sv-SE').format(new Date())
       download(
         encodeAmpBackup(backupImage.patches, backupImage.system, backupImage.model),
         `muramasa-backup-${date}.alb`,
       )
-      backupStatus = `Downloaded an amp backup with Panel, all ${count} memories, and amp-wide settings.`
+      reportBackup(`Downloaded an amp backup with Panel, all ${count} memories, and amp-wide settings.`)
     } catch (error) {
-      backupStatus = errorMessage(error, 'Could not back up the amp.')
+      reportBackup(errorMessage(error, 'Could not back up the amp.'))
     }
   }
 
@@ -419,7 +437,7 @@
     if (!file) return
     input.value = ''
     backup = undefined
-    backupStatus = `Reading ${file.name}…`
+    reportBackup(`Reading ${file.name}…`)
     try {
       const text = await readImportFile(file)
       if (selection !== backupSelection) return
@@ -429,10 +447,10 @@
             patches: decodeMemoryBackup(text).map((image, index) => ({ slot: index + 1, image })),
           }
       backup = { name: file.name, ...data }
-      backupStatus = `Loaded ${file.name}. Review the restore before writing.`
+      reportBackup(`Loaded ${file.name}. Review the restore before writing.`)
     } catch (error) {
       if (selection === backupSelection) {
-        backupStatus = errorMessage(error, 'Could not open the backup.')
+        reportBackup(errorMessage(error, 'Could not open the backup.'))
       }
     }
   }
@@ -441,11 +459,13 @@
     const amp = model
     if (!source || !amp || busy) return
     if (source.patches.some(({ slot }) => !hasSlot(amp, slot))) {
-      backupStatus = `This backup contains channels unavailable on ${amp.name}. Import it as a Live Set to transfer individual tones.`
+      reportBackup(
+        `This backup contains channels unavailable on ${amp.name}. Import it as a Live Set to transfer individual tones.`,
+      )
       return
     }
     if (!source.patches.length && !availableBackupSettings(source, amp).length) {
-      backupStatus = `This backup has no settings available on ${amp.name}.`
+      reportBackup(`This backup has no settings available on ${amp.name}.`)
       return
     }
     restoreSource = source
@@ -465,14 +485,14 @@
     event.preventDefault()
     if (!restoreSource || !connected || busy) return
     restoreDialog.close()
-    backupStatus = 'Checking restore destinations…'
+    reportBackup('Checking restore destinations…')
     try {
       await onrestore(restoreSource, restoreNames, (message) => {
-        backupStatus = message
+        reportBackup(message)
       })
-      backupStatus = `Restored and verified ${restoreSource.name}.`
+      reportBackup(`Restored and verified ${restoreSource.name}.`)
     } catch (error) {
-      backupStatus = errorMessage(error, 'Could not restore the amp backup.')
+      reportBackup(errorMessage(error, 'Could not restore the amp backup.'))
     }
   }
 </script>

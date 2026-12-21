@@ -35,7 +35,7 @@ Svelte components in `src/` only render state and call `UsbConnection` or Librar
 3. Every operation runs through `enqueue`, so only one exchange is in flight. Replies that arrive after a read timed out are dropped as late replies.
 4. Each write is read back and compared. When a whole patch is written, its name goes last.
 5. Recall writes PATCH NUM over USB, as Tone Studio does, then collects the echo and the patch the amp pushes.
-6. Messages the amp sends on its own reach `UsbConnection`, which waits for a quiet period and then lets `planPatchRefresh` decide whether to reread blocks or the whole patch.
+6. Messages the amp sends on its own reach `UsbConnection`, which collects them for 180 ms from the first one and then lets `planPatchRefresh` decide whether to reread blocks or the whole patch.
 
 ## Testing
 

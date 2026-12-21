@@ -97,16 +97,16 @@
     if (target) void usb.recall(target.slot, target.reload)
   }
 
-  function disconnect() {
-    usb.disconnect()
-    if (page === 'settings') page = 'editor'
-  }
+  // Amp settings needs an amp, however the connection ended. Its status message stays.
+  $effect(() => {
+    if (page === 'settings' && !usb.session) page = 'editor'
+  })
 
   onDestroy(usb.end)
   onMount(updates.start)
 </script>
 
-<svelte:window onpagehide={disconnect} onbeforeunload={warnBeforeLeaving} />
+<svelte:window onpagehide={usb.disconnect} onbeforeunload={warnBeforeLeaving} />
 <a class="skip-link" href="#content">Skip to editor</a>
 
 <div class="app" class:toggling-bypass={usb.controlEdits[0]?.kind === 'bypass'}>
@@ -140,7 +140,7 @@
       <button
         class="button connection-button"
         class:primary={!usb.session && !usb.unavailable}
-        onclick={usb.session ? disconnect : startConnection}
+        onclick={usb.session ? usb.disconnect : startConnection}
         disabled={usb.busy}
       >
         {connectLabel}

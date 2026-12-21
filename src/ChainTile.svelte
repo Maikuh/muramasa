@@ -45,7 +45,7 @@
     class:drop-target={drag?.target}
     class:dragging={drag?.active}
     type="button"
-    aria-label={`${label}, ${state}`}
+    aria-label={[label, state, ...(enabled && color ? [color] : [])].join(', ')}
     aria-current={selected ? 'true' : undefined}
     aria-describedby={drag?.movable ? 'drag-help' : undefined}
     draggable={!!drag?.movable && !busy}

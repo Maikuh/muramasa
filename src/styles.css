@@ -934,6 +934,9 @@ select {
   grid-template-columns: repeat(auto-fit, minmax(143px, 235px));
   gap: 12px;
 }
+.parameter-selects + .parameter-selects {
+  margin-top: 16px;
+}
 .parameter-selects select {
   width: 100%;
 }
@@ -1334,7 +1337,7 @@ dialog .page-actions {
     font-size: 0.8rem;
   }
   .chain .chain-tile {
-    block-size: 76px;
+    block-size: 86px;
   }
   .chain-label {
     font-size: 0.8rem;

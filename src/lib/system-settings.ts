@@ -29,7 +29,7 @@ const midiTargets = ['Panel', 'A1', 'A2', 'A3', 'A4', 'B1', 'B2', 'B3', 'B4']
 const midiPrograms = options(Array.from({ length: 128 }, (_, index) => String(index + 1)))
 const midiCCs = options(Array.from({ length: 63 }, (_, index) => `CC ${index < 31 ? index + 1 : index + 33}`))
 const usbPercent = (label: string, offset: number): Parameter => ({ ...dial(label, offset, 200), step: 2, unit: '%' })
-export const midiProgramOffset = 12
+const midiProgramOffset = 12
 export const basicMidiLength = 21
 export const eqPresetBases = [0x30, 0x50, 0x70] as const
 export const micPresetBases = [0x92, 0x98] as const
@@ -123,8 +123,8 @@ const mk1MidiTargets = [
   'GA-FC EXP 1',
   'GA-FC EXP 2',
 ]
-export const mk1MidiCcOffset = 0x10
-export const mk1MidiProgramOffset = 0x20
+const mk1MidiCcOffset = 0x10
+const mk1MidiProgramOffset = 0x20
 // Original Katana amp-wide settings, from Mk1 Tone Studio's system address map.
 const mk1SystemRegions: Partial<Record<SystemSection, Region>> = {
   globalEq: {
@@ -179,8 +179,8 @@ export const gen3SystemOffsets = {
   customSwitch: gen3Block(12) + 2,
   mics: [gen3Block(13), gen3Block(14)],
 } as const
-export const gen3MidiCcOffset = 256
-export const gen3MidiProgramOffset = 512
+const gen3MidiCcOffset = 256
+const gen3MidiProgramOffset = 512
 const gen3MidiCcTargets = [
   ...midiCcTargets.slice(0, 9),
   'GA-FC EXP 3',

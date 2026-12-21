@@ -39,7 +39,7 @@ export const gafcPatchLayout = [
 export const soloDelayLayout = { key: 'SoloDelay', base: 1946, size: 12 } as const
 
 // Muramasa's own block: every Gen 3 patch block, packed, so Gen 3 tones keep all three colors.
-export const gen3PatchKey = 'Gen3Patch' as const
+const gen3PatchKey = 'Gen3Patch' as const
 export const gen3PatchSize = 2643
 
 export type PatchRegion = (typeof patchImageLayout)[number]['key']

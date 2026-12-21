@@ -26,8 +26,6 @@ export interface KatanaModel {
   readonly effectsLoop: boolean
   readonly gaFc: boolean
   readonly artistControls?: true
-  /** Gen 3 Bloom control on the Head and Artist. */
-  readonly bloom?: true
 }
 
 const eightMemories = [1, 2, 3, 4, 5, 6, 7, 8] as const
@@ -152,10 +150,10 @@ const gen3Models: Readonly<Partial<Record<number, KatanaModel>>> = {
   0x05: gen3('Katana-50 Gen 3', fourMemories, false, { gaFc: false }),
   0x06: gen3('Katana-100 Gen 3', eightMemories, true),
   0x07: gen3('Katana-100/212 Gen 3', eightMemories, true),
-  0x08: gen3('Katana-Head Gen 3', eightMemories, true, { bloom: true }),
-  0x09: gen3('Katana-Artist Gen 3', eightMemories, true, { artistControls: true, bloom: true }),
+  0x08: gen3('Katana-Head Gen 3', eightMemories, true),
+  0x09: gen3('Katana-Artist Gen 3', eightMemories, true, { artistControls: true }),
   0x0a: gen3('Katana-50 EX Gen 3', eightMemories, false),
-  0x0b: gen3('Katana-Artist Head Gen 3', eightMemories, true, { artistControls: true, bloom: true }),
+  0x0b: gen3('Katana-Artist Head Gen 3', eightMemories, true, { artistControls: true }),
 }
 
 export function katanaModel(code: number, family: 'boss' | 'gen3' = 'boss') {

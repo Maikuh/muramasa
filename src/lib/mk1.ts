@@ -74,7 +74,7 @@ export function mk1DeviceOffset(imageOffset: number) {
 }
 
 /** The MkII value for a byte the Mk1 stored at the MkII offset. */
-export function mk1ImageValue(imageOffset: number, raw: number) {
+function mk1ImageValue(imageOffset: number, raw: number) {
   return valueTables.get(imageOffset)?.[raw] ?? raw
 }
 

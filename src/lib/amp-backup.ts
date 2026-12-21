@@ -24,14 +24,14 @@ export const backupSystemLayout = [
 ] as const
 
 // Muramasa's own blocks for Mk1 amp-wide settings, stored alongside MkII-format patches.
-export const mk1BackupSystemLayout = [
+const mk1BackupSystemLayout = [
   { key: 'Mk1Usb', base: 0x50, size: 8 },
   { key: 'Mk1Setting', base: 0x230, size: 27 },
   { key: 'Mk1Midi', base: 2 * 128 ** 2, size: 0x29 },
 ] as const
 
 // Gen 3 SYSTEM blocks by their Tone Studio names, 256 bytes apart as on the amp.
-export const gen3BackupSystemLayout = [
+const gen3BackupSystemLayout = [
   { key: 'USB_COM', base: 256, size: 5 },
   { key: 'GLOBAL_COM', base: 512, size: 2 },
   ...([1, 2, 3] as const).map(

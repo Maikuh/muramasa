@@ -200,16 +200,20 @@
         class="button"
         class:current={selected === 'routing'}
         aria-pressed={selected === 'routing'}
-        onclick={chooseRouting}>Edit routing</button
+        onclick={chooseRouting}
       >
+        Edit routing
+      </button>
       <button
         class="button"
         class:current={selected === 'assignments'}
         aria-pressed={selected === 'assignments'}
         onclick={() => {
           selected = 'assignments'
-        }}>Assignments</button
+        }}
       >
+        Assignments
+      </button>
     </div>
   </div>
   {#if chain.length}

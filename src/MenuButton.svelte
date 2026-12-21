@@ -112,8 +112,10 @@
   onkeydown={triggerKey}
   onpointerdown={() => {
     enterOnOpen = false
-  }}>{label}</button
+  }}
 >
+  {label}
+</button>
 <div bind:this={menu} id={`${id}-menu`} class="menu" popover="auto" ontoggle={toggled}>
   <div role="menu" tabindex="-1" aria-labelledby={`${id}-trigger`} onkeydown={menuKey}>
     {#each sections as section, index (index)}
@@ -128,8 +130,10 @@
               class:danger={item.danger}
               disabled={item.disabled}
               onpointermove={(event) => event.currentTarget.focus({ preventScroll: true })}
-              onclick={() => choose(item)}>{item.label}</button
+              onclick={() => choose(item)}
             >
+              {item.label}
+            </button>
           {/each}
         </div>
       {:else}
@@ -140,8 +144,10 @@
             class:danger={item.danger}
             disabled={item.disabled}
             onpointermove={(event) => event.currentTarget.focus({ preventScroll: true })}
-            onclick={() => choose(item)}>{item.label}</button
+            onclick={() => choose(item)}
           >
+            {item.label}
+          </button>
         {/each}
       {/if}
     {/each}

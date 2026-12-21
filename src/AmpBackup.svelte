@@ -133,17 +133,17 @@
   <div class="inspector-head"><h2 id="memories-title">Amp backup</h2></div>
   <div class="inspector-body">
     <div class="live-set-actions">
-      <button class="button" type="button" disabled={!connected || busy} onclick={() => void backUp()}
-        >Download backup</button
-      >
+      <button class="button" type="button" disabled={!connected || busy} onclick={() => void backUp()}>
+        Download backup
+      </button>
       <label class="type-select">
         <span>Open an amp backup</span>
         <input type="file" accept=".alb,.json" onchange={(event) => void selectBackup(event.currentTarget)} />
       </label>
       {#if backup}
-        <button class="button" type="button" disabled={!connected || busy} onclick={() => review(backup)}
-          >Review restore</button
-        >
+        <button class="button" type="button" disabled={!connected || busy} onclick={() => review(backup)}>
+          Review restore
+        </button>
       {/if}
     </div>
     <p class="page-meta status-line" role="status">{backupStatus}</p>

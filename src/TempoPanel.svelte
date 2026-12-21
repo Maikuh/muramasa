@@ -54,8 +54,10 @@
         class="button"
         disabled={time === undefined || time > MAX_DELAY || disabled}
         aria-label={`Set delay time for ${delayName}`}
-        onclick={() => time !== undefined && onuse(time)}>Set delay time</button
+        onclick={() => time !== undefined && onuse(time)}
       >
+        Set delay time
+      </button>
     </div>
   </div>
   {#if !valid}

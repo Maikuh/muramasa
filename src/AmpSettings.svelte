@@ -136,8 +136,10 @@
     <a
       href={`#settings-${id}`}
       aria-current={current === id ? 'location' : undefined}
-      onclick={(event) => jump(event, id)}>{title}</a
+      onclick={(event) => jump(event, id)}
     >
+      {title}
+    </a>
   {/each}
 </nav>
 <div class="settings-sections">

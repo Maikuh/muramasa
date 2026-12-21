@@ -458,9 +458,9 @@
         </div>
         <div class="inspector-actions">
           {#if selected.patches.length}
-            <button class="button" type="button" onclick={() => downloadTsl()}
-              >{isGen3Set(selected) ? 'Export Gen 3 .tsl' : 'Export .tsl'}</button
-            >
+            <button class="button" type="button" onclick={() => downloadTsl()}>
+              {isGen3Set(selected) ? 'Export Gen 3 .tsl' : 'Export .tsl'}
+            </button>
           {/if}
           <MenuButton
             label="⋯"
@@ -483,9 +483,9 @@
               {/each}
             </select>
           </label>
-          <button class="button" type="button" disabled={!connected || busy} onclick={() => void capture()}
-            >Capture patch</button
-          >
+          <button class="button" type="button" disabled={!connected || busy} onclick={() => void capture()}>
+            Capture patch
+          </button>
           {#if !connected}<p class="hint">Connect USB to capture tones from the amp.</p>{/if}
         </div>
         {#if selection.length}
@@ -533,15 +533,19 @@
                     type="button"
                     disabled={!connected || busy}
                     aria-label={`Try ${name} on amp`}
-                    onclick={() => confirmPreview(patch.image)}>Try on amp</button
+                    onclick={() => confirmPreview(patch.image)}
                   >
+                    Try on amp
+                  </button>
                   <button
                     class="button"
                     type="button"
                     disabled={!connected || busy}
                     aria-label={`Write ${name} to amp`}
-                    onclick={() => confirmDestination(patch.image)}>Write to amp</button
+                    onclick={() => confirmDestination(patch.image)}
                   >
+                    Write to amp
+                  </button>
                   <MenuButton
                     label="⋯"
                     name={`Actions for ${name}`}
@@ -651,8 +655,9 @@
     <ExperimentalConsent {model} />
     <div class="page-actions">
       <button class="button" type="button" onclick={() => writeDialog.close()}>Cancel</button>
-      <button class="button danger" type="submit" disabled={!destination || busy || !connected}>Overwrite memory</button
-      >
+      <button class="button danger" type="submit" disabled={!destination || busy || !connected}>
+        Overwrite memory
+      </button>
     </div>
   </form>
 </dialog>

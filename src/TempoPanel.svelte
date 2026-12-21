@@ -4,14 +4,13 @@
 
   interface Props {
     delay: DelayId
-    live: boolean
     disabled?: boolean
     bpm: number | undefined
     division: number
     onuse: (time: number) => void
   }
 
-  let { delay, live, disabled = false, bpm = $bindable(), division = $bindable(), onuse }: Props = $props()
+  let { delay, disabled = false, bpm = $bindable(), division = $bindable(), onuse }: Props = $props()
   let lastTap = 0
   let intervals: number[] = []
   const valid = $derived(bpm !== undefined && bpm >= MIN_BPM && bpm <= MAX_BPM && Number.isInteger(bpm))
@@ -54,8 +53,8 @@
       <button
         class="button"
         disabled={time === undefined || time > MAX_DELAY || disabled}
-        aria-label={`${live ? 'Set delay time' : 'Use time'} for ${delayName}`}
-        onclick={() => time !== undefined && onuse(time)}>{live ? 'Set delay time' : 'Use time'}</button
+        aria-label={`Set delay time for ${delayName}`}
+        onclick={() => time !== undefined && onuse(time)}>Set delay time</button
       >
     </div>
   </div>

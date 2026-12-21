@@ -17,7 +17,7 @@ const ampOffset = 3 * blockSize
 const contourKnobOffset = 32 * blockSize
 
 /** COLOR bytes: booster, mod, fx, delay, reverb. Delay 2 follows the reverb color. */
-export type Gen3Colors = readonly number[]
+type Gen3Colors = readonly number[]
 
 // [MkII offset, Gen 3 offset, length, color selector]. With a selector, the Gen 3 offset is for
 // the first color and moves one block per color. Offsets missing here have no Gen 3 parameter.

@@ -337,7 +337,6 @@
     {@const target = delay}
     <TempoPanel
       delay={target}
-      live={true}
       bind:bpm={tempo.bpm}
       bind:division={tempo.divisions[target]}
       disabled={busy}

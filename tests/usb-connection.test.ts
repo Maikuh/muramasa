@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict'
 import { test } from 'bun:test'
 import { UsbConnection } from '../src/lib/usb-connection.svelte.ts'
-import { mockAmp } from './support/mock-amp.ts'
+import { mockAmp, restoreMidiGlobals } from './support/mock-amp.ts'
+
+restoreMidiGlobals()
 
 const gainAddress = [0x60, 0, 0, 0x22]
 const until = async (condition: () => boolean) => {
@@ -84,7 +86,7 @@ test('amp-side changes refresh the edited block after a quiet period', async () 
   }
 })
 
-test('a picked port pair is remembered only once the Katana answers', async () => {
+function useStorage() {
   const storage = new Map<string, string>()
   const globals = globalThis as unknown as Record<string, unknown>
   const previous = globals.localStorage
@@ -93,6 +95,42 @@ test('a picked port pair is remembered only once the Katana answers', async () =
     setItem: (key: string, value: string) => void storage.set(key, value),
     removeItem: (key: string) => void storage.delete(key),
   }
+  return { storage, restore: () => (globals.localStorage = previous) }
+}
+
+test('several connected Katanas always ask, and a uniquely named interface is reused', async () => {
+  const { restore } = useStorage()
+  try {
+    for (const [name, asksAgain] of [
+      ['KATANA', true],
+      ['USB MIDI Interface', false],
+    ] as const) {
+      const { access, Port } = mockAmp()
+      Object.assign(window, { setTimeout, clearTimeout })
+      access.inputs.delete('control')
+      access.inputs.set('second', new Port())
+      access.outputs.set('second', Object.assign(new Port(), { send: () => assert.fail('Wrong amp') }) as never)
+      for (const ports of [access.inputs, access.outputs])
+        for (const [id, port] of ports) Object.assign(port, { id, name: id === 'editor' || asksAgain ? name : 'Other' })
+      const usb = new UsbConnection(() => {})
+      for (const asks of [true, asksAgain]) {
+        const connecting = usb.connect()
+        if (asks) {
+          await until(() => !!usb.portRequest)
+          usb.portRequest!.resolve({ input: 'editor', output: 'editor' })
+        }
+        await connecting
+        assert.ok(usb.session, usb.status)
+        usb.disconnect()
+      }
+    }
+  } finally {
+    restore()
+  }
+})
+
+test('a picked port pair is remembered only once the Katana answers', async () => {
+  const { storage, restore } = useStorage()
   try {
     for (const answers of [false, true]) {
       storage.clear()
@@ -111,6 +149,6 @@ test('a picked port pair is remembered only once the Katana answers', async () =
       usb.disconnect()
     }
   } finally {
-    globals.localStorage = previous
+    restore()
   }
 })

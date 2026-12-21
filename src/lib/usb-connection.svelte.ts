@@ -164,9 +164,14 @@ export class UsbConnection {
 
   #choosePorts(request: PortRequest) {
     const remembered = readRememberedPorts()
-    const input = request.inputs.find(({ name }) => name === remembered?.input)
-    const output = request.outputs.find(({ name }) => name === remembered?.output)
-    if (input && output) {
+    const only = (ports: typeof request.inputs, name?: string) => {
+      const matches = ports.filter((port) => port.name === name)
+      return matches.length === 1 ? matches[0] : undefined
+    }
+    const input = only(request.inputs, remembered?.input)
+    const output = only(request.outputs, remembered?.output)
+    // With several Katanas connected, only the user knows which one to edit, and their ports can share a name.
+    if (request.reason === 'none' && input && output) {
       this.#rememberedChoice = { input: input.id, output: output.id }
       return Promise.resolve(this.#rememberedChoice)
     }

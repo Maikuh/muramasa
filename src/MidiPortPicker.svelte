@@ -49,7 +49,7 @@
       {request.reason === 'multiple'
         ? 'More than one Katana is connected. Choose the amp to edit.'
         : 'No MIDI port is named for a Katana. Choose the ports your amp uses.'}
-      Muramasa remembers this choice.
+      {request.reason === 'multiple' ? 'Muramasa suggests this choice next time.' : 'Muramasa remembers this choice.'}
     </p>
     <label class="type-select">
       <span>From the amp (input)</span>

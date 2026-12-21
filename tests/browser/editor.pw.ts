@@ -409,6 +409,33 @@ test('writes to amp from a captured Live Set patch row', async ({ page }) => {
   await expect(page.locator('html')).toHaveAttribute('data-stored-write-slot', '1')
 })
 
+test('restores every memory from a Live Set after a review', async ({ page }) => {
+  await page.addInitScript(installAmp, { holdFirstSystemRead: false })
+  await page.goto('/')
+  await page.getByRole('button', { name: 'Connect USB', exact: true }).click()
+  await expect(page.getByRole('heading', { name: 'Current patch 5' })).toBeVisible()
+  await openLibrary(page)
+  await createSet(page, 'All tones')
+  await expect(page.getByText('Created All tones.')).toBeVisible()
+  await page.getByLabel('Capture source').selectOption({ label: 'All 8 stored channels' })
+  await page.getByRole('button', { name: 'Capture patch' }).click()
+  await expect(page.getByText('Captured all 8 amp memories.')).toBeVisible()
+  await page.getByRole('button', { name: 'Actions for Stored patch 8' }).click()
+  await page.getByRole('menuitem', { name: 'Rename…' }).click()
+  await page.getByRole('dialog', { name: 'Rename patch' }).getByLabel('Patch name').fill('Encore')
+  await page.getByRole('button', { name: 'Save name' }).click()
+  await expect(page.getByText('Renamed the captured patch.')).toBeVisible()
+
+  await page.getByRole('button', { name: 'Live Set actions' }).click()
+  await page.getByRole('menuitem', { name: 'Restore all 8 to the amp…' }).click()
+  const dialog = page.getByRole('dialog', { name: 'Restore amp backup' })
+  await expect(dialog.getByRole('list', { name: 'Amp slots to overwrite' }).getByRole('listitem')).toHaveCount(8)
+  await dialog.getByRole('button', { name: 'Overwrite amp data' }).click()
+  await expect(page.getByText('Restored and verified All tones.')).toBeVisible()
+  await expect(page.locator('html')).toHaveAttribute('data-stored-write-slot', '8')
+  await expect(page.getByRole('button', { name: /CH 4: Encore/ })).toBeVisible()
+})
+
 test('reports a failed memory write after the user leaves the Library', async ({ page }) => {
   await page.addInitScript(installAmp)
   await page.goto('/')

@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'bun:test'
-import { EditRejectedError, KatanaSession } from '../src/lib/katana.ts'
+import { KatanaSession } from '../src/lib/katana.ts'
+import { EditRejectedError } from '../src/lib/patch-io.ts'
 import { mk1DeviceOffset, mk1Image, mk1PatchChunks } from '../src/lib/mk1.ts'
 import { modelParameters, regions, supportsPatchField } from '../src/lib/mkii.ts'
 import { katanaModel } from '../src/lib/katana-model.ts'

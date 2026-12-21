@@ -1,6 +1,7 @@
 import { backupSettingTitles } from './amp-backup.ts'
 import type { BackupRestore } from './amp-backup.ts'
-import { EditRejectedError, KatanaSession } from './katana.ts'
+import { KatanaSession } from './katana.ts'
+import { EditRejectedError } from './patch-io.ts'
 import type { Snapshot } from './katana.ts'
 import { ConnectionCanceledError, usbUnavailableReason } from './midi-ports.ts'
 import type { PortChoice, PortRequest } from './midi-ports.ts'

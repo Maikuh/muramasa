@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'bun:test'
-import { EditRejectedError, KatanaSession } from '../src/lib/katana.ts'
+import { KatanaSession } from '../src/lib/katana.ts'
+import { EditRejectedError } from '../src/lib/patch-io.ts'
 import { gen3Image, gen3PatchAddress, gen3PatchImage, gen3ReadRanges, gen3Writes } from '../src/lib/gen3.ts'
 import { liveSetLibrary } from '../src/lib/live-sets.ts'
 import { exportTsl, importTsl } from '../src/lib/tsl.ts'

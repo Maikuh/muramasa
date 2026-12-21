@@ -67,7 +67,7 @@ export class UsbConnection {
   needsRead = $state(false)
   status = $state('')
   controlEdits = $state.raw<ControlEdit[]>([])
-  /** The editor changed the amp's current sound since it was last recalled or saved. */
+  /** The amp's current sound changed since it was last recalled or saved. */
   edited = $state(false)
   recalling = $state<number>()
   portRequest = $state<PendingPortRequest>()
@@ -363,7 +363,7 @@ export class UsbConnection {
     const sameControl = tail?.kind === edit.kind && tail.block === edit.block && tail.offset === edit.offset
     if (sameControl && tail.value === edit.value) return
     const replace = this.controlEdits.length > 1 && sameControl
-    this.edited = true
+    if (edit.kind !== 'settings') this.edited = true
     this.controlEdits = [...(replace ? this.controlEdits.slice(0, -1) : this.controlEdits), edit]
     if (this.busy) return
 
@@ -463,6 +463,7 @@ export class UsbConnection {
       this.#patchSyncTimer = undefined
       const previous = this.snapshot
       if (this.session !== device || !previous || this.needsRead || this.busy) return
+      const recalled = this.#channelUpdates.size > 0
       const refresh = planPatchRefresh(previous, device.model, this.#channelUpdates, this.#patchUpdates)
       this.#clearPatchUpdates()
       if (refresh !== 'snapshot' && !refresh.length) return
@@ -472,6 +473,9 @@ export class UsbConnection {
         if (current.slot !== previous.slot) {
           this.edited = false
           this.status = `Recalled ${current.channel} on the amp.`
+        } else if (current.slot !== 0) {
+          // Selecting the same channel on the amp reloads it. Panel follows the amp's knobs, so it has nothing to save.
+          this.edited = !recalled
         }
       }, 'sync')
     }, 180)

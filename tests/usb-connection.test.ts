@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'bun:test'
 import { UsbConnection } from '../src/lib/usb-connection.svelte.ts'
+import { setData } from '../src/lib/sysex.ts'
 import { mockAmp, restoreMidiGlobals } from './support/mock-amp.ts'
 
 restoreMidiGlobals()
@@ -81,6 +82,57 @@ test('amp-side changes refresh the edited block after a quiet period', async () 
     liveMemory[0x22] = 77
     notify([0xf0, 0x41, 0, 0, 0, 0, 0x33, 0x12, 0x60, 0, 0, 0x22, 77, (128 - ((0x60 + 0x22 + 77) % 128)) % 128, 0xf7])
     await until(() => usb.snapshot!.patch.amp[1] === 77)
+  } finally {
+    usb.disconnect()
+  }
+})
+
+const settle = async (usb: UsbConnection) => {
+  await new Promise((resolve) => setTimeout(resolve, 0))
+  await until(() => !usb.busy)
+}
+
+test('amp-wide settings edits do not mark the sound as edited', async () => {
+  const { usb } = await connected()
+  try {
+    await usb.readSettings()
+    usb.enqueueControl({ kind: 'settings', block: 'lineOut', offset: 0x29, value: 2 })
+    await settle(usb)
+    assert.equal(usb.settings!.lineOut[0x29], 2)
+    assert.equal(usb.edited, false)
+  } finally {
+    usb.disconnect()
+  }
+})
+
+test('amp-side changes mark a stored channel as edited until it is selected again', async () => {
+  const { usb, notify, liveMemory } = await connected()
+  const turnGain = async (value: number, reselected = false) => {
+    liveMemory[0x22] = value
+    if (reselected) notify(setData(0, [0, 1, 0, 0], [0, 5]))
+    notify(setData(0, [0x60, 0, 0, 0x22], [value]))
+    await until(() => usb.snapshot!.patch.amp[1] === value)
+    await settle(usb)
+  }
+  try {
+    await turnGain(77)
+    assert.equal(usb.edited, true)
+    await turnGain(38, true)
+    assert.equal(usb.edited, false)
+  } finally {
+    usb.disconnect()
+  }
+})
+
+test('knobs turned on Panel are not unsaved edits', async () => {
+  const { usb, amp, notify, liveMemory } = await connected()
+  try {
+    await usb.recall(0)
+    assert.equal(amp.channel, 0)
+    liveMemory[0x22] = 77
+    notify(setData(0, [0x60, 0, 0, 0x22], [77]))
+    await until(() => usb.snapshot!.patch.amp[1] === 77)
+    assert.equal(usb.edited, false)
   } finally {
     usb.disconnect()
   }

@@ -1,9 +1,10 @@
 <script lang="ts">
   import { unsupportedPatchValues } from './lib/patch-check.ts'
+  import type { KatanaModel } from './lib/katana-model.ts'
   import type { PatchImage } from './lib/patch-image.ts'
 
-  let { image, filled = [] }: { image: PatchImage; filled?: string[] } = $props()
-  const unsupported = $derived(unsupportedPatchValues(image))
+  let { image, model, filled = [] }: { image: PatchImage; model?: KatanaModel; filled?: string[] } = $props()
+  const unsupported = $derived(unsupportedPatchValues(image, model))
 </script>
 
 {#if unsupported.length}

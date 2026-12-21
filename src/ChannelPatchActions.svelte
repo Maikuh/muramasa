@@ -153,7 +153,7 @@
       {chosen ? `“${patchImageName(chosen.image) || 'Untitled'}” will replace` : 'This will replace'} “{expectedName}”
       in {channel}.
     </p>
-    {#if chosen}<PatchWarnings image={chosen.image} />{/if}
+    {#if chosen}<PatchWarnings image={chosen.image} {model} />{/if}
     {#if importError}<p class="hint error-text" role="alert">{importError}</p>{/if}
     <ExperimentalConsent {model} />
     <div class="page-actions">

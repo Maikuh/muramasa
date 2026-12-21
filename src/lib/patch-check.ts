@@ -1,4 +1,5 @@
-import { liveBlocks, parameters, regions } from './mkii.ts'
+import type { KatanaModel } from './katana-model.ts'
+import { liveBlocks, modelParameters, parameters, regions } from './mkii.ts'
 import { parameterValue } from './parameter-codec.ts'
 import type { LiveBlock } from './mkii.ts'
 import { gafcPatchLayout, patchImageLayout, soloDelayLayout } from './patch-image.ts'
@@ -26,8 +27,8 @@ const blockTitles: Record<LiveBlock, string> = {
 }
 const patchLength = 2048
 
-// Lists controls whose stored value is outside the MkII range, such as data edited outside Tone Studio.
-export function unsupportedPatchValues(image: PatchImage) {
+// Lists controls whose stored value is outside the target amp's range, or the MkII range without a target.
+export function unsupportedPatchValues(image: PatchImage, model?: KatanaModel) {
   const bytes = new Uint8Array(patchLength)
   const known = new Uint8Array(patchLength)
   for (const { key, base } of [...patchImageLayout, ...gafcPatchLayout, soloDelayLayout]) {
@@ -38,9 +39,10 @@ export function unsupportedPatchValues(image: PatchImage) {
   }
   const problems = new Set<string>()
   for (const block of liveBlocks) {
-    const { base, length } = regions[block]
-    const blockBytes = bytes.subarray(base, base + length)
-    for (const field of parameters(block, blockBytes)) {
+    const { base } = regions[block]
+    // Effect details sit past the region's own length.
+    const blockBytes = bytes.subarray(base)
+    for (const field of model ? modelParameters(model, block, blockBytes) : parameters(block, blockBytes)) {
       const start = base + field.offset
       if (!known.subarray(start, start + (field.width ?? 1)).every(Boolean)) continue
       const value = parameterValue(blockBytes, field)

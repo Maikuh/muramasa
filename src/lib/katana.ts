@@ -9,6 +9,7 @@ import {
   mk1Runs,
 } from './mk1.ts'
 import {
+  gen3ApplyImage,
   gen3ColorRange,
   gen3Colors,
   gen3Image,
@@ -20,7 +21,6 @@ import {
   gen3ReadRanges,
   gen3StoredRanges,
   gen3StoresImageByte,
-  gen3SupportsImageValue,
   gen3TemporaryOffset,
   gen3UnpackPatch,
   gen3Writes,
@@ -912,7 +912,7 @@ export class KatanaSession {
   }
 
   private async writePatchImage(image: PatchImage, current: PatchImage, slot?: number, guard?: () => Promise<void>) {
-    if (this.gen3 && image.Gen3Patch) return this.writeGen3Patch(image.Gen3Patch, image.PatchName, slot, guard)
+    if (this.gen3) return this.writeGen3Patch(image, slot, guard)
     const [name, ...regions] = this.patchLayout
     // Keep the target's existing values for regions omitted by older files.
     const changes = [...regions, name].map((region) => ({
@@ -930,11 +930,6 @@ export class KatanaSession {
       )
     )
       throw new EditRejectedError(mk1UnsupportedMessage)
-    if (
-      this.gen3 &&
-      changes.some(({ base, bytes }) => bytes.some((byte, index) => !gen3SupportsImageValue(base + index, byte)))
-    )
-      throw new EditRejectedError(gen3UnsupportedMessage)
     // Write the name last so a partial write cannot appear under the new name.
     for (const { key, base, size, bytes: desired } of changes) {
       for (let start = 0; start < size; start += patchWriteChunkSize) {
@@ -978,11 +973,14 @@ export class KatanaSession {
     return gen3PatchImage(await this.readGen3Device(slot))
   }
 
-  /** Writes a tone captured from a Gen 3 block by block. Its name comes from the MkII name so renames apply. */
-  private async writeGen3Patch(packed: number[], name: number[], slot?: number, guard?: () => Promise<void>) {
-    const desired = gen3UnpackPatch(packed)
-    desired.set(name, 0)
-    const current = await this.readGen3Device(slot)
+  /** Writes a tone block by block. The name comes from the MkII name so renames apply. */
+  private async writeGen3Patch(image: PatchImage, slot?: number, guard?: () => Promise<void>) {
+    const current = (await this.readGen3Device(slot)).slice()
+    const desired = image.Gen3Patch
+      ? gen3UnpackPatch(image.Gen3Patch)
+      : gen3ApplyImage(current, image, this.patchLayout)
+    if (!desired) throw new EditRejectedError(gen3UnsupportedMessage)
+    desired.set(image.PatchName, 0)
     // Write the name last so a partial write cannot appear under the new name.
     const [nameRange, ...ranges] = gen3StoredRanges
     for (const [from, to] of [...ranges, nameRange]) {

@@ -6,7 +6,7 @@ import { oneOf, restrictField, valueOptions } from './fields.ts'
 import type { LiveBlock, Parameter } from './mkii.ts'
 import { mkiiDefaultBytes } from './original-katana-layout.ts'
 import { gafcPatchLayout, gen3PatchSize, patchImageLayout, patchImageLength, soloDelayLayout } from './patch-image.ts'
-import type { PatchImage } from './patch-image.ts'
+import type { PatchImage, PatchImageRegion } from './patch-image.ts'
 import type { Address } from './sysex.ts'
 
 // Gen 3 patch blocks start every 256 bytes (0x200 in address form).
@@ -148,6 +148,7 @@ export const gen3AmpOffsets = { type: 0, resonance: 2, powerAmpVariation: 9 } as
 const ampTypeImage = 33
 const contourSwitchImage = 790
 const contourSelectImage = 791
+const colorSelectorImage = 825
 const composite = new Map<number, number[]>([
   [ampTypeImage, [ampOffset + 7, ampOffset + 9]],
   [0x21 + gen3AmpOffsets.resonance, [ampOffset + 8]],
@@ -261,13 +262,6 @@ export function gen3StoresImageByte(image: number) {
   return links.has(image) || composite.has(image) || wideOffsets.has(image - 1)
 }
 
-/** Whether the Gen 3 can store this MkII value at a MkII offset it stores. */
-export function gen3SupportsImageValue(image: number, value: number) {
-  if (image === ampTypeImage) return ampTypes.includes(value) || ampVariations.includes(value)
-  const table = typeTables.get(image)
-  return !table || table.includes(value)
-}
-
 /** Gen 3 offsets holding the MkII bytes in `[start, end)` for these colors. */
 function deviceOffsets(start: number, end: number, colors: Gen3Colors) {
   const offsets = new Set<number>()
@@ -357,6 +351,11 @@ export function gen3Writes(start: number, bytes: readonly number[], device: Uint
       put(ampOffset + 9, [Number(variation >= 0)])
       continue
     }
+    if (image === contourSwitchImage && index + 1 < bytes.length) {
+      put(contourKnobOffset, [value ? bytes[index + 1] + 1 : 0])
+      index++
+      continue
+    }
     if (image === contourSwitchImage || image === contourSelectImage) {
       const knob = device[contourKnobOffset]
       if (image === contourSwitchImage) put(contourKnobOffset, [value ? knob || 1 : 0])
@@ -384,6 +383,31 @@ export function gen3Writes(start: number, bytes: readonly number[], device: Uint
     put(offset, [raw])
   }
   return writes
+}
+
+/**
+ * `current` with a MkII tone's regions applied, or `undefined` when a value has no Gen 3 equivalent.
+ * Regions the tone omits keep their current bytes.
+ */
+export function gen3ApplyImage(current: Uint8Array, image: PatchImage, layout: readonly PatchImageRegion[]) {
+  const device = current.slice()
+  const apply = (base: number, bytes: readonly number[]) => {
+    const writes = gen3Writes(base, bytes, device)
+    for (const { offset, bytes: values } of writes ?? []) device.set(values, offset)
+    return !!writes
+  }
+  const { base: routingBase } = patchImageLayout.find(({ key }) => key === 'Patch_2')!
+  // Effect offsets follow the color selectors, so those must be in place before anything else is translated.
+  if (
+    !apply(
+      colorSelectorImage,
+      image.Patch_2.slice(colorSelectorImage - routingBase, colorSelectorImage - routingBase + 5),
+    )
+  )
+    return undefined
+  // The color table and the active effect share a type byte. The active effect goes last because it is what plays.
+  const regions = [...layout].sort((a, b) => Number(b.key === 'Patch_2') - Number(a.key === 'Patch_2'))
+  return regions.every(({ key, base }) => !image[key] || apply(base, image[key])) ? device : undefined
 }
 
 // Gen 3 offset → MkII offsets it holds, per color selection. Amp-side messages arrive often, so this is cached.

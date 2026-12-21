@@ -47,6 +47,12 @@ type GafcPatchRegion = (typeof gafcPatchLayout)[number]['key']
 export type PatchImage = Record<PatchRegion, number[]> &
   Partial<Record<GafcPatchRegion | 'SoloDelay' | typeof gen3PatchKey, number[]>>
 
+export interface PatchImageRegion {
+  readonly key: Exclude<keyof PatchImage, typeof gen3PatchKey>
+  readonly base: number
+  readonly size: number
+}
+
 function validBytes(bytes: number[] | undefined, size: number) {
   return (
     Array.isArray(bytes) &&

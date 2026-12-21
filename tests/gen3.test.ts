@@ -10,6 +10,7 @@ import { katanaModel } from '../src/lib/katana-model.ts'
 import { gen3ModelId, setData } from '../src/lib/sysex.ts'
 import { decodeAmpBackup, encodeAmpBackup } from '../src/lib/amp-backup.ts'
 import { gen3PatchSize, patchImageName, renamePatchImage } from '../src/lib/patch-image.ts'
+import type { PatchImage } from '../src/lib/patch-image.ts'
 import { gen3Patch, mockGen3 } from './support/mock-gen3.ts'
 import { restoreMidiGlobals } from './support/mock-amp.ts'
 
@@ -144,6 +145,70 @@ test('Gen 3 memories read names and write at PATCH(slot + 1)', async () => {
     assert.equal(stored[2][3584 + 5], 77)
     assert.equal(stored[2][768], 12)
     assert.equal(String.fromCharCode(...stored[2].subarray(0, 5)), 'Clone')
+  } finally {
+    session.close()
+  }
+})
+
+// The mock's stored tones select mod red and Contour 2.
+const modColor = 826 - 800
+const contourSwitch = 790 - 704
+
+async function translatedTone(session: KatanaSession) {
+  const { Gen3Patch: _, ...tone } = await session.capturePatch(1)
+  return tone as PatchImage
+}
+
+test('a MkII tone with other effect colors writes to the colors it selects', async () => {
+  const { stored, temporary } = mockGen3()
+  const session = await KatanaSession.connect(() => assert.fail('Unexpected disconnect'))
+  try {
+    const tone = await translatedTone(session)
+    tone.Patch_2[modColor] = 0
+    tone.Patch_2[807 - 800] = tone['Fx(1)'][1]
+    tone['Fx(1)'][20] = 5
+    const red = stored[2].slice(3840, 3840 + 225)
+    await session.writeMemory(2, tone, 'Stored 2')
+    assert.equal(stored[2][513], 0)
+    assert.equal(stored[2][3584 + 18], 5)
+    assert.deepEqual(stored[2].slice(3840, 3840 + 225), red, 'The unselected color should keep its settings')
+
+    await session.previewPatch(tone, 1)
+    assert.equal(temporary[3584 + 18], 5)
+  } finally {
+    session.close()
+  }
+})
+
+test('a MkII tone sets Contour whatever the destination had', async () => {
+  const { stored } = mockGen3()
+  const session = await KatanaSession.connect(() => assert.fail('Unexpected disconnect'))
+  try {
+    const tone = await translatedTone(session)
+    for (const [enabled, preset, before, after] of [
+      [1, 2, 0, 3],
+      [0, 0, 2, 0],
+      [0, 1, 2, 0],
+      [0, 1, 0, 0],
+    ]) {
+      stored[2][8192] = before
+      tone.Patch_1.splice(contourSwitch, 2, enabled, preset)
+      await session.writeMemory(2, tone, String.fromCharCode(...stored[2].subarray(0, 16)).trim())
+      assert.equal(stored[2][8192], after)
+    }
+  } finally {
+    session.close()
+  }
+})
+
+test('a MkII tone the Gen 3 cannot play is refused before anything is written', async () => {
+  const { writes } = mockGen3()
+  const session = await KatanaSession.connect(() => assert.fail('Unexpected disconnect'))
+  try {
+    const tone = await translatedTone(session)
+    tone.Patch_1[1] = 3 // Hall 2.
+    await assert.rejects(session.writeMemory(2, tone, 'Stored 2'), EditRejectedError)
+    assert.equal(writes().length, 0)
   } finally {
     session.close()
   }

@@ -40,7 +40,7 @@ Svelte components in `src/` only render state and call `UsbConnection` or Librar
 ## Testing
 
 - `tests/*.test.ts` run under Bun against mock amps in `tests/support/`. `tests/support/setup.ts` compiles rune modules with the Svelte compiler, so `UsbConnection` runs there too.
-- `tests/browser/*.pw.ts` drive the dev server in Chromium and Firefox. The Mk1 and Gen 3 tests load the Bun mocks through the dev server.
+- `tests/browser/*.pw.ts` drive the dev server in Chromium and Firefox. They load the same mock amps as the Bun tests through the dev server.
 - `tests/production/*.pw.ts` build the app and check the service worker and content security policy.
 
 Only the Katana-100 MkII on firmware v2.00 has been checked on hardware. See the [parity plan](parity-plan.md) for verification status.

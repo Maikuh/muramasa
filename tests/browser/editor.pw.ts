@@ -352,6 +352,10 @@ function installAmp(options?: { modelCode?: number; holdFirstSystemRead?: boolea
     outputs: new Map([['editor', output]]),
   })
   Object.defineProperty(navigator, 'requestMIDIAccess', { value: async () => access })
+  document.addEventListener('unplug', () => {
+    input.state = output.state = 'disconnected'
+    access.dispatchEvent(new Event('statechange'))
+  })
   document.addEventListener('change-amp-channel', () => {
     slot = 6
     reply([0, 1, 0, 0], [0, slot])
@@ -486,6 +490,18 @@ test('sends patch and amp settings as soon as a dropdown option is chosen', asyn
   await expect(page.locator('html')).toHaveAttribute('data-system-write', '1')
   await expect(page.getByText('Changes verified on the amp.')).toBeVisible()
   await expect(airFeel).toHaveValue('1')
+})
+
+test('returns to the start page when the amp is unplugged on Amp settings', async ({ page }) => {
+  await page.addInitScript(installAmp, { holdFirstSystemRead: false })
+  await page.goto('/')
+  await page.getByRole('button', { name: 'Connect USB', exact: true }).click()
+  await expect(page.getByRole('heading', { name: 'Current patch 5' })).toBeVisible()
+  await page.getByRole('button', { name: 'Amp settings', exact: true }).click()
+  await expect(page.getByRole('heading', { name: 'Global EQ' })).toBeVisible()
+  await page.evaluate(() => document.dispatchEvent(new Event('unplug')))
+  await expect(page.getByRole('heading', { name: 'Connect your Katana' })).toBeVisible()
+  await expect(page.getByText('The USB connection ended.')).toBeVisible()
 })
 
 test('sends a keyboard-browsed dropdown choice once, on blur', async ({ page }) => {

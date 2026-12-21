@@ -1188,75 +1188,50 @@ export class KatanaSession {
     return { ...expected, patch: { ...expected.patch, [block]: updated } }
   }
 
-  apply(block: LiveBlock, draft: Record<number, number>, expected: Snapshot) {
-    return this.enqueue(() => this.writePatch(block, draft, expected))
-  }
-
   applyControl(block: LiveBlock, offset: number, value: number, expected: Snapshot) {
-    return this.enqueue(() =>
-      this.writePatch(block, { [offset]: value }, expected, controlNeedsFullPatch(block, offset)),
-    )
+    return this.enqueue(() => this.writeControl(block, offset, value, expected))
   }
 
-  private async writePatch(block: LiveBlock, draft: Record<number, number>, expected: Snapshot, fullReadback = true) {
-    const base = regions[block].base
+  private async writeControl(block: LiveBlock, offset: number, value: number, expected: Snapshot): Promise<Snapshot> {
     const previous = expected.patch[block]
-    const fields = modelParameters(this.model, block, previous)
-    const edits = parameterEdits(fields, draft, previous)
+    const [edit] = parameterEdits(modelParameters(this.model, block, previous), { [offset]: value }, previous)
+    const fullReadback = controlNeedsFullPatch(block, offset)
+    if (!edit) return fullReadback ? this.readSnapshot() : expected
 
+    const { field, bytes } = edit
     const typeOffset = modelOffset(block)
-    if (typeOffset !== undefined && edits.length > 1 && edits.some(({ field }) => field.offset === typeOffset)) {
-      throw new EditRejectedError('Apply the effect type before changing its parameters.')
-    }
-    if (
-      block === 'assignments' &&
-      edits.some(({ field }) => {
-        const selector = expressionRangeAssignment(field.offset)
-        return selector !== undefined && edits.some(({ field: other }) => other.offset === selector)
-      })
-    )
-      throw new EditRejectedError('Apply the pedal parameter before adjusting its heel and toe values.')
-
-    if (!edits.length && !fullReadback) return expected
-
-    let attempted = 0
+    const assignment = block === 'assignments' ? expressionRangeAssignment(offset) : undefined
+    let attempted = false
     try {
-      for (const { field, value, bytes } of edits) {
-        await this.requireChannel(expected.slot)
-        const current = await this.readBlock(block)
-        const assignment = block === 'assignments' ? expressionRangeAssignment(field.offset) : undefined
-        if (
-          (typeOffset !== undefined && current[typeOffset] !== previous[typeOffset]) ||
-          (assignment !== undefined && current[assignment] !== previous[assignment]) ||
-          parameterValue(current, field) !== parameterValue(previous, field)
-        ) {
-          throw new Error('The patch changed on the amp. Read the patch again.')
-        }
-        attempted++
-        await this.writePatchParameter(base + field.offset, field, bytes, value, expected.slot)
+      await this.requireChannel(expected.slot)
+      const current = await this.readBlock(block)
+      if (
+        (typeOffset !== undefined && current[typeOffset] !== previous[typeOffset]) ||
+        (assignment !== undefined && current[assignment] !== previous[assignment]) ||
+        parameterValue(current, field) !== parameterValue(previous, field)
+      ) {
+        throw new Error('The patch changed on the amp. Read the patch again.')
       }
-      if (!fullReadback) {
-        const updated = await this.readBlock(block)
-        await this.requireChannel(expected.slot)
-        if (
-          (typeOffset !== undefined && updated[typeOffset] !== previous[typeOffset]) ||
-          edits.some(({ field, value }) => parameterValue(updated, field) !== value)
-        ) {
+      attempted = true
+      await this.writePatchParameter(regions[block].base + offset, field, bytes, value, expected.slot)
+      if (fullReadback) {
+        const verified = await this.readSnapshot()
+        if (verified.slot !== expected.slot || parameterValue(verified.patch[block], field) !== value) {
           throw new Error('The amp settings changed during verification.')
         }
-        return { ...expected, patch: { ...expected.patch, [block]: updated } }
+        return verified
       }
-      const verified = await this.readSnapshot()
+      const updated = await this.readBlock(block)
+      await this.requireChannel(expected.slot)
       if (
-        verified.slot !== expected.slot ||
-        edits.some(({ field, value }) => parameterValue(verified.patch[block], field) !== value)
+        (typeOffset !== undefined && updated[typeOffset] !== previous[typeOffset]) ||
+        parameterValue(updated, field) !== value
       ) {
         throw new Error('The amp settings changed during verification.')
       }
-      return verified
+      return { ...expected, patch: { ...expected.patch, [block]: updated } }
     } catch (error) {
-      // A refused value never reached the amp, so only earlier edits can have taken effect.
-      if (attempted === 0 || (attempted === 1 && error instanceof EditRejectedError)) throw error
+      if (!attempted || error instanceof EditRejectedError) throw error
       const message = errorMessage(error, 'The amp did not confirm the edit.')
       throw new Error(`${message} Read the current patch to see which changes took effect.`, { cause: error })
     }

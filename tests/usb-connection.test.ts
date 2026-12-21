@@ -76,7 +76,7 @@ test('a rejected edit keeps the readback and reports why', async () => {
   }
 })
 
-test('amp-side changes refresh the edited block after a quiet period', async () => {
+test('amp-side changes refresh the changed block', async () => {
   const { usb, notify, liveMemory } = await connected()
   try {
     liveMemory[0x22] = 77

@@ -88,6 +88,12 @@ test('flags out-of-range patch values and incomplete current backups', () => {
   image.Patch_0[0x22 - 16] = 121
   assert.deepEqual(unsupportedPatchValues(image), ['Amp gain'])
 
+  const dc30 = { ...image, Patch_0: mkiiDefaultBytes('Patch_0'), 'Fx(1)': mkiiDefaultBytes('Fx(1)') }
+  dc30['Fx(1)'][1] = 38
+  assert.deepEqual(unsupportedPatchValues(dc30), [], 'Effect details should be read from the patch')
+  dc30['Fx(1)'][218 - 7] = 101
+  assert.deepEqual(unsupportedPatchValues(dc30), ['Mod chorus intensity'])
+
   const paramSet = Object.fromEntries(
     patchImageLayout.map(({ key }) => [`UserPatch%${key}`, mkiiDefaultBytes(key).map((byte) => byte.toString(16))]),
   )

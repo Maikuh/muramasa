@@ -90,10 +90,13 @@
   )
   const cabinetFields = $derived.by(() => {
     const cabinet = fieldsFor('cabinet')
+    const contourOn =
+      (pending.cabinet?.[cabinetOffsets.contourSwitch] ?? snapshot.patch.cabinet[cabinetOffsets.contourSwitch]) === 1
     return [
       cabinetOffsets.resonance,
       cabinetOffsets.contourSwitch,
-      cabinetOffsets.contourPreset,
+      // The Gen 3 has no preset to choose while Contour is off.
+      ...(model.family === 'gen3' && !contourOn ? [] : [cabinetOffsets.contourPreset]),
       contourBase,
       contourBase + 1,
     ].flatMap((offset) => cabinet.filter((field) => field.offset === offset))

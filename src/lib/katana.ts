@@ -881,6 +881,7 @@ export class KatanaSession {
         await this.writePatchImage(image, current, undefined, () => this.requireChannel(expectedSlot))
         return await this.readSnapshot()
       } catch (error) {
+        if (error instanceof EditRejectedError) throw error
         throw new Error('The preview did not finish. Refresh the current patch to see which changes took effect.', {
           cause: error,
         })
@@ -1218,7 +1219,7 @@ export class KatanaSession {
 
     if (!edits.length && !fullReadback) return expected
 
-    let sent = 0
+    let attempted = 0
     try {
       for (const { field, value, bytes } of edits) {
         await this.requireChannel(expected.slot)
@@ -1231,7 +1232,7 @@ export class KatanaSession {
         ) {
           throw new Error('The patch changed on the amp. Read the patch again.')
         }
-        sent++
+        attempted++
         await this.writePatchParameter(base + field.offset, field, bytes, value, expected.slot)
       }
       if (!fullReadback) {
@@ -1254,7 +1255,8 @@ export class KatanaSession {
       }
       return verified
     } catch (error) {
-      if (sent === 0) throw error
+      // A refused value never reached the amp, so only earlier edits can have taken effect.
+      if (attempted === 0 || (attempted === 1 && error instanceof EditRejectedError)) throw error
       const message = errorMessage(error, 'The amp did not confirm the edit.')
       throw new Error(`${message} Read the current patch to see which changes took effect.`, { cause: error })
     }

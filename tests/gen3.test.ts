@@ -9,6 +9,7 @@ import { gen3SystemOffsets, systemFields } from '../src/lib/system-settings.ts'
 import { katanaModel } from '../src/lib/katana-model.ts'
 import { gen3ModelId, setData } from '../src/lib/sysex.ts'
 import { decodeAmpBackup, encodeAmpBackup } from '../src/lib/amp-backup.ts'
+import { unsupportedPatchValues } from '../src/lib/patch-check.ts'
 import { gen3PatchSize, patchImageName, renamePatchImage } from '../src/lib/patch-image.ts'
 import type { PatchImage } from '../src/lib/patch-image.ts'
 import { gen3Patch, mockGen3 } from './support/mock-gen3.ts'
@@ -209,6 +210,34 @@ test('a MkII tone the Gen 3 cannot play is refused before anything is written', 
     tone.Patch_1[1] = 3 // Hall 2.
     await assert.rejects(session.writeMemory(2, tone, 'Stored 2'), EditRejectedError)
     assert.equal(writes().length, 0)
+  } finally {
+    session.close()
+  }
+})
+
+test('an edit the Gen 3 cannot store is rejected without asking for a reread', async () => {
+  const { temporary, writes } = mockGen3()
+  temporary[8192] = 0
+  const session = await KatanaSession.connect(() => assert.fail('Unexpected disconnect'))
+  try {
+    const snapshot = await session.snapshot()
+    await assert.rejects(session.applyControl('cabinet', 1, 1, snapshot), EditRejectedError)
+    assert.equal(writes().length, 0)
+  } finally {
+    session.close()
+  }
+})
+
+test('MkII gain above the Gen 3 range is flagged and lowered to its maximum', async () => {
+  const { stored } = mockGen3()
+  const session = await KatanaSession.connect(() => assert.fail('Unexpected disconnect'))
+  try {
+    const tone = await translatedTone(session)
+    tone.Patch_0[0x22 - 16] = 120
+    assert.ok(!unsupportedPatchValues(tone).includes('Amp gain'))
+    assert.ok(unsupportedPatchValues(tone, katana100).includes('Amp gain'))
+    await session.writeMemory(2, tone, 'Stored 2')
+    assert.equal(stored[2][768], 100)
   } finally {
     session.close()
   }

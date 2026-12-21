@@ -679,7 +679,7 @@
           <li>
             <strong>{channels[slot]}</strong>{slot ? ` · ${restoreNames[slot]}` : ''} → {patchImageName(image) ||
               'Untitled'}
-            <PatchWarnings {image} {filled} />
+            <PatchWarnings {image} {model} {filled} />
           </li>
         {/each}
       </ol>
@@ -751,7 +751,7 @@
       Load {previewImage ? patchImageName(previewImage) || 'this tone' : 'this tone'} into the temporary patch? This replaces
       the current sound and any unsaved edits.
     </p>
-    {#if previewImage}<PatchWarnings image={previewImage} />{/if}
+    {#if previewImage}<PatchWarnings image={previewImage} {model} />{/if}
     <div class="page-actions">
       <button class="button" type="button" onclick={() => previewDialog.close()}>Cancel</button>
       <button class="button primary" type="submit" disabled={busy || !connected}>Load temporary patch</button>
@@ -774,7 +774,7 @@
     {#if destination}
       <p class="hint warning">This replaces {names[destination] || 'the stored tone'} in {channels[destination]}.</p>
     {/if}
-    {#if writeImage}<PatchWarnings image={writeImage} />{/if}
+    {#if writeImage}<PatchWarnings image={writeImage} {model} />{/if}
     <ExperimentalConsent {model} />
     <div class="page-actions">
       <button class="button" type="button" onclick={() => writeDialog.close()}>Cancel</button>

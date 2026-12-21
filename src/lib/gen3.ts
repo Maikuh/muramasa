@@ -146,6 +146,8 @@ const typeTables: ReadonlyMap<number, readonly number[]> = new Map([
 // Values with no MkII counterpart. They sit in MkII amp bytes the MkII leaves unused.
 export const gen3AmpOffsets = { type: 0, resonance: 2, powerAmpVariation: 9 } as const
 const ampTypeImage = 33
+const ampGainImage = 34
+const maxAmpGain = 100
 const contourSwitchImage = 790
 const contourSelectImage = 791
 const colorSelectorImage = 825
@@ -364,6 +366,10 @@ export function gen3Writes(start: number, bytes: readonly number[], device: Uint
       else if (value) return undefined
       continue
     }
+    if (image === ampGainImage) {
+      put(ampOffset, [Math.min(value, maxAmpGain)])
+      continue
+    }
     const extra = composite.get(image)
     if (extra) {
       put(extra[0], [value])
@@ -503,7 +509,7 @@ const colorTypeTables: Readonly<Record<number, readonly number[]>> = {
 /** The MkII field as the Gen 3 offers it. */
 export function gen3Field(block: LiveBlock, field: Parameter): Parameter {
   const { offset } = field
-  if (block === 'amp' && offset === 1) return { ...field, max: 100 }
+  if (block === 'amp' && offset === 1) return { ...field, max: maxAmpGain }
   if (!field.options) return field
   if (block === 'amp' && offset === 0) return { ...field, max: 32, options: gen3AmpTypes }
   if (block === 'boost' && offset === 1) return restrictField(field, oneOf(boostTypes))

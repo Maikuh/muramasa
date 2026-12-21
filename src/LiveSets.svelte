@@ -1,22 +1,21 @@
 <script lang="ts">
   import { onMount } from 'svelte'
   import { errorMessage } from './lib/text.ts'
+  import AmpBackup from './AmpBackup.svelte'
   import LibraryRecovery from './LibraryRecovery.svelte'
   import MenuButton from './MenuButton.svelte'
   import type { MenuItem } from './MenuButton.svelte'
   import ExperimentalConsent from './ExperimentalConsent.svelte'
   import PatchWarnings from './PatchWarnings.svelte'
-  import { backupSettingSections, backupSettingTitles, decodeAmpBackup, encodeAmpBackup } from './lib/amp-backup.ts'
   import type { AmpBackupImage, BackupRestore } from './lib/amp-backup.ts'
   import { readImportFile } from './lib/import-file.ts'
   import { download } from './lib/download.ts'
-  import { channels, hasSlot } from './lib/katana-model.ts'
+  import { channels } from './lib/katana-model.ts'
   import type { KatanaModel } from './lib/katana-model.ts'
   import { libraryId, liveSetLibrary } from './lib/live-sets.ts'
   import { LibraryConflictError } from './lib/stored-library.ts'
   import type { LiveSet } from './lib/live-sets.ts'
-  import { systemFields } from './lib/system-settings.ts'
-  import { decodeMemoryBackup, patchImageName, renamePatchImage } from './lib/patch-image.ts'
+  import { patchImageName, renamePatchImage } from './lib/patch-image.ts'
   import type { PatchImage } from './lib/patch-image.ts'
   import { exportTsl, importToneStudioBackup, importTsl } from './lib/tsl.ts'
   import { capturedFromGen3 } from './lib/gen3-files.ts'
@@ -56,14 +55,7 @@
   let writeDialog: HTMLDialogElement
   let writeImage = $state<PatchImage>()
   let destination = $state(0)
-  let restoreDialog: HTMLDialogElement
-  type RestoreSource = BackupRestore & { name: string }
-  let backup = $state.raw<RestoreSource>()
-  let restoreSource = $state.raw<RestoreSource>()
-  let restoreNames = $state.raw<string[]>([])
-  let backupStatus = $state('')
-  let backupSelection = 0
-  const restoreSettings = $derived(availableBackupSettings(restoreSource, model))
+  let backupPanel: AmpBackup
   const selected = $derived(sets.find(({ id }) => id === setId) ?? sets[0])
   const selection = $derived(selected?.patches.filter(({ id }) => checked.includes(id)).map(({ id }) => id) ?? [])
 
@@ -80,11 +72,6 @@
 
   function report(message: string) {
     if (mounted) status = message
-    else onstatus(message)
-  }
-
-  function reportBackup(message: string) {
-    if (mounted) backupStatus = message
     else onstatus(message)
   }
 
@@ -291,7 +278,7 @@
             {
               label: `Restore all ${memorySlots.length} to the amp…`,
               onselect: () =>
-                confirmRestore({
+                backupPanel.review({
                   name: set.name,
                   patches: set.patches.map(({ image }, index) => ({ slot: memorySlots[index], image })),
                 }),
@@ -409,90 +396,6 @@
       download(exportTsl(selected, format), `${selected.name.replace(/[^\w .-]/g, '_')}.tsl`)
     } catch (error) {
       report(errorMessage(error, 'Could not export the Live Set.'))
-    }
-  }
-
-  async function backUp() {
-    if (!model || busy) return
-    const count = model.memorySlots.length
-    reportBackup('Reading amp-wide settings…')
-    try {
-      const backupImage = await onampbackup((read) => {
-        reportBackup(`Read ${read} of ${count + 1} amp slots…`)
-      })
-      const date = new Intl.DateTimeFormat('sv-SE').format(new Date())
-      download(
-        encodeAmpBackup(backupImage.patches, backupImage.system, backupImage.model),
-        `muramasa-backup-${date}.alb`,
-      )
-      reportBackup(`Downloaded an amp backup with Panel, all ${count} memories, and amp-wide settings.`)
-    } catch (error) {
-      reportBackup(errorMessage(error, 'Could not back up the amp.'))
-    }
-  }
-
-  async function selectBackup(input: HTMLInputElement) {
-    const file = input.files?.[0]
-    const selection = ++backupSelection
-    if (!file) return
-    input.value = ''
-    backup = undefined
-    reportBackup(`Reading ${file.name}…`)
-    try {
-      const text = await readImportFile(file)
-      if (selection !== backupSelection) return
-      const data = /\.alb$/i.test(file.name)
-        ? decodeAmpBackup(text)
-        : {
-            patches: decodeMemoryBackup(text).map((image, index) => ({ slot: index + 1, image })),
-          }
-      backup = { name: file.name, ...data }
-      reportBackup(`Loaded ${file.name}. Review the restore before writing.`)
-    } catch (error) {
-      if (selection === backupSelection) {
-        reportBackup(errorMessage(error, 'Could not open the backup.'))
-      }
-    }
-  }
-
-  function confirmRestore(source: RestoreSource | undefined) {
-    const amp = model
-    if (!source || !amp || busy) return
-    if (source.patches.some(({ slot }) => !hasSlot(amp, slot))) {
-      reportBackup(
-        `This backup contains channels unavailable on ${amp.name}. Import it as a Live Set to transfer individual tones.`,
-      )
-      return
-    }
-    if (!source.patches.length && !availableBackupSettings(source, amp).length) {
-      reportBackup(`This backup has no settings available on ${amp.name}.`)
-      return
-    }
-    restoreSource = source
-    restoreNames = channels.map((channel, slot) => names[slot] || channel)
-    restoreDialog.showModal()
-  }
-
-  function availableBackupSettings(source?: BackupRestore, amp?: KatanaModel) {
-    if (source?.family && amp && source.family !== amp.family) return []
-    return backupSettingSections.filter((section) => {
-      const values = source?.settings?.[section]
-      return values && systemFields(section, amp).some(({ offset }) => Object.hasOwn(values, offset))
-    })
-  }
-
-  async function restore(event: SubmitEvent) {
-    event.preventDefault()
-    if (!restoreSource || !connected || busy) return
-    restoreDialog.close()
-    reportBackup('Checking restore destinations…')
-    try {
-      await onrestore(restoreSource, restoreNames, (message) => {
-        reportBackup(message)
-      })
-      reportBackup(`Restored and verified ${restoreSource.name}.`)
-    } catch (error) {
-      reportBackup(errorMessage(error, 'Could not restore the amp backup.'))
     }
   }
 </script>
@@ -668,63 +571,7 @@
   </section>
 </div>
 
-<section class="inspector live-sets" aria-labelledby="memories-title">
-  <div class="inspector-head"><h2 id="memories-title">Amp backup</h2></div>
-  <div class="inspector-body">
-    <div class="live-set-actions">
-      <button class="button" type="button" disabled={!connected || busy} onclick={() => void backUp()}
-        >Download backup</button
-      >
-      <label class="type-select">
-        <span>Open an amp backup</span>
-        <input type="file" accept=".alb,.json" onchange={(event) => void selectBackup(event.currentTarget)} />
-      </label>
-      {#if backup}
-        <button class="button" type="button" disabled={!connected || busy} onclick={() => confirmRestore(backup)}
-          >Review restore</button
-        >
-      {/if}
-    </div>
-    <p class="page-meta status-line" role="status">{backupStatus}</p>
-  </div>
-</section>
-
-<dialog bind:this={restoreDialog} class="backup-dialog" aria-labelledby="restore-title">
-  <h2 id="restore-title">Restore amp backup</h2>
-  <form onsubmit={restore}>
-    <p class="hint">Restore the following data from {restoreSource?.name}.</p>
-    {#if restoreSource?.patches.length}
-      <ol class="restore-preview" aria-label="Amp slots to overwrite">
-        {#each restoreSource.patches as { slot, image, filled } (slot)}
-          <li>
-            <strong>{channels[slot]}</strong>{slot ? ` · ${restoreNames[slot]}` : ''} → {patchImageName(image) ||
-              'Untitled'}
-            <PatchWarnings {image} {model} {filled} />
-          </li>
-        {/each}
-      </ol>
-    {/if}
-    {#if restoreSettings.length}
-      <p class="hint restore-settings">Settings to overwrite</p>
-      <ul class="restore-preview" aria-label="Amp settings to overwrite">
-        {#each restoreSettings as section (section)}
-          <li>{backupSettingTitles[section]}</li>
-        {/each}
-      </ul>
-    {/if}
-    {#if restoreSource?.skipped?.length}
-      <p class="hint warning">
-        Unsupported values that won’t be restored: {restoreSource.skipped.join(', ')}. The amp keeps its current
-        settings for these.
-      </p>
-    {/if}
-    <ExperimentalConsent {model} />
-    <div class="page-actions">
-      <button class="button" type="button" onclick={() => restoreDialog.close()}>Cancel</button>
-      <button class="button danger" type="submit" disabled={busy || !connected}>Overwrite amp data</button>
-    </div>
-  </form>
-</dialog>
+<AmpBackup bind:this={backupPanel} {model} {busy} {names} {onampbackup} {onrestore} {onstatus} />
 
 <dialog bind:this={renameDialog} aria-labelledby="library-rename-title">
   <h2 id="library-rename-title">{renaming?.patchId ? 'Rename patch' : 'Rename Live Set'}</h2>

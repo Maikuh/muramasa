@@ -62,7 +62,7 @@ If another tab saves first, Muramasa refreshes the library and asks you to revie
 
 Hover over a block or focus it with the keyboard to reveal its power button. On touchscreens the button stays visible. Cabinet, Amp Solo, and Solo Delay settings are in the **Amp** block. In **Edit routing**, drop a marked block in its new position or choose a pattern from the menu. For tempo, open either delay and choose **Set delay time** when the tempo and division are ready.
 
-While Muramasa writes amp memories or restores a backup, the browser asks before you leave the page. Edits affect the sound the Katana is currently playing. To save it to amp memory, select **Write to amp** at the top of the editor, choose a destination, name the patch, and confirm the overwrite. After an edit, the editor shows **Unsaved edits** and asks before a channel recall replaces them.
+While Muramasa writes amp memories or restores a backup, the browser asks before you leave the page. Edits affect the sound the Katana is currently playing. To save it to amp memory, select **Write to amp** at the top of the editor, choose a destination, name the patch, and confirm the overwrite. After an edit here or a change made on the amp to a stored channel’s sound, the editor shows **Unsaved edits** and asks before a channel recall replaces them.
 
 ## Save, share, and back up tones
 

@@ -36,6 +36,8 @@ jobs:
         with:
           bun-version-file: package.json
       - run: bun install --frozen-lockfile
+      # Dependabot updates Bun packages but doesn't raise security alerts for them.
+      - run: bun audit --audit-level=high
       - run: bun run check
       - run: bun run lint
       - run: bun run format:check

@@ -586,6 +586,28 @@ test('writes to amp from a captured Live Set patch row', async ({ page }) => {
   await expect(page.locator('html')).toHaveAttribute('data-stored-write-slot', '1')
 })
 
+test('reports a failed memory write after the user leaves the Library', async ({ page }) => {
+  await page.addInitScript(installAmp)
+  await page.goto('/')
+  await page.getByRole('button', { name: 'Connect USB', exact: true }).click()
+  await expect(page.getByRole('heading', { name: 'Current patch 5' })).toBeVisible()
+  await openLibrary(page)
+  await createSet(page, 'Test tones')
+  await expect(page.getByText('Created Test tones.')).toBeVisible()
+  await page.getByRole('button', { name: 'Capture patch' }).click()
+  await page.getByRole('button', { name: 'Write Current patch 5 to amp' }).click()
+  const dialog = page.getByRole('dialog', { name: 'Write patch to amp' })
+  await dialog.getByLabel('Destination for Current patch 5').selectOption('5')
+  await page.evaluate(() => {
+    document.dispatchEvent(new Event('rename-memory-externally'))
+    // The failed name refresh keeps the write pending until its read times out.
+    document.dispatchEvent(new Event('fail-name-refresh'))
+  })
+  await dialog.getByRole('button', { name: 'Overwrite memory' }).click()
+  await page.getByRole('button', { name: 'Editor', exact: true }).click()
+  await expect(page.getByRole('status').filter({ hasText: 'The destination changed on the amp.' })).toBeVisible()
+})
+
 test('builds a bank recall from the amp push without reading the patch again', async ({ page }) => {
   await page.addInitScript(installAmp)
   await page.goto('/')

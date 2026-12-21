@@ -25,6 +25,8 @@ export function storedLibrary<T extends { id: string }>(
   isItem: (value: unknown) => value is T,
   codec = identity,
 ) {
+  const watchers = new Set<() => void>()
+
   function read(): StoredLibrary<T> {
     let raw: string | null
     try {
@@ -62,17 +64,22 @@ export function storedLibrary<T extends { id: string }>(
       } catch (error) {
         throw isQuotaError(error) ? new Error(storageFullMessage, { cause: error }) : error
       }
+      for (const changed of watchers) changed()
       return { items, raw, invalid: 0 }
     })
   }
 
-  // Another tab saved this library. Returns a function that stops listening.
+  // This tab or another one saved this library. Returns a function that stops listening.
   function watch(changed: () => void) {
     const listener = (event: StorageEvent) => {
       if (event.key === key || event.key === null) changed()
     }
+    watchers.add(changed)
     window.addEventListener('storage', listener)
-    return () => window.removeEventListener('storage', listener)
+    return () => {
+      watchers.delete(changed)
+      window.removeEventListener('storage', listener)
+    }
   }
 
   return { read, save, watch }

@@ -1,3 +1,4 @@
+import { gen3PatchAddress, gen3StoredRanges } from '../../src/lib/gen3.ts'
 import { gen3ModelId, setData, unpack7 } from '../../src/lib/sysex.ts'
 import type { Address } from '../../src/lib/sysex.ts'
 
@@ -23,7 +24,7 @@ export function gen3Patch(label: string) {
   return patch
 }
 
-// A Katana-100 Gen 3 that answers each read with one message.
+// A Katana-100 Gen 3 that answers each read with one message and pushes the patch block by block after a switch.
 export function gen3Amp() {
   class Port extends EventTarget {
     name = 'KATANA'
@@ -83,7 +84,10 @@ export function gen3Amp() {
       reply(setData(0, address, data, gen3ModelId))
     } else if (high === 0x7f && middle === 0 && low === 1 && offset === 0) {
       amp.channel = payload[1]
+      temporary.set(stored[amp.channel])
       reply(setData(0, [0, 0, 0, 0], [0, amp.channel], gen3ModelId))
+      for (const [from, to] of gen3StoredRanges)
+        reply(setData(0, gen3PatchAddress(from), Array.from(temporary.subarray(from, to)), gen3ModelId))
     } else if (memory) {
       memory.set(payload, linear)
     }

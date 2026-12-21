@@ -12,6 +12,7 @@ import { decodeAmpBackup, encodeAmpBackup } from '../src/lib/amp-backup.ts'
 import { unsupportedPatchValues } from '../src/lib/patch-check.ts'
 import { gen3PatchSize, patchImageName, renamePatchImage } from '../src/lib/patch-image.ts'
 import type { PatchImage } from '../src/lib/patch-image.ts'
+import { applyControls } from './support/controls.ts'
 import { gen3Patch, mockGen3 } from './support/mock-gen3.ts'
 import { restoreMidiGlobals } from './support/mock-amp.ts'
 
@@ -82,11 +83,11 @@ test('USB session edits a Katana Gen 3 through the MkII layout', async () => {
     assert.equal(snapshot.patch.amp[0], 31)
     assert.equal(snapshot.patch.mod[1], 29)
 
-    snapshot = await session.apply('amp', { 1: 45 }, snapshot)
+    snapshot = await applyControls(session, 'amp', { 1: 45 }, snapshot)
     assert.equal(temporary[768], 45)
-    snapshot = await session.apply('amp', { 0: 8 }, snapshot)
+    snapshot = await applyControls(session, 'amp', { 0: 8 }, snapshot)
     assert.deepEqual([temporary[775], temporary[777]], [1, 0])
-    snapshot = await session.apply('delay1', { 2: 1000 }, snapshot)
+    snapshot = await applyControls(session, 'delay1', { 2: 1000 }, snapshot)
     assert.deepEqual(Array.from(temporary.subarray(5121, 5125)), [0, 3, 14, 8])
     // Mod red edits FX_DETAIL(2), not the green block.
     const field = modelParameters(katana100, 'mod', snapshot.patch.mod).find(
@@ -96,7 +97,7 @@ test('USB session edits a Katana Gen 3 through the MkII layout', async () => {
     assert.ok(write.offset >= 3840 && write.offset < 4096)
     snapshot = await session.applyControl('mod', field.offset, 33, snapshot)
     assert.equal(temporary[write.offset], 33)
-    await assert.rejects(session.apply('reverb', { 1: 0 }, snapshot), EditRejectedError)
+    await assert.rejects(applyControls(session, 'reverb', { 1: 0 }, snapshot), EditRejectedError)
     assert.ok(writes().every((message) => message[7] === 0x20 && message[8] === 0))
 
     notify(setData(0, [0x20, 0, 6, 0], [55], gen3ModelId))
@@ -113,9 +114,12 @@ test('USB session edits a Katana Gen 3 through the MkII layout', async () => {
     assert.deepEqual(channel, [undefined, [0, 3]], 'A system report should be ignored and a channel report passed on')
     assert.deepEqual(color, [[regions.colors.base + effectColorLayout.mod.selector, [0]]])
 
+    const beforeRecall = changes.length
     snapshot = await session.recall(5, snapshot.slot)
     assert.equal(amp.channel, 5)
     assert.equal(snapshot.slot, 5)
+    assert.equal(snapshot.name, 'Stored 5')
+    assert.equal(changes.length, beforeRecall, 'The pushed patch is part of the recall, not an amp-side edit')
   } finally {
     session.close()
   }

@@ -6,6 +6,7 @@ import { modelParameters, regions, supportsPatchField } from '../src/lib/mkii.ts
 import { katanaModel } from '../src/lib/katana-model.ts'
 import { setData } from '../src/lib/sysex.ts'
 import { decodeAmpBackup, encodeAmpBackup } from '../src/lib/amp-backup.ts'
+import { applyControls } from './support/controls.ts'
 import { mockMk1 } from './support/mock-mk1.ts'
 import { restoreMidiGlobals } from './support/mock-amp.ts'
 
@@ -65,12 +66,12 @@ test('USB session edits an original Katana through the MkII layout', async () =>
     assert.equal(snapshot.patch.amp[0], 24)
     assert.equal(snapshot.patch.routing[0], 3)
 
-    snapshot = await session.apply('amp', { 1: 45 }, snapshot)
+    snapshot = await applyControls(session, 'amp', { 1: 45 }, snapshot)
     assert.equal(temporary[mk1DeviceOffset(0x22)!], 45)
-    snapshot = await session.apply('routing', { 0: 1 }, snapshot)
+    snapshot = await applyControls(session, 'routing', { 0: 1 }, snapshot)
     assert.equal(temporary[mk1DeviceOffset(800)!], 1)
     assert.equal(snapshot.patch.routing[0], 1)
-    await assert.rejects(session.apply('routing', { 0: 2 }, snapshot))
+    await assert.rejects(applyControls(session, 'routing', { 0: 2 }, snapshot))
     assert.ok(writes().every((message) => message[8] === 0x60))
 
     notify(setData(0, [0x60, 0, 0, 82], [33]))

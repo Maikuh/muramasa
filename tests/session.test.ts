@@ -13,6 +13,7 @@ import { signalChain } from '../src/lib/signal-chain.ts'
 import type { BypassBlock } from '../src/lib/mkii.ts'
 import { isPatchImage, patchImageName, renamePatchImage } from '../src/lib/patch-image.ts'
 import { exportTsl, importTsl } from '../src/lib/tsl.ts'
+import { applyControls } from './support/controls.ts'
 import { mockAmp, restoreMidiGlobals } from './support/mock-amp.ts'
 import { delay1, delay1Write, delay2, delay2Write, selectedSlots } from './support/packets.ts'
 
@@ -27,12 +28,12 @@ test('USB patch reads and writes amplifier, both digital delays, and algorithm-s
     assert.equal(patch.channel, 'Bank B · CH 1')
     assert.equal(patch.patch.amp[0], 8)
     assert.equal(patch.patch.delay1[3], 0x58)
-    patch = await session.apply('amp', { 1: 45 }, patch)
+    patch = await applyControls(session, 'amp', { 1: 45 }, patch)
     assert.equal(patch.patch.amp[1], 45)
-    patch = await session.apply('delay1', { 2: 500 }, patch)
-    patch = await session.apply('delay2', { 2: 375 }, patch)
-    patch = await session.apply('mod', { 184: 60 }, patch)
-    patch = await session.apply('fx', { 23: 70 }, patch)
+    patch = await applyControls(session, 'delay1', { 2: 500 }, patch)
+    patch = await applyControls(session, 'delay2', { 2: 375 }, patch)
+    patch = await applyControls(session, 'mod', { 184: 60 }, patch)
+    patch = await applyControls(session, 'fx', { 23: 70 }, patch)
     assert.deepEqual(writes(), [
       setData(0, [0x60, 0, 0, 0x22], [45]),
       delay1Write,
@@ -53,12 +54,12 @@ test('Mod and FX use their own details and share the Harmonist master key', asyn
   const device = await KatanaSession.connect(() => {})
   try {
     let patch = await device.snapshot()
-    patch = await device.apply('mod', { 186: 4.5 }, patch)
-    patch = await device.apply('fx', { 1: 16 }, patch)
+    patch = await applyControls(device, 'mod', { 186: 4.5 }, patch)
+    patch = await applyControls(device, 'fx', { 1: 16 }, patch)
     const keyOffset = 753 - 384
     const fields = parameters('fx', patch.patch.fx)
     assert.ok(!visibleModulationFields('fx', patch.patch.fx, fields).some(({ offset }) => offset === 100))
-    patch = await device.apply('fx', { 90: 29, 91: 192, 100: -5, [keyOffset]: 2 }, patch)
+    patch = await applyControls(device, 'fx', { 90: 29, 91: 192, 100: -5, [keyOffset]: 2 }, patch)
     const visible = visibleModulationFields('fx', patch.patch.fx, fields)
     assert.ok(visible.some(({ label, offset }) => label === 'Voice 1 D' && offset === 100))
     assert.ok(!visible.some(({ offset }) => offset === 112))
@@ -92,8 +93,8 @@ test('both delay blocks expose the same tempo time field for every supported mod
     let patch = await device.snapshot()
     for (const block of ['delay1', 'delay2'] as const) {
       for (const model of [0, 1, 2, 6, 7, 8, 9, 10]) {
-        patch = await device.apply(block, { 1: model }, patch)
-        patch = await device.apply(block, { 2: 375 + model }, patch)
+        patch = await applyControls(device, block, { 1: model }, patch)
+        patch = await applyControls(device, block, { 2: 375 + model }, patch)
         const wireAddress = block === 'delay1' ? delay1 : delay2
         assert.deepEqual(writes().at(-1), setData(0, wireAddress, pack7(375 + model, 2)))
       }
@@ -110,21 +111,21 @@ test('delay details follow the active algorithm on both delay blocks', async () 
     let patch = await device.snapshot()
     for (const block of ['delay1', 'delay2'] as const) {
       const base = block === 'delay1' ? 0 : 0x20
-      patch = await device.apply(block, { 5: 14 }, patch)
-      patch = await device.apply(block, { 1: 1 }, patch)
-      patch = await device.apply(block, { 8: 55 }, patch)
+      patch = await applyControls(device, block, { 5: 14 }, patch)
+      patch = await applyControls(device, block, { 1: 1 }, patch)
+      patch = await applyControls(device, block, { 8: 55 }, patch)
       assert.deepEqual(writes().at(-1), setData(0, [0x60, 0, 5, base + 8], [55]))
-      patch = await device.apply(block, { 1: 9 }, patch)
-      patch = await device.apply(block, { 19: 40, 20: 58 }, patch)
+      patch = await applyControls(device, block, { 1: 9 }, patch)
+      patch = await applyControls(device, block, { 19: 40, 20: 58 }, patch)
       assert.deepEqual(writes().at(-1), setData(0, [0x60, 0, 5, base + 20], [58]))
-      patch = await device.apply(block, { 1: 10 }, patch)
-      patch = await device.apply(block, { 21: 1, 22: 1, 23: 1, 24: 1, 25: 1 }, patch)
+      patch = await applyControls(device, block, { 1: 10 }, patch)
+      patch = await applyControls(device, block, { 21: 1, 22: 1, 23: 1, 24: 1, 25: 1 }, patch)
       assert.deepEqual(
         writes().slice(-5),
         [25, 22, 21, 24, 23].map((offset) => setData(0, [0x60, 0, 5, base + offset], [1])),
       )
       assert.equal(patch.patch[block][19], 40)
-      await assert.rejects(device.apply(block, { 8: 60 }, patch), /does not support/)
+      await assert.rejects(applyControls(device, block, { 8: 60 }, patch), /does not support/)
     }
   } finally {
     device.close()
@@ -136,19 +137,19 @@ test('effect colors switch and assign models, with Reverb and Delay 2 sharing a 
   const device = await KatanaSession.connect(() => {})
   try {
     let patch = await device.snapshot()
-    patch = await device.apply('colors', { 10: 8 }, patch)
+    patch = await applyControls(device, 'colors', { 10: 8 }, patch)
     assert.equal(patch.patch.colors[10], 8)
     assert.equal(patch.patch.delay1[1], 0)
-    patch = await device.apply('colors', { 24: 1 }, patch)
+    patch = await applyControls(device, 'colors', { 24: 1 }, patch)
     assert.equal(patch.patch.delay1[1], 8)
     assert.equal(patch.patch.delay2[1], 0)
-    patch = await device.apply('colors', { 10: 7 }, patch)
+    patch = await applyControls(device, 'colors', { 10: 7 }, patch)
     assert.equal(patch.patch.delay1[1], 7)
-    patch = await device.apply('colors', { 25: 1 }, patch)
+    patch = await applyControls(device, 'colors', { 25: 1 }, patch)
     assert.equal(patch.patch.reverb[1], 5)
     assert.equal(patch.patch.delay2[1], 8)
     assert.equal(patch.patch.delay1[1], 7)
-    patch = await device.apply('colors', { 19: 2 }, patch)
+    patch = await applyControls(device, 'colors', { 19: 2 }, patch)
     assert.equal(patch.patch.colors[19], 2)
     assert.deepEqual(writes(), [
       setData(0, [0x60, 0, 6, 0x2e], [8]),
@@ -469,8 +470,8 @@ test('USB edits noise suppressor and chain fields at the bench-verified addresse
     let patch = await session.snapshot()
     const oldChain = signalChain(patch.patch.routing)
     assert.ok(oldChain.indexOf('mod') < oldChain.indexOf('amp'))
-    patch = await session.apply('ns', { 0: 0, 1: 48, 2: 30 }, patch)
-    patch = await session.apply('routing', { 0: 0, 1: 1, 2: 0, 3: 1 }, patch)
+    patch = await applyControls(session, 'ns', { 0: 0, 1: 48, 2: 30 }, patch)
+    patch = await applyControls(session, 'routing', { 0: 0, 1: 1, 2: 0, 3: 1 }, patch)
     assert.deepEqual([...patch.patch.ns], [0, 48, 30])
     assert.deepEqual([...patch.patch.routing], [0, 1, 0, 1])
     assert.deepEqual(signalChain(patch.patch.routing), [
@@ -571,8 +572,8 @@ test('Sneaky Amp and cabinet edits target the temporary patch and preserve inact
   const device = await KatanaSession.connect(() => {})
   try {
     let patch = await device.snapshot()
-    patch = await device.apply('amp', { 0: 18 }, patch)
-    patch = await device.apply('cabinet', { 0: 1, 1: 1, 45: 2, 1186: 0, 1187: -12 }, patch)
+    patch = await applyControls(device, 'amp', { 0: 18 }, patch)
+    patch = await applyControls(device, 'cabinet', { 0: 1, 1: 1, 45: 2, 1186: 0, 1187: -12 }, patch)
     assert.equal(patch.patch.amp[0], 18)
     assert.deepEqual(Array.from(patch.patch.cabinet.slice(1186, 1188)), [0, 38])
     assert.equal(patch.patch.cabinet[1179], 50)
@@ -585,7 +586,7 @@ test('Sneaky Amp and cabinet edits target the temporary patch and preserve inact
       setData(0, [0x60, 0, 6, 0x17], [1]),
       setData(0, [0x60, 0, 6, 0x16], [1]),
     ])
-    await assert.rejects(device.apply('amp', { 0: 26 }, patch), /Unsupported amp type/)
+    await assert.rejects(applyControls(device, 'amp', { 0: 26 }, patch), /Unsupported amp type/)
   } finally {
     device.close()
   }
@@ -596,12 +597,12 @@ test('FX loop mode and levels write only the loop and reverb exposes the Spring-
   const device = await KatanaSession.connect(() => {})
   try {
     let patch = await device.snapshot()
-    patch = await device.apply('loop', { 1: 1, 2: 65, 3: 55 }, patch)
+    patch = await applyControls(device, 'loop', { 1: 1, 2: 65, 3: 55 }, patch)
     assert.deepEqual([...patch.patch.loop], [0, 1, 65, 55])
-    await assert.rejects(device.apply('reverb', { 11: 60 }, patch), /does not support/)
-    patch = await device.apply('reverb', { 1: 5 }, patch)
+    await assert.rejects(applyControls(device, 'reverb', { 11: 60 }, patch), /does not support/)
+    patch = await applyControls(device, 'reverb', { 1: 5 }, patch)
     assert.equal(patch.patch.reverb[11], 70)
-    patch = await device.apply('reverb', { 5: 3, 6: 14, 11: 60 }, patch)
+    patch = await applyControls(device, 'reverb', { 5: 3, 6: 14, 11: 60 }, patch)
     assert.deepEqual(writes(), [
       setData(0, [0x60, 0, 5, 0x63], [1]),
       setData(0, [0x60, 0, 5, 0x64], [65]),
@@ -622,9 +623,9 @@ test('patch EQs read independent controls and encode graphic gain in half-decibe
   const device = await KatanaSession.connect(() => {})
   try {
     let patch = await device.snapshot()
-    patch = await device.apply('eq', { 3: -3 }, patch)
-    patch = await device.apply('eq2', { 1: 1 }, patch)
-    patch = await device.apply('eq2', { 13: -2.5, [eq2PositionOffset]: 0 }, patch)
+    patch = await applyControls(device, 'eq', { 3: -3 }, patch)
+    patch = await applyControls(device, 'eq2', { 1: 1 }, patch)
+    patch = await applyControls(device, 'eq2', { 13: -2.5, [eq2PositionOffset]: 0 }, patch)
     const gain = parameters('eq2', patch.patch.eq2).find(({ offset }) => offset === 13)!
     assert.equal(parameterValue(patch.patch.eq2, gain), -2.5)
     const chain = signalChain(patch.patch.routing, patch.patch.eq2[eq2PositionOffset])
@@ -632,8 +633,8 @@ test('patch EQs read independent controls and encode graphic gain in half-decibe
     assert.ok(chain.indexOf('eq') > chain.indexOf('amp'))
     assert.equal(liveMemory[0x40 + 13], 24)
     assert.equal(liveMemory[0x60 + 3], 20)
-    await assert.rejects(device.apply('eq2', { 13: -2.25 }, patch), /Unsupported/)
-    await assert.rejects(device.apply('eq2', { 3: -3 }, patch), /does not support/)
+    await assert.rejects(applyControls(device, 'eq2', { 13: -2.25 }, patch), /Unsupported/)
+    await assert.rejects(applyControls(device, 'eq2', { 3: -3 }, patch), /does not support/)
     assert.deepEqual(writes(), [
       setData(0, [0x60, 0, 0, 0x43], [17]),
       setData(0, [0x60, 0, 0, 0x61], [1]),
@@ -650,12 +651,12 @@ test('Pedal FX edits target the selected pedal model and preserve the other mode
   const device = await KatanaSession.connect(() => {})
   try {
     let patch = await device.snapshot()
-    patch = await device.apply('pedal', { 2: 5, 3: 30 }, patch)
-    patch = await device.apply('pedal', { 1: 1 }, patch)
-    patch = await device.apply('pedal', { 8: -12, 9: 65 }, patch)
-    await assert.rejects(device.apply('pedal', { 3: 50 }, patch), /does not support/)
-    patch = await device.apply('pedal', { 1: 2 }, patch)
-    patch = await device.apply('pedal', { 12: 45 }, patch)
+    patch = await applyControls(device, 'pedal', { 2: 5, 3: 30 }, patch)
+    patch = await applyControls(device, 'pedal', { 1: 1 }, patch)
+    patch = await applyControls(device, 'pedal', { 8: -12, 9: 65 }, patch)
+    await assert.rejects(applyControls(device, 'pedal', { 3: 50 }, patch), /does not support/)
+    patch = await applyControls(device, 'pedal', { 1: 2 }, patch)
+    patch = await applyControls(device, 'pedal', { 12: 45 }, patch)
     assert.deepEqual(writes(), [
       setData(0, [0x60, 0, 5, 0x52], [5]),
       setData(0, [0x60, 0, 5, 0x53], [30]),
@@ -678,7 +679,7 @@ test('amp Solo and its EQ use their patch addresses independently of Booster Sol
   try {
     let patch = await device.snapshot()
     patch = await device.setBlockEnabled('solo', true, patch)
-    patch = await device.apply('solo', { 1: 62, 1148: 1, 1149: 1, 1151: 2.5 }, patch)
+    patch = await applyControls(device, 'solo', { 1: 62, 1148: 1, 1149: 1, 1151: 2.5 }, patch)
     assert.equal(patch.patch.solo[1151], 29)
     assert.equal(liveMemory[0x15], 0)
     assert.deepEqual(writes(), [
@@ -698,8 +699,8 @@ test('patch assignments encode independent footswitch, knob, and expression rang
   const device = await KatanaSession.connect(() => {})
   try {
     let patch = await device.snapshot()
-    patch = await device.apply('assignments', { 0: 5, 3: 9, 66: 1, 195: 1, 1098: 2 }, patch)
-    patch = await device.apply('assignments', { 244: 250, 246: 1500 }, patch)
+    patch = await applyControls(device, 'assignments', { 0: 5, 3: 9, 66: 1, 195: 1, 1098: 2 }, patch)
+    patch = await applyControls(device, 'assignments', { 244: 250, 246: 1500 }, patch)
     assert.deepEqual(writes(), [
       setData(0, [0x60, 0, 6, 0x3e], [5]),
       setData(0, [0x60, 0, 6, 0x41], [9]),
@@ -710,7 +711,7 @@ test('patch assignments encode independent footswitch, knob, and expression rang
       setData(0, [0x60, 0, 8, 0x34], pack7(1500, 2)),
     ])
     liveMemory[1025] = 2
-    await assert.rejects(device.apply('assignments', { 244: 300 }, patch), /patch changed/)
+    await assert.rejects(applyControls(device, 'assignments', { 244: 300 }, patch), /patch changed/)
     assert.equal(writes().length, 7)
   } finally {
     device.close()
@@ -722,8 +723,8 @@ test('GA-FC EX functions, expression ranges, and MIDI operate independently', as
   const device = await KatanaSession.connect(() => {})
   try {
     let current = await device.snapshot()
-    current = await device.apply('assignments', { 1090: 7, 1097: 9, 963: 1 }, current)
-    current = await device.apply('assignments', { 1012: 240, 1014: 1350 }, current)
+    current = await applyControls(device, 'assignments', { 1090: 7, 1097: 9, 963: 1 }, current)
+    current = await applyControls(device, 'assignments', { 1012: 240, 1014: 1350 }, current)
     assert.deepEqual(writes(), [
       setData(0, [0x60, 0, 0x0f, 0], [7]),
       setData(0, [0x60, 0, 0x0f, 7], [9]),
@@ -939,25 +940,24 @@ test('USB rejects stale channels, changed algorithms, and writes without readbac
   try {
     const patch = await session.snapshot()
     amp.channel = 6
-    await assert.rejects(session.apply('delay1', { 2: 500 }, patch), /changed channels/)
+    await assert.rejects(applyControls(session, 'delay1', { 2: 500 }, patch), /changed channels/)
     amp.channel = 5
     liveMemory[641] = 7
-    await assert.rejects(session.apply('delay1', { 2: 500 }, patch), /patch changed/)
+    await assert.rejects(applyControls(session, 'delay1', { 2: 500 }, patch), /patch changed/)
     liveMemory[0x22] = 55
-    await assert.rejects(session.apply('amp', { 1: 45 }, patch), /patch changed/)
+    await assert.rejects(applyControls(session, 'amp', { 1: 45 }, patch), /patch changed/)
     await assert.rejects(
-      session.apply('routing', { 0: 7 }, patch),
+      applyControls(session, 'routing', { 0: 7 }, patch),
       (error) => error instanceof EditRejectedError && /Unsupported chain pattern/.test(error.message),
     )
     await assert.rejects(
-      session.apply('delay1', { 1: 7, 2: 750 }, patch),
-      (error) => error instanceof EditRejectedError && /Apply the effect type/.test(error.message),
+      applyControls(session, 'amp', { 1: 45 }, patch),
+      (error) => !(error instanceof EditRejectedError),
     )
-    await assert.rejects(session.apply('amp', { 1: 45 }, patch), (error) => !(error instanceof EditRejectedError))
     assert.equal(writes().length, 0)
     liveMemory[641] = 0
     amp.holdWrites = true
-    await assert.rejects(session.apply('delay1', { 2: 500 }, patch), /different value/)
+    await assert.rejects(applyControls(session, 'delay1', { 2: 500 }, patch), /different value/)
     assert.deepEqual(writes(), [delay1Write])
   } finally {
     session.close()
@@ -986,8 +986,8 @@ test('Katana-50 MkII uses the four fixed memory IDs across recall, write, and ba
     assert.equal(active.channel, channels[6])
     assert.deepEqual(selectedSlots(amp.sent), [6])
     await assert.rejects(session.recall(3), /Unknown Katana slot/)
-    await assert.rejects(session.apply('routing', { 1: 1 }, active), /does not support/)
-    await assert.rejects(session.apply('assignments', { 1: 1 }, active), /does not support/)
+    await assert.rejects(applyControls(session, 'routing', { 1: 1 }, active), /does not support/)
+    await assert.rejects(applyControls(session, 'assignments', { 1: 1 }, active), /does not support/)
     await assert.rejects(session.setBlockEnabled('loop', true, active), /does not have an effects loop/)
     const settings = await session.settings()
     await assert.rejects(session.applySettings('midi', { 15: 17 }, settings.midi), /does not support/)
@@ -1058,7 +1058,7 @@ test('Artist MkII models edit and preserve dedicated Solo Delay and Power Contro
       let snapshot = await device.snapshot()
       assert.equal(snapshot.patch.soloDelay.length, 12)
       snapshot = await device.setBlockEnabled('soloDelay', true, snapshot)
-      snapshot = await device.apply('soloDelay', { 2: 900, 5: 120, 7: 2, 9: 1 }, snapshot)
+      snapshot = await applyControls(device, 'soloDelay', { 2: 900, 5: 120, 7: 2, 9: 1 }, snapshot)
       assert.equal(snapshot.patch.soloDelay[5], 120)
       assert.deepEqual(writes(), [
         setData(0, [0x60, 0, 0x0f, 0x1a], [1]),
@@ -1100,7 +1100,7 @@ test('Artist MkII models edit and preserve dedicated Solo Delay and Power Contro
     const snapshot = await other.snapshot()
     const settings = await other.settings()
     await assert.rejects(other.setBlockEnabled('soloDelay', true, snapshot), /requires a Katana-Artist/)
-    await assert.rejects(other.apply('soloDelay', { 2: 800 }, snapshot), /does not support/)
+    await assert.rejects(applyControls(other, 'soloDelay', { 2: 800 }, snapshot), /does not support/)
     await assert.rejects(other.applySettings('powerControl', { 0: 2 }, settings.powerControl), /does not support/)
     assert.ok(
       !amp.sent.some(

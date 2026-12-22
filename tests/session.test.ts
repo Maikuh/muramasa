@@ -863,6 +863,59 @@ test('writing a captured patch targets one memory and verifies its data without 
   }
 })
 
+test('a memory write accepts the bytes an MkII derives from the chain order', async () => {
+  const { stored } = mockAmp()
+  const device = await KatanaSession.connect(() => {})
+  try {
+    const image = await device.capturePatch(7)
+    const derived = (bytes: number[]) => bytes.slice(0x40, 0x54)
+    const reordered = { ...image, Patch_1: [...image.Patch_1], Patch_2: [...image.Patch_2] }
+    reordered.Patch_1[1] = 5
+    reordered.Patch_2[0] = 3
+
+    const written = await device.writeMemory(7, reordered, 'Stored patch 7')
+    assert.deepEqual(written.Patch_2, reordered.Patch_2)
+    assert.equal(written.Patch_1[1], 5)
+    assert.notDeepEqual(derived(written.Patch_1), derived(reordered.Patch_1))
+    assert.deepEqual(written.Patch_1, Array.from(stored[7].slice(704, 795)))
+  } finally {
+    device.close()
+  }
+})
+
+test('a memory write sends bytes an MkII derives even when nothing else differs', async () => {
+  const { amp } = mockAmp()
+  const device = await KatanaSession.connect(() => {})
+  try {
+    const image = await device.capturePatch(7)
+    const stale = { ...image, Patch_1: image.Patch_1.map((byte, index) => (index === 0x40 ? byte ^ 1 : byte)) }
+    assert.deepEqual(await device.writeMemory(7, stale, 'Stored patch 7'), image)
+    assert.deepEqual(
+      amp.sent.filter((message) => message[7] === 0x12 && message[8] === 0x10),
+      [setData(0, [0x10, 7, 5, 64], stale.Patch_1)],
+    )
+  } finally {
+    device.close()
+  }
+})
+
+test('a memory write still rejects mismatches next to the bytes an MkII derives', async () => {
+  for (const index of [0x3f, 0x54]) {
+    const { amp, stored } = mockAmp()
+    const device = await KatanaSession.connect(() => {})
+    try {
+      const image = await device.capturePatch(7)
+      const changed = { ...image, Patch_1: image.Patch_1.map((byte, at) => (at === index ? byte ^ 1 : byte)) }
+      amp.onWrite = (address) => {
+        if (address[0] === 0x10) stored[7][704 + index] = image.Patch_1[index]
+      }
+      await assert.rejects(device.writeMemory(7, changed, 'Stored patch 7'), /may be incomplete/)
+    } finally {
+      device.close()
+    }
+  }
+})
+
 test('renaming an active memory changes only its stored name and verifies the write', async () => {
   const { amp } = mockAmp()
   const device = await KatanaSession.connect(() => {})

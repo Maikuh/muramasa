@@ -5,6 +5,11 @@ function check(condition: unknown, message: string): asserts condition {
   if (!condition) throw new Error(message)
 }
 
+/** MkII recalculates 20 bytes of Patch_1 from the chain order. The values here are made up. */
+function deriveChainBytes(patch: Uint8Array) {
+  for (let index = 0; index < 20; index++) patch[768 + index] = patch[800 + (index % 4)]
+}
+
 /** A simulated MkII. `blank` clears the sound and settings so tests start from known zeros. */
 export function mkiiAmp(modelCode = 0x06, blank = false) {
   class Port extends EventTarget {
@@ -89,6 +94,7 @@ export function mkiiAmp(modelCode = 0x06, blank = false) {
     liveMemory.fill(0)
     systemMemory.fill(0)
   }
+  deriveChainBytes(liveMemory)
 
   const input = new Port()
   const output = new Port()
@@ -185,6 +191,7 @@ export function mkiiAmp(modelCode = 0x06, blank = false) {
       if (!amp.holdSwitch?.(payload[1], () => switchTo(payload[1]))) switchTo(payload[1])
     } else if (high === 0x10 && !amp.holdWrites) {
       stored[middle].set(payload, linear)
+      deriveChainBytes(stored[middle])
     } else if (high === 0x60 && !amp.holdWrites) {
       liveMemory.set(payload, linear)
       if (linear === 0) temporaryName = payload

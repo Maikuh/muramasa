@@ -32,6 +32,9 @@ import type { Address } from './sysex.ts'
 const patchStatusStart = 848
 const patchStatusEnd = 866
 const patchWriteChunkSize = 128
+// MkII recalculates these Patch_1 bytes from the chain order in Patch_2 after each stored write.
+const chainDerivedStart = 768
+const chainDerivedEnd = 788
 export const patchReadRanges = [
   [0, 964],
   [1024, patchImageLength],
@@ -139,6 +142,8 @@ class MkiiPatchIO implements PatchIO {
     for (const { base, bytes } of changes) this.requireSupported(base, bytes)
     const differs = (base: number, bytes: ArrayLike<number>, expected: ArrayLike<number>) =>
       Array.from(bytes).some((byte, index) => byte !== expected[index] && this.storesByte(base + index))
+    const mismatches = (base: number, bytes: ArrayLike<number>, expected: ArrayLike<number>) =>
+      Array.from(bytes).some((byte, index) => byte !== expected[index] && this.keepsByte(base + index))
     // Write the name last so a partial write cannot appear under the new name.
     for (const { key, base, size, bytes: desired } of changes) {
       for (let start = 0; start < size; start += patchWriteChunkSize) {
@@ -147,12 +152,12 @@ class MkiiPatchIO implements PatchIO {
         await guard?.()
         await this.write(base + start, bytes, slot)
         const readback = await this.read(base + start, bytes.length, slot)
-        if (differs(base + start, readback, bytes)) throw new Error('The patch returned different data.')
+        if (mismatches(base + start, readback, bytes)) throw new Error('The patch returned different data.')
       }
     }
     await guard?.()
     const verified = await this.readImage(slot)
-    if (changes.some(({ key, base, bytes }) => differs(base, verified[key]!, bytes))) {
+    if (changes.some(({ key, base, bytes }) => mismatches(base, verified[key]!, bytes))) {
       throw new Error('The patch changed during readback.')
     }
     await guard?.()
@@ -171,6 +176,11 @@ class MkiiPatchIO implements PatchIO {
 
   protected storesByte(_offset: number) {
     return true
+  }
+
+  /** Whether the amp returns the byte as written, so a different readback means the write failed. */
+  protected keepsByte(offset: number) {
+    return offset < chainDerivedStart || offset >= chainDerivedEnd
   }
 
   protected requireSupported(_offset: number, _bytes: number[]) {}
@@ -215,6 +225,10 @@ class Mk1PatchIO extends MkiiPatchIO {
 
   protected override storesByte(offset: number) {
     return mk1DeviceOffset(offset) !== undefined
+  }
+
+  protected override keepsByte(offset: number) {
+    return this.storesByte(offset)
   }
 
   protected override requireSupported(offset: number, bytes: number[]) {

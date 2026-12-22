@@ -57,6 +57,38 @@ test('Tone Studio files preserve patch bytes and unknown fields when round-tripp
   }
 })
 
+test('current Live Sets fill blocks stored at older lengths but reject absent blocks', () => {
+  const name = Array.from('Older blocks'.padEnd(16), (char) => char.charCodeAt(0).toString(16))
+  const backup = { device: 'KATANA MkII', formatRev: '0001', system: {}, userPatch: [{ 'UserPatch%PatchName': name }] }
+  const full = importToneStudioBackup(JSON.stringify(backup), 'Set')
+  const file = JSON.parse(exportTsl(full))
+  assert.equal(file.formatRev, '0002')
+  const { paramSet } = file.data[0][0]
+  const olderLengths = {
+    'Fx(1)': 221,
+    'Fx(2)': 221,
+    KnobAsgn: 33,
+    ExpPedalAsgn: 33,
+    ExpPedalAsgnMinMax: 76,
+    GafcExp1Asgn: 33,
+    GafcExp1AsgnMinMax: 76,
+    GafcExp2Asgn: 33,
+    GafcExp2AsgnMinMax: 76,
+  }
+  for (const [key, length] of Object.entries(olderLengths)) paramSet[`UserPatch%${key}`].length = length
+  paramSet['UserPatch%Fx(1)'][220] = '01'
+
+  const { image } = importTsl(JSON.stringify(file), '').patches[0]
+  assert.deepEqual(image['Fx(1)'].slice(-5), [1, 36, 50, 100, 0])
+  assert.deepEqual({ ...image, 'Fx(1)': full.patches[0].image['Fx(1)'] }, full.patches[0].image)
+
+  for (const absent of [undefined, []]) {
+    const damaged = structuredClone(file)
+    damaged.data[0][0].paramSet['UserPatch%Contour(3)'] = absent
+    assert.throws(() => importTsl(JSON.stringify(damaged), ''), /missing or invalid Contour\(3\)/)
+  }
+})
+
 test('converts original Katana tones with MkII defaults and moves the active wah to Pedal FX', () => {
   const source = {
     device: 'GT',

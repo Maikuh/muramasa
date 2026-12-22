@@ -125,7 +125,7 @@ function readMkIILiveSet(source: Record<string, unknown> | undefined, fallbackNa
   return { id: id(), name, source: metadata, patches }
 }
 
-function readMkIIPatch(cell: unknown, index: number, formatRev: string, fillMissingBlocks: boolean) {
+function readMkIIPatch(cell: unknown, index: number, formatRev: string, allowMissingBlocks: boolean) {
   const item = object(cell)
   const params = { ...object(item?.paramSet) }
   if (formatRev === '0000') {
@@ -140,15 +140,16 @@ function readMkIIPatch(cell: unknown, index: number, formatRev: string, fillMiss
   const filled: string[] = []
   for (const { key, size } of patchImageLayout) {
     const stored = params[keyFor(key)]
-    const bytes = stored === undefined && fillMissingBlocks && key !== 'PatchName' ? [] : stored
+    const bytes = stored === undefined && allowMissingBlocks && key !== 'PatchName' ? [] : stored
     if (
       !Array.isArray(bytes) ||
-      (!fillMissingBlocks && bytes.length < size) ||
+      (!allowMissingBlocks && !bytes.length) ||
       (key === 'PatchName' && bytes.length !== size) ||
       !bytes.slice(0, size).every(isHexByte)
     ) {
       throw new Error(`Patch ${index + 1} has missing or invalid ${key} data.`)
     }
+    // Some 0002 files have the shorter 0001 blocks. Tone Studio fills them with the same defaults.
     const supplied = bytes.slice(0, size).map((byte) => Number.parseInt(byte, 16))
     if (supplied.length < size) filled.push(key)
     image[key] = supplied.length < size ? [...supplied, ...mkiiDefaultBytes(key).slice(supplied.length)] : supplied

@@ -395,8 +395,100 @@ main {
   font-size: 0.82rem;
   line-height: 1.25;
 }
-.editor-status.needs-read {
+.editor-status.warning {
   color: var(--warn);
+}
+.alerts {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  max-block-size: 40svh;
+  overflow-y: auto;
+}
+.alert {
+  --notice-color: var(--warn);
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 9px 28px;
+  border-block-end: 1px solid var(--notice-color);
+  background: #33291f;
+  color: var(--bright);
+}
+.alert.error {
+  --notice-color: var(--danger);
+  background: #4a2523;
+}
+.alert p,
+.toast p {
+  flex: 1;
+  min-inline-size: 0;
+  overflow-wrap: anywhere;
+  font-size: 0.9rem;
+  line-height: 1.4;
+}
+.notice-icon {
+  flex: none;
+  display: grid;
+  place-items: center;
+  inline-size: 1.4em;
+  block-size: 1.4em;
+  border: 1.5px solid var(--notice-color);
+  border-radius: 50%;
+  color: var(--notice-color);
+  font-size: 0.8rem;
+  font-weight: 750;
+  line-height: 1;
+}
+.notice-dismiss {
+  flex: none;
+  inline-size: 32px;
+  block-size: 32px;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  font-size: 1.25rem;
+  line-height: 1;
+}
+.notice-dismiss:hover {
+  background: #ffffff1a;
+}
+.alerts :focus-visible {
+  outline-offset: -2px;
+}
+.toasts {
+  position: fixed;
+  inset-block-end: 20px;
+  inset-inline-end: 20px;
+  z-index: 3;
+  display: grid;
+  gap: 8px;
+  inline-size: min(calc(100vw - 32px), 380px);
+  pointer-events: none;
+}
+.toast {
+  --notice-color: var(--accent);
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 9px 9px 9px 14px;
+  border: 1px solid #56683a;
+  border-radius: 8px;
+  background: var(--accent-dim);
+  box-shadow: 0 8px 24px #0008;
+  color: var(--bright);
+  pointer-events: auto;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .toast {
+    transition:
+      opacity 160ms,
+      translate 160ms;
+    @starting-style {
+      opacity: 0;
+      translate: 0 8px;
+    }
+  }
 }
 .page-heading {
   display: flex;
@@ -1294,6 +1386,14 @@ dialog .page-actions {
   .editor-status {
     block-size: 3.75em;
   }
+  .alert {
+    padding-inline: 15px;
+  }
+  .toasts {
+    inset-inline: 16px;
+    inset-block-end: 16px;
+    inline-size: auto;
+  }
   .page-heading {
     align-items: start;
     flex-direction: column;
@@ -1433,7 +1533,7 @@ dialog .page-actions {
 
 .settings-nav {
   position: sticky;
-  top: 0;
+  top: var(--alerts-height, 0px);
   z-index: 1;
   display: flex;
   gap: 4px;
@@ -1463,7 +1563,7 @@ dialog .page-actions {
   border-color: #3a4930;
 }
 .settings-sections > section {
-  scroll-margin-top: 64px;
+  scroll-margin-top: calc(64px + var(--alerts-height, 0px));
 }
 .settings-sections h2:focus {
   outline: none;

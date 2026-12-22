@@ -19,7 +19,7 @@ async function connected() {
   Object.assign(window, { setTimeout, clearTimeout })
   const usb = new UsbConnection(() => {})
   await usb.connect()
-  assert.ok(usb.session && usb.snapshot, usb.status)
+  assert.ok(usb.session && usb.snapshot, usb.notices.alerts[0]?.message)
   return { ...mock, usb }
 }
 
@@ -35,7 +35,7 @@ test('rapid edits to one control send the first and the latest value only', asyn
     await until(() => !usb.busy)
     assert.deepEqual(sent(), [50, 53])
     assert.equal(usb.snapshot!.patch.amp[1], 53)
-    assert.equal(usb.status, 'Changes verified on the amp.')
+    assert.equal(usb.notices.status?.message, 'Changes verified on the amp.')
   } finally {
     usb.disconnect()
   }
@@ -70,7 +70,10 @@ test('a rejected edit keeps the readback and reports why', async () => {
     await until(() => !usb.busy)
     assert.equal(writes().length, before)
     assert.equal(usb.needsRead, false)
-    assert.notEqual(usb.status, '')
+    assert.deepEqual(
+      usb.notices.alerts.map(({ key, kind }) => [key, kind]),
+      [['edit', 'error']],
+    )
   } finally {
     usb.disconnect()
   }
@@ -172,7 +175,7 @@ test('several connected Katanas always ask, and a uniquely named interface is re
           usb.portRequest!.resolve({ input: 'editor', output: 'editor' })
         }
         await connecting
-        assert.ok(usb.session, usb.status)
+        assert.ok(usb.session, usb.notices.alerts[0]?.message)
         usb.disconnect()
       }
     }
@@ -197,7 +200,7 @@ test('a picked port pair is remembered only once the Katana answers', async () =
       usb.portRequest!.resolve({ input: 'editor', output: 'editor' })
       await connecting
       assert.equal(!!usb.session, answers)
-      assert.equal(storage.has('muramasa.midi-ports.v1'), answers, usb.status)
+      assert.equal(storage.has('muramasa.midi-ports.v1'), answers, usb.notices.alerts[0]?.message)
       usb.disconnect()
     }
   } finally {

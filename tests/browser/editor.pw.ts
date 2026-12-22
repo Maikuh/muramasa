@@ -455,7 +455,7 @@ test('reports a failed memory write after the user leaves the Library', async ({
   })
   await dialog.getByRole('button', { name: 'Overwrite memory' }).click()
   await page.getByRole('button', { name: 'Editor', exact: true }).click()
-  await expect(page.getByRole('status').filter({ hasText: 'The destination changed on the amp.' })).toBeVisible()
+  await expect(page.getByRole('alert').filter({ hasText: 'The destination changed on the amp.' })).toBeVisible()
 })
 
 test('builds a bank recall from the amp push without reading the patch again', async ({ page }) => {
@@ -592,4 +592,67 @@ test('reloads the active channel to discard unsaved edits', async ({ page }) => 
   await dialog.getByRole('button', { name: 'Discard and reload' }).click()
   await expect(page.getByText('Reloaded Bank B · CH 1.')).toBeVisible()
   await expect(page.getByText('Unsaved edits', { exact: true })).toBeHidden()
+})
+
+test('keeps a failed write visible until a retry succeeds', async ({ page }) => {
+  await page.addInitScript(installAmp)
+  await page.goto('/')
+  await page.getByRole('button', { name: 'Connect USB', exact: true }).click()
+  await expect(page.getByRole('heading', { name: 'Current patch 5' })).toBeVisible()
+  const overwriteB1 = async () => {
+    await page.getByRole('button', { name: 'Write to amp', exact: true }).click()
+    await page.getByRole('button', { name: 'Overwrite B1' }).click()
+  }
+  await page.evaluate(() => document.dispatchEvent(new Event('rename-memory-externally')))
+  await overwriteB1()
+  const alert = page.getByRole('alert').filter({ hasText: 'The destination changed on the amp.' })
+  await expect(alert).toBeVisible()
+
+  const gain = page.getByRole('spinbutton', { name: 'Gain value', exact: true })
+  await gain.fill('52')
+  await gain.press('Tab')
+  await expect(page.getByText('Changes verified on the amp.')).toBeVisible()
+  await expect(alert).toBeVisible()
+
+  await page.setViewportSize({ width: 1000, height: 400 })
+  await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight))
+  await expect(alert).toBeInViewport()
+
+  await openLibrary(page)
+  await createSet(page, 'Test tones')
+  await expect(page.getByText('Created Test tones.')).toBeVisible()
+  await expect(alert).toBeVisible()
+
+  await page.getByRole('button', { name: 'Editor', exact: true }).click()
+  await overwriteB1()
+  await expect(page.getByText(/^Saved “/)).toBeVisible()
+  await expect(alert).toBeHidden()
+})
+
+test('offers to reconnect after the connection ends and can be dismissed', async ({ page }) => {
+  await page.addInitScript(installAmp)
+  await page.goto('/')
+  await page.getByRole('button', { name: 'Connect USB', exact: true }).click()
+  await expect(page.getByRole('heading', { name: 'Current patch 5' })).toBeVisible()
+  await page.evaluate(() => document.dispatchEvent(new Event('unplug')))
+  await expect(page.getByRole('alert')).toHaveText(/The USB connection ended/)
+  await expect(page.getByRole('button', { name: 'Reconnect' })).toBeEnabled()
+  await page.getByRole('button', { name: 'Dismiss message' }).click()
+  await expect(page.getByRole('alert')).toHaveCount(0)
+  await expect(page.getByRole('main')).toBeFocused()
+})
+
+test('hides success toasts after a pause unless the pointer is over them', async ({ page }) => {
+  await page.clock.install()
+  await page.goto('/')
+  await openLibrary(page)
+  await createSet(page, 'Test tones')
+  const toast = page.getByText('Created Test tones.')
+  await expect(toast).toBeVisible()
+  await toast.hover()
+  await page.clock.fastForward(10_000)
+  await expect(toast).toBeVisible()
+  await page.mouse.move(0, 0)
+  await page.clock.fastForward(5_100)
+  await expect(toast).toBeHidden()
 })

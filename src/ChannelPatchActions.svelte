@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { memoryWriteKey } from './lib/notices.svelte.ts'
+  import type { Report } from './lib/notices.svelte.ts'
   import { errorMessage } from './lib/text.ts'
   import { readImportFile } from './lib/import-file.ts'
   import { download } from './lib/download.ts'
@@ -21,10 +23,10 @@
     oncapture: (slot: number) => Promise<PatchImage>
     onwrite: (slot: number, image: PatchImage, expectedName: string) => Promise<void>
     onrename: (slot: number, name: string, expectedName: string) => Promise<void>
-    onstatus: (message: string) => void
+    report: Report
   }
 
-  let { model, slot, name, busy, oncapture, onwrite, onrename, onstatus }: Props = $props()
+  let { model, slot, name, busy, oncapture, onwrite, onrename, report }: Props = $props()
   const channel = $derived(memoryChannelLabel(slot))
   let importDialog: HTMLDialogElement
   let importInput: HTMLInputElement
@@ -69,26 +71,30 @@
     const { image } = chosen
     const destinationName = expectedName
     importDialog.close()
-    onstatus(`Writing ${channel}…`)
+    report(memoryWriteKey(slot), 'status', `Writing ${channel}…`)
     try {
       await onwrite(slot, image, destinationName)
-      onstatus(`Imported ${patchImageName(image) || 'the patch'} into ${channel}. Switch away and back to load it.`)
+      report(
+        memoryWriteKey(slot),
+        'success',
+        `Imported ${patchImageName(image) || 'the patch'} into ${channel}. Switch away and back to load it.`,
+      )
     } catch (error) {
-      onstatus(errorMessage(error, 'Could not import the patch.'))
+      report(memoryWriteKey(slot), 'error', errorMessage(error, 'Could not import the patch.'))
     }
   }
 
   async function exportPatch() {
-    onstatus(`Reading stored ${channel}…`)
+    report(`export:${slot}`, 'status', `Reading stored ${channel}…`)
     try {
       const image = await oncapture(slot)
       const patchName = patchImageName(image) || 'Untitled'
       const filename = `${channel} - ${patchName.replace(/[^\w .-]/g, '_')}.tsl`
       const set = { id: channel, name: patchName, patches: [{ id: channel, image }] }
       download(exportTsl(set, capturedFromGen3(image) ? 'gen3' : 'mkii'), filename)
-      onstatus(`Exported ${channel} as ${filename}.`)
+      report(`export:${slot}`, 'success', `Exported ${channel} as ${filename}.`)
     } catch (error) {
-      onstatus(errorMessage(error, 'Could not export the patch.'))
+      report(`export:${slot}`, 'error', errorMessage(error, 'Could not export the patch.'))
     }
   }
 
@@ -104,12 +110,12 @@
     const nextName = nameDraft.trim()
     const previous = expectedName
     renameDialog.close()
-    onstatus(`Renaming ${channel}…`)
+    report(`rename:${slot}`, 'status', `Renaming ${channel}…`)
     try {
       await onrename(slot, nextName, previous)
-      onstatus(`Renamed stored ${channel} to “${nextName}”.`)
+      report(`rename:${slot}`, 'success', `Renamed stored ${channel} to “${nextName}”.`)
     } catch (error) {
-      onstatus(errorMessage(error, 'Could not rename the patch.'))
+      report(`rename:${slot}`, 'error', errorMessage(error, 'Could not rename the patch.'))
     }
   }
 </script>

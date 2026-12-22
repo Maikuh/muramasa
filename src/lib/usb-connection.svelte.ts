@@ -13,6 +13,8 @@ import { patchImageName } from './patch-image.ts'
 import type { PatchImage } from './patch-image.ts'
 import { planPatchRefresh } from './patch-sync.ts'
 import { unpack7 } from './sysex.ts'
+import { Notices } from './notices.svelte.ts'
+import type { Report } from './notices.svelte.ts'
 import { errorMessage } from './text.ts'
 
 export type ControlEdit =
@@ -66,7 +68,6 @@ export class UsbConnection {
   /** A write to stored memories or amp settings is running, so leaving the page could leave it partial. */
   writingMemory = $state(false)
   needsRead = $state(false)
-  status = $state('')
   controlEdits = $state.raw<ControlEdit[]>([])
   /** The amp's current sound changed since it was last recalled or saved. */
   edited = $state(false)
@@ -101,19 +102,24 @@ export class UsbConnection {
 
   readonly settingsControlsBusy = $derived(this.busy && this.controlEdits[0]?.kind !== 'settings')
 
+  readonly notices: Notices
+  readonly #report: Report
   readonly #onshow: () => void
   readonly #patchUpdates = new Map<number, number>()
   readonly #channelUpdates = new Set<number>()
   #patchSyncTimer: number | undefined
 
   /** `onshow` runs when an operation moves the editor to the amp's current sound. */
-  constructor(onshow: () => void) {
+  constructor(onshow: () => void, notices = new Notices()) {
     this.#onshow = onshow
+    this.notices = notices
+    this.#report = notices.reporter('amp')
   }
 
   connect = async () => {
     this.busy = true
-    this.status = ''
+    this.notices.clear('connection')
+    this.notices.clearStatus()
     let chosen: (RememberedPorts & { remembered: boolean }) | undefined
     this.#rememberedChoice = undefined
     try {
@@ -122,7 +128,7 @@ export class UsbConnection {
         () => {
           if (!connected || this.session !== connected) return
           this.end()
-          this.status = 'The USB connection ended. Reconnect the Katana to continue.'
+          this.#report('connection', 'error', 'The USB connection ended. Reconnect the Katana to continue.')
         },
         (offset, data) => {
           if (connected && this.session === connected) this.#schedulePatchSync(offset, data)
@@ -154,7 +160,7 @@ export class UsbConnection {
       this.end()
       // A remembered pair that fails would otherwise be retried without asking forever.
       if (chosen?.remembered) writeRememberedPorts(undefined)
-      this.status = error instanceof ConnectionCanceledError ? '' : errorText(error)
+      if (!(error instanceof ConnectionCanceledError)) this.#report('connection', 'error', errorText(error))
     } finally {
       this.busy = false
       this.#queuePatchSync()
@@ -203,23 +209,24 @@ export class UsbConnection {
     this.settings = undefined
     this.channelNames = []
     this.channelNamesStale = false
+    this.notices.clear('patch', 'settings', 'edit')
   }
 
   disconnect = () => {
     this.end()
-    this.status = ''
+    this.notices.clearStatus()
   }
 
   readSettings = () =>
     this.#run(async (device) => {
       this.settings = await device.settings()
-      this.status = 'Read amp settings.'
+      this.#report('settings', 'status', 'Read amp settings.')
     }, 'settings')
 
   readPatch = () =>
     this.#run(async (device) => {
       this.snapshot = await device.snapshot()
-      this.status = 'Read the current patch from the amp.'
+      this.#report('patch', 'status', 'Read the current patch from the amp.')
     })
 
   runMemoryOperation = async <T>(
@@ -327,7 +334,7 @@ export class UsbConnection {
     void this.#run(async (device) => {
       this.snapshot = await device.previewPatch(image, expected.slot)
       this.edited = true
-      this.status = 'Loaded the Live Set tone into the temporary patch.'
+      this.#report('patch', 'status', 'Loaded the Live Set tone into the temporary patch.')
     })
   }
 
@@ -339,12 +346,12 @@ export class UsbConnection {
     const knownSlot = this.needsRead || this.#channelUpdates.size ? undefined : this.snapshot?.slot
     return this.#run(async (device) => {
       this.recalling = slot
-      this.status = `Recalling ${channels[slot]}…`
+      this.#report('patch', 'status', `Recalling ${channels[slot]}…`)
       try {
         const recalled = await device.recall(slot, knownSlot, reload)
         this.snapshot = recalled
         this.edited = false
-        this.status = `${reload ? 'Reloaded' : 'Recalled'} ${recalled.channel}.`
+        this.#report('patch', 'status', `${reload ? 'Reloaded' : 'Recalled'} ${recalled.channel}.`)
       } finally {
         this.recalling = undefined
       }
@@ -370,7 +377,7 @@ export class UsbConnection {
 
     void this.#run(
       async (device) => {
-        this.status = 'Updating amp…'
+        this.#report('edit', 'status', 'Updating amp…')
         try {
           while (this.session === device && this.controlEdits.length) {
             const next = this.controlEdits[0]
@@ -390,7 +397,7 @@ export class UsbConnection {
             }
             this.controlEdits = this.controlEdits.slice(1)
           }
-          if (this.session === device) this.status = 'Changes verified on the amp.'
+          if (this.session === device) this.#report('edit', 'status', 'Changes verified on the amp.')
         } finally {
           this.controlEdits = []
         }
@@ -406,18 +413,26 @@ export class UsbConnection {
   }
 
   async #run(action: (device: KatanaSession) => Promise<void>, scope: 'patch' | 'settings' | 'sync' = 'patch') {
-    if (!this.session || this.busy) return
+    const device = this.session
+    if (!device || this.busy) return
+    const key = scope === 'settings' ? 'settings' : 'patch'
     this.busy = true
-    if (scope !== 'sync') this.status = ''
+    if (scope !== 'sync') this.notices.clearStatus()
     try {
-      await action(this.session)
+      await action(device)
       if (scope === 'patch') this.needsRead = false
+      this.notices.clear(key)
     } catch (error) {
+      // Ending the session already reported why.
+      if (this.session !== device) return
       if (error instanceof EditRejectedError) {
         // Nothing reached the amp, so the current readback stays valid.
-      } else if (scope === 'settings') this.settings = undefined
-      else this.needsRead = !!this.session
-      this.status = errorText(error)
+        this.#report('edit', 'error', errorText(error))
+        return
+      }
+      if (scope === 'settings') this.settings = undefined
+      else this.needsRead = true
+      this.#report(key, 'error', errorText(error))
     } finally {
       this.busy = false
       this.#queuePatchSync()
@@ -431,7 +446,9 @@ export class UsbConnection {
       const current = await device.snapshot()
       if (this.session === device) this.snapshot = current
     } catch {
-      if (this.session === device) this.needsRead = true
+      if (this.session !== device) return
+      this.needsRead = true
+      this.#report('patch', 'warning', 'Could not reread the current sound. Refresh the patch to keep editing.')
     }
   }
 
@@ -473,7 +490,7 @@ export class UsbConnection {
         this.snapshot = current
         if (current.slot !== previous.slot) {
           this.edited = false
-          this.status = `Recalled ${current.channel} on the amp.`
+          this.#report('patch', 'status', `Recalled ${current.channel} on the amp.`)
         } else if (current.slot !== 0) {
           // Selecting the same channel on the amp reloads it. Panel follows the amp's knobs, so it has nothing to save.
           this.edited = !recalled

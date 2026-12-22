@@ -15,6 +15,8 @@
   import { libraryId, liveSetLibrary } from './lib/live-sets.ts'
   import { LibraryConflictError } from './lib/stored-library.ts'
   import type { LiveSet } from './lib/live-sets.ts'
+  import { memoryWriteKey } from './lib/notices.svelte.ts'
+  import type { NoticeKind, Notices } from './lib/notices.svelte.ts'
   import { patchImageName, renamePatchImage } from './lib/patch-image.ts'
   import type { PatchImage } from './lib/patch-image.ts'
   import { exportTsl, importToneStudioBackup, importTsl } from './lib/tsl.ts'
@@ -30,12 +32,10 @@
     onbackup: (progress: (slot: number) => void) => Promise<PatchImage[]>
     onampbackup: (progress: (count: number) => void) => Promise<AmpBackupImage>
     onrestore: (backup: BackupRestore, names: string[], progress: (message: string) => void) => Promise<void>
-    /** Reports results that arrive after the user has left the Library. */
-    onstatus: (message: string) => void
+    notices: Notices
   }
 
-  let { model, busy, names, oncapture, onwrite, onpreview, onbackup, onampbackup, onrestore, onstatus }: Props =
-    $props()
+  let { model, busy, names, oncapture, onwrite, onpreview, onbackup, onampbackup, onrestore, notices }: Props = $props()
   const connected = $derived(!!model)
   const memorySlots = $derived(model?.memorySlots ?? [])
   let savedSets = $state.raw(liveSetLibrary.read())
@@ -44,7 +44,8 @@
   let setName = $state('')
   let origin = $state(0)
   let checked = $state<string[]>([])
-  let status = $state('')
+  const report = $derived(notices.reporter('live-sets'))
+  const status = $derived(notices.statusIn('live-sets'))
   let renameDialog: HTMLDialogElement
   let renaming = $state<{ patchId?: string; name: string }>()
   let nameDraft = $state('')
@@ -59,38 +60,35 @@
   const selected = $derived(sets.find(({ id }) => id === setId) ?? sets[0])
   const selection = $derived(selected?.patches.filter(({ id }) => checked.includes(id)).map(({ id }) => id) ?? [])
 
-  let mounted = true
-  onMount(() => {
-    const stopWatching = liveSetLibrary.watch(() => {
+  onMount(() =>
+    liveSetLibrary.watch(() => {
       savedSets = liveSetLibrary.read()
-    })
-    return () => {
-      mounted = false
-      stopWatching()
-    }
-  })
-
-  function report(message: string) {
-    if (mounted) status = message
-    else onstatus(message)
-  }
+    }),
+  )
 
   type LiveSetUpdate = (current: LiveSet[]) => LiveSet[]
+  interface PersistOptions {
+    recover?: boolean
+    additive?: boolean
+    key?: string
+    kind?: NoticeKind
+  }
   let saving = Promise.resolve()
 
   // Saves run one at a time and each update reads the latest list, so quick edits in this tab cannot conflict.
   // Additive updates retry once after another tab saves, because adding entries cannot undo that tab's change.
-  function persist(update: LiveSetUpdate, message: string, options: { recover?: boolean; additive?: boolean } = {}) {
+  function persist(update: LiveSetUpdate, message: string, options: PersistOptions = {}) {
+    const { key = 'save', kind = 'success' } = options
     const result = saving.then(async () => {
       for (let attempt = 0; ; attempt++) {
         try {
           savedSets = await liveSetLibrary.save(savedSets, update(savedSets.items), options.recover)
-          report(message)
+          report(key, kind, message)
           return true
         } catch (error) {
           savedSets = liveSetLibrary.read()
           if (options.additive && attempt === 0 && error instanceof LibraryConflictError) continue
-          report(errorMessage(error, 'The browser could not save these Live Set changes.'))
+          report(key, 'error', errorMessage(error, 'The browser could not save these Live Set changes.'))
           return false
         }
       }
@@ -120,12 +118,12 @@
     if (!selected || !connected || busy) return
     const target = selected.id
     const count = memorySlots.length
-    report('Reading the patch from the amp…')
+    report('capture', 'status', 'Reading the patch from the amp…')
     try {
       const images =
         origin === -1
           ? await onbackup((slot) => {
-              report(`Read ${slot} of ${count} amp memories…`)
+              report('capture', 'status', `Read ${slot} of ${count} amp memories…`)
             })
           : [await oncapture(origin || undefined)]
       const patches = images.map((image) => ({ id: libraryId(), image }))
@@ -136,10 +134,10 @@
       await persist(
         (current) => updateSet(current, target, (set) => ({ ...set, patches: [...set.patches, ...patches] })),
         message,
-        { additive: true },
+        { additive: true, key: 'capture' },
       )
     } catch (error) {
-      report(errorMessage(error, 'Could not capture the patch.'))
+      report('capture', 'error', errorMessage(error, 'Could not capture the patch.'))
     }
   }
 
@@ -164,7 +162,7 @@
     const target = selected.id
     const patch = selected.patches.find(({ id }) => id === patchId)
     if (!patch) {
-      report('The patch was removed. Choose a patch and try again.')
+      report('save', 'warning', 'The patch was removed. Choose a patch and try again.')
       return
     }
     try {
@@ -180,7 +178,7 @@
         'Renamed the captured patch.',
       )
     } catch (error) {
-      report(errorMessage(error, 'Could not rename the patch.'))
+      report('save', 'error', errorMessage(error, 'Could not rename the patch.'))
     }
   }
 
@@ -193,15 +191,19 @@
   async function moveSet(direction: number) {
     const target = selected?.id
     if (!target) return
-    await persist((current) => {
-      const index = current.findIndex(({ id }) => id === target)
-      const destination = index + direction
-      if (index < 0 || destination < 0 || destination >= current.length) return current
-      const next = [...current]
-      const [set] = next.splice(index, 1)
-      next.splice(destination, 0, set)
-      return next
-    }, 'Reordered the Live Sets.')
+    await persist(
+      (current) => {
+        const index = current.findIndex(({ id }) => id === target)
+        const destination = index + direction
+        if (index < 0 || destination < 0 || destination >= current.length) return current
+        const next = [...current]
+        const [set] = next.splice(index, 1)
+        next.splice(destination, 0, set)
+        return next
+      },
+      'Reordered the Live Sets.',
+      { kind: 'status' },
+    )
   }
 
   async function movePatch(patchId: string, position: number) {
@@ -218,6 +220,7 @@
           return { ...set, patches }
         }),
       'Reordered the Live Set.',
+      { kind: 'status' },
     )
   }
 
@@ -359,12 +362,16 @@
     const slot = destination
     const image = writeImage
     writeDialog.close()
-    report(`Writing ${channels[slot]}…`)
+    report(memoryWriteKey(slot), 'status', `Writing ${channels[slot]}…`)
     try {
       await onwrite(slot, image, names[slot] || channels[slot])
-      report(`Wrote and verified ${patchImageName(image) || 'the patch'} in ${channels[slot]}.`)
+      report(
+        memoryWriteKey(slot),
+        'success',
+        `Wrote and verified ${patchImageName(image) || 'the patch'} in ${channels[slot]}.`,
+      )
     } catch (error) {
-      report(errorMessage(error, 'Could not write the patch.'))
+      report(memoryWriteKey(slot), 'error', errorMessage(error, 'Could not write the patch.'))
     }
   }
 
@@ -378,11 +385,12 @@
       if (
         await persist((current) => [...current, set], `Imported ${set.patches.length} patches into ${set.name}.`, {
           additive: true,
+          key: 'import',
         })
       )
         setId = set.id
     } catch (error) {
-      report(errorMessage(error, 'Could not import the Live Set.'))
+      report('import', 'error', errorMessage(error, 'Could not import the Live Set.'))
     }
   }
 
@@ -393,9 +401,11 @@
   function downloadTsl(format: 'mkii' | 'gen3' = selected && isGen3Set(selected) ? 'gen3' : 'mkii') {
     if (!selected) return
     try {
-      download(exportTsl(selected, format), `${selected.name.replace(/[^\w .-]/g, '_')}.tsl`)
+      const filename = `${selected.name.replace(/[^\w .-]/g, '_')}.tsl`
+      download(exportTsl(selected, format), filename)
+      report('export', 'success', `Exported ${selected.name} as ${filename}.`)
     } catch (error) {
-      report(errorMessage(error, 'Could not export the Live Set.'))
+      report('export', 'error', errorMessage(error, 'Could not export the Live Set.'))
     }
   }
 </script>
@@ -575,7 +585,16 @@
   </section>
 </div>
 
-<AmpBackup bind:this={backupPanel} {model} {busy} {names} {onampbackup} {onrestore} {onstatus} />
+<AmpBackup
+  bind:this={backupPanel}
+  {model}
+  {busy}
+  {names}
+  {onampbackup}
+  {onrestore}
+  status={notices.statusIn('backup')}
+  report={notices.reporter('backup')}
+/>
 
 <dialog bind:this={renameDialog} aria-labelledby="library-rename-title">
   <h2 id="library-rename-title">{renaming?.patchId ? 'Rename patch' : 'Rename Live Set'}</h2>

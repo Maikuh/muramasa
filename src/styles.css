@@ -1237,6 +1237,7 @@ dialog {
   border: 1px solid var(--overlay-border);
   border-radius: 8px;
   padding: 22px;
+  overflow-wrap: anywhere;
 }
 dialog:modal,
 dialog::backdrop {

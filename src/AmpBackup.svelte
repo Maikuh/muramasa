@@ -1,5 +1,4 @@
 <script lang="ts">
-  import { onMount } from 'svelte'
   import ExperimentalConsent from './ExperimentalConsent.svelte'
   import PatchWarnings from './PatchWarnings.svelte'
   import { backupSettingSections, backupSettingTitles, decodeAmpBackup, encodeAmpBackup } from './lib/amp-backup.ts'
@@ -8,6 +7,7 @@
   import { readImportFile } from './lib/import-file.ts'
   import { channels, hasSlot } from './lib/katana-model.ts'
   import type { KatanaModel } from './lib/katana-model.ts'
+  import type { Report } from './lib/notices.svelte.ts'
   import { decodeMemoryBackup, patchImageName } from './lib/patch-image.ts'
   import { systemFields } from './lib/system-settings.ts'
   import { errorMessage } from './lib/text.ts'
@@ -18,47 +18,37 @@
     names: string[]
     onampbackup: (progress: (count: number) => void) => Promise<AmpBackupImage>
     onrestore: (backup: BackupRestore, names: string[], progress: (message: string) => void) => Promise<void>
-    /** Reports results that arrive after the user has left the Library. */
-    onstatus: (message: string) => void
+    /** Progress to show in this panel. */
+    status: string
+    report: Report
   }
 
-  let { model, busy, names, onampbackup, onrestore, onstatus }: Props = $props()
+  let { model, busy, names, onampbackup, onrestore, status, report }: Props = $props()
   const connected = $derived(!!model)
   let restoreDialog: HTMLDialogElement
   type RestoreSource = BackupRestore & { name: string }
   let backup = $state.raw<RestoreSource>()
   let restoreSource = $state.raw<RestoreSource>()
   let restoreNames = $state.raw<string[]>([])
-  let backupStatus = $state('')
   let backupSelection = 0
   const restoreSettings = $derived(availableBackupSettings(restoreSource, model))
-
-  let mounted = true
-  onMount(() => () => {
-    mounted = false
-  })
-
-  function report(message: string) {
-    if (mounted) backupStatus = message
-    else onstatus(message)
-  }
 
   async function backUp() {
     if (!model || busy) return
     const count = model.memorySlots.length
-    report('Reading amp-wide settings…')
+    report('backup', 'status', 'Reading amp-wide settings…')
     try {
       const backupImage = await onampbackup((read) => {
-        report(`Read ${read} of ${count + 1} amp slots…`)
+        report('backup', 'status', `Read ${read} of ${count + 1} amp slots…`)
       })
       const date = new Intl.DateTimeFormat('sv-SE').format(new Date())
       download(
         encodeAmpBackup(backupImage.patches, backupImage.system, backupImage.model),
         `muramasa-backup-${date}.alb`,
       )
-      report(`Downloaded an amp backup with Panel, all ${count} memories, and amp-wide settings.`)
+      report('backup', 'success', `Downloaded an amp backup with Panel, all ${count} memories, and amp-wide settings.`)
     } catch (error) {
-      report(errorMessage(error, 'Could not back up the amp.'))
+      report('backup', 'error', errorMessage(error, 'Could not back up the amp.'))
     }
   }
 
@@ -68,7 +58,7 @@
     if (!file) return
     input.value = ''
     backup = undefined
-    report(`Reading ${file.name}…`)
+    report('open-backup', 'status', `Reading ${file.name}…`)
     try {
       const text = await readImportFile(file)
       if (selection !== backupSelection) return
@@ -78,10 +68,10 @@
             patches: decodeMemoryBackup(text).map((image, index) => ({ slot: index + 1, image })),
           }
       backup = { name: file.name, ...data }
-      report(`Loaded ${file.name}. Review the restore before writing.`)
+      report('open-backup', 'status', `Loaded ${file.name}. Review the restore before writing.`)
     } catch (error) {
       if (selection === backupSelection) {
-        report(errorMessage(error, 'Could not open the backup.'))
+        report('open-backup', 'error', errorMessage(error, 'Could not open the backup.'))
       }
     }
   }
@@ -92,12 +82,14 @@
     if (!source || !amp || busy) return
     if (source.patches.some(({ slot }) => !hasSlot(amp, slot))) {
       report(
+        'restore',
+        'warning',
         `This backup contains channels unavailable on ${amp.name}. Import it as a Live Set to transfer individual tones.`,
       )
       return
     }
     if (!source.patches.length && !availableBackupSettings(source, amp).length) {
-      report(`This backup has no settings available on ${amp.name}.`)
+      report('restore', 'warning', `This backup has no settings available on ${amp.name}.`)
       return
     }
     restoreSource = source
@@ -117,14 +109,14 @@
     event.preventDefault()
     if (!restoreSource || !connected || busy) return
     restoreDialog.close()
-    report('Checking restore destinations…')
+    report('restore', 'status', 'Checking restore destinations…')
     try {
       await onrestore(restoreSource, restoreNames, (message) => {
-        report(message)
+        report('restore', 'status', message)
       })
-      report(`Restored and verified ${restoreSource.name}.`)
+      report('restore', 'success', `Restored and verified ${restoreSource.name}.`)
     } catch (error) {
-      report(errorMessage(error, 'Could not restore the amp backup.'))
+      report('restore', 'error', errorMessage(error, 'Could not restore the amp backup.'))
     }
   }
 </script>
@@ -146,7 +138,7 @@
         </button>
       {/if}
     </div>
-    <p class="page-meta status-line" role="status">{backupStatus}</p>
+    <p class="page-meta status-line" role="status">{status}</p>
   </div>
 </section>
 

@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { memoryWriteKey } from './lib/notices.svelte.ts'
+  import type { Report } from './lib/notices.svelte.ts'
   import { errorMessage } from './lib/text.ts'
   import type { Snapshot } from './lib/katana.ts'
   import { channels, memoryChannelLabel } from './lib/katana-model.ts'
@@ -13,7 +15,7 @@
     names,
     disabled,
     onwrite,
-    onstatus,
+    report,
   }: {
     model: KatanaModel
     source: Snapshot
@@ -21,7 +23,7 @@
     names: string[]
     disabled: boolean
     onwrite: (sourceSlot: number, slot: number, name: string, expectedName: string) => Promise<void>
-    onstatus: (message: string) => void
+    report: Report
   } = $props()
 
   let dialog: HTMLDialogElement
@@ -48,18 +50,22 @@
     if (disabled || !slots.includes(slot)) return
     if (source.slot !== sourceSlot) {
       dialog.close()
-      onstatus('The amp changed channels. Open Write to amp again from the sound you want to save.')
+      report(
+        memoryWriteKey(slot),
+        'warning',
+        'The amp changed channels. Open Write to amp again from the sound you want to save.',
+      )
       return
     }
     const patchName = name.trim()
     const label = memoryChannelLabel(slot)
     dialog.close()
-    onstatus(`Writing to ${label}…`)
+    report(memoryWriteKey(slot), 'status', `Writing to ${label}…`)
     try {
       await onwrite(sourceSlot, slot, patchName, destinationNames[slot] || channels[slot])
-      onstatus(`Saved “${patchName}” to ${label} and verified it on the amp.`)
+      report(memoryWriteKey(slot), 'success', `Saved “${patchName}” to ${label} and verified it on the amp.`)
     } catch (error) {
-      onstatus(errorMessage(error, 'Could not save the current sound to the amp.'))
+      report(memoryWriteKey(slot), 'error', errorMessage(error, 'Could not save the current sound to the amp.'))
     }
   }
 </script>

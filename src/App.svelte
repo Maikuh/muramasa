@@ -2,15 +2,19 @@
   import { onDestroy, onMount } from 'svelte'
   import licenseUrl from '../LICENSE.txt?url'
   import { version } from '../package.json'
+  import Alerts from './Alerts.svelte'
   import AmpChannels from './AmpChannels.svelte'
   import AmpSettings from './AmpSettings.svelte'
   import ChannelPatchActions from './ChannelPatchActions.svelte'
   import LiveEditor from './LiveEditor.svelte'
   import LiveSets from './LiveSets.svelte'
   import MidiPortPicker from './MidiPortPicker.svelte'
+  import Toast from './Toast.svelte'
   import WriteCurrentPatch from './WriteCurrentPatch.svelte'
   import { AppUpdates } from './lib/app-updates.svelte.ts'
   import { channels, isExperimental } from './lib/katana-model.ts'
+  import { Notices } from './lib/notices.svelte.ts'
+  import type { Alert } from './lib/notices.svelte.ts'
   import type { TempoSettings } from './lib/tempo.ts'
   import { UsbConnection } from './lib/usb-connection.svelte.ts'
 
@@ -20,11 +24,14 @@
   const sourceUrl = sourceTag ? `${repositoryUrl}/tree/${encodeURIComponent(sourceTag)}` : repositoryUrl
 
   const updates = new AppUpdates()
+  const notices = new Notices()
+  const reportAmp = notices.reporter('amp')
   const usb = new UsbConnection(() => {
     page = 'editor'
-  })
+  }, notices)
   type Page = 'editor' | 'library' | 'settings'
   let page = $state<Page>('editor')
+  let content: HTMLElement
   let licenseDialog: HTMLDialogElement
   let usbDialog: HTMLDialogElement
   let discardDialog: HTMLDialogElement
@@ -69,11 +76,27 @@
     if (usb.writingMemory) event.preventDefault()
   }
 
-  // A finished operation's message belongs to the page it ran on; errors that block editing stay.
+  // The Library shows its own progress while it is open.
+  const pageStatus = $derived(page === 'library' && notices.status?.area !== 'amp' ? '' : notices.status?.message)
+  let alertsHeight = $state(0)
+
+  function alertAction({ key }: Alert) {
+    if (key === 'connection' && !usb.session) return { label: 'Reconnect', disabled: usb.busy, run: startConnection }
+    if (key === 'patch' && usb.needsRead) return { label: 'Refresh', disabled: usb.busy, run: usb.readPatch }
+    if (key === 'settings' && usb.session) return { label: 'Read again', disabled: usb.busy, run: usb.readSettings }
+  }
+
+  // Closing a notice removes the focused button, so keep keyboard users in the page.
+  function dismiss(remove: () => void) {
+    remove()
+    content.focus({ preventScroll: true })
+  }
+
+  // A finished operation's status belongs to the page it ran on.
   function navigate(next: Page) {
     if (next === page) return
     page = next
-    if (!usb.busy && !usb.needsRead) usb.status = ''
+    if (!usb.busy) notices.clearStatus()
   }
 
   function openSettings() {
@@ -97,7 +120,7 @@
     if (target) void usb.recall(target.slot, target.reload)
   }
 
-  // Amp settings needs an amp, however the connection ended. Its status message stays.
+  // Amp settings needs an amp, however the connection ended. Its alert stays.
   $effect(() => {
     if (page === 'settings' && !usb.session) page = 'editor'
   })
@@ -109,7 +132,11 @@
 <svelte:window onpagehide={usb.disconnect} onbeforeunload={warnBeforeLeaving} />
 <a class="skip-link" href="#content">Skip to editor</a>
 
-<div class="app" class:toggling-bypass={usb.controlEdits[0]?.kind === 'bypass'}>
+<div
+  class="app"
+  class:toggling-bypass={usb.controlEdits[0]?.kind === 'bypass'}
+  style:--alerts-height="{alertsHeight}px"
+>
   <header class="topbar">
     <button class="brand" aria-label="Muramasa editor" onclick={() => navigate('editor')}>
       <span class="brand-mark" aria-hidden="true"></span>
@@ -149,6 +176,10 @@
     </div>
   </header>
 
+  <div class="alerts" bind:offsetHeight={alertsHeight}>
+    <Alerts alerts={notices.alerts} action={alertAction} ondismiss={({ key }) => dismiss(() => notices.clear(key))} />
+  </div>
+
   <div class="layout">
     <aside class="sidebar" aria-label="Preset sources">
       <div class="sidebar-model"><strong>{usb.session?.model.name ?? 'Katana'}</strong></div>
@@ -181,15 +212,9 @@
       {/if}
     </aside>
 
-    <main id="content" tabindex="-1">
-      <div
-        class="editor-status"
-        class:needs-read={(usb.needsRead && page === 'editor') ||
-          (page === 'settings' && !usb.settings && !usb.busy && !!usb.status) ||
-          !!usb.unavailable}
-        role="status"
-      >
-        {usb.status || usb.unavailable}
+    <main id="content" tabindex="-1" bind:this={content}>
+      <div class="editor-status" class:warning={!pageStatus && !!usb.unavailable} role="status">
+        {pageStatus || usb.unavailable}
       </div>
       {#if page === 'settings'}
         <div class="page-heading">
@@ -225,9 +250,7 @@
           onbackup={(progress) => usb.runMemoryOperation((device) => device.captureMemories(progress))}
           onampbackup={(progress) => usb.runMemoryOperation((device) => device.captureAmpBackup(progress))}
           onrestore={usb.restoreBackup}
-          onstatus={(message) => {
-            usb.status = message
-          }}
+          {notices}
         />
       {:else if usb.session}
         <div class="page-heading">
@@ -262,9 +285,7 @@
                   slot={usb.snapshot.slot}
                   name={usb.channelNames[usb.snapshot.slot] || usb.snapshot.channel}
                   busy={usb.busy}
-                  onstatus={(message) => {
-                    usb.status = message
-                  }}
+                  report={reportAmp}
                   oncapture={(slot) => usb.runMemoryOperation((device) => device.capturePatch(slot))}
                   onwrite={usb.writeMemory}
                   onrename={usb.renameMemory}
@@ -279,9 +300,7 @@
                 names={usb.channelNames}
                 disabled={usb.busy || usb.needsRead}
                 onwrite={usb.writeCurrentPatch}
-                onstatus={(message) => {
-                  usb.status = message
-                }}
+                report={reportAmp}
               />
             {/if}
           </div>
@@ -360,6 +379,16 @@
       ></a>
     </div>
   </footer>
+</div>
+
+<div class="toasts" role="status" aria-label="Notifications" aria-atomic="false">
+  {#each notices.toasts as toast (toast.id)}
+    <Toast
+      message={toast.message}
+      onexpire={() => notices.dismissToast(toast.id)}
+      ondismiss={() => dismiss(() => notices.dismissToast(toast.id))}
+    />
+  {/each}
 </div>
 
 <dialog bind:this={licenseDialog} class="license-dialog" aria-labelledby="license-heading">

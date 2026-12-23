@@ -130,7 +130,6 @@
 
 <Dialog
   bind:this={importDialog}
-  class="channel-patch-dialog"
   title={`Import into ${channel}`}
   confirm={`Overwrite ${channel}`}
   confirmDisabled={busy || !chosen}
@@ -169,7 +168,6 @@
 
 <Dialog
   bind:this={renameDialog}
-  class="channel-patch-dialog"
   title={`Rename ${channel}`}
   confirm="Save name"
   confirmDisabled={busy}

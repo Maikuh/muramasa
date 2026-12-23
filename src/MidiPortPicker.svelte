@@ -31,7 +31,6 @@
 
 <Dialog
   bind:this={dialog}
-  class="channel-patch-dialog"
   title="Choose the Katana’s MIDI ports"
   confirm="Connect"
   onconfirm={() => request.resolve({ input, output })}

@@ -162,7 +162,7 @@
     </ol>
   {/if}
   {#if restoreSettings.length}
-    <p class="hint restore-settings">Settings to overwrite</p>
+    <p class="hint">Settings to overwrite</p>
     <ul class="restore-preview" aria-label="Amp settings to overwrite">
       {#each restoreSettings as section (section)}
         <li>{backupSettingTitles[section]}</li>

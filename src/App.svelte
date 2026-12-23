@@ -450,7 +450,6 @@
 
 <Dialog
   bind:this={usbDialog}
-  class="usb-dialog"
   title="Connect your Katana"
   cancel={usb.unavailable ? 'Close' : 'Cancel'}
   confirm={usb.unavailable ? undefined : 'Connect USB'}

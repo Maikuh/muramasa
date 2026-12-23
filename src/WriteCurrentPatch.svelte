@@ -71,7 +71,6 @@
 
 <Dialog
   bind:this={dialog}
-  class="channel-patch-dialog"
   title="Write current sound to amp"
   confirm={destination ? `Overwrite ${channel}` : 'Overwrite memory'}
   confirmDisabled={disabled || !destination}

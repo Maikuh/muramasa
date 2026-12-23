@@ -16,11 +16,6 @@
     onrecover: () => Promise<void>
   } = $props()
   let dialog: Dialog
-
-  function recover() {
-    dialog.close()
-    void onrecover()
-  }
 </script>
 
 {#if raw === undefined}
@@ -31,11 +26,11 @@
   </p>
   <div class="page-actions">
     <button class="button" type="button" onclick={() => download(raw!, filename)}>Download original data</button>
-    <button class="button" type="button" onclick={() => void dialog.show()}>Keep readable entries</button>
+    <button class="button" type="button" onclick={() => dialog.show()}>Keep readable entries</button>
   </div>
 {/if}
 
-<Dialog bind:this={dialog} title="Keep readable entries" confirm="Keep readable entries" danger onconfirm={recover}>
+<Dialog bind:this={dialog} title="Keep readable entries" confirm="Keep readable entries" danger onconfirm={onrecover}>
   <p class="hint">
     Replace the saved {label} with only the readable entries? Download the original first if you may need it.
   </p>

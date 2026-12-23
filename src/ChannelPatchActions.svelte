@@ -14,6 +14,7 @@
   import Dialog from './Dialog.svelte'
   import ExperimentalConsent from './ExperimentalConsent.svelte'
   import MenuButton from './MenuButton.svelte'
+  import PatchNameField from './PatchNameField.svelte'
   import PatchWarnings from './PatchWarnings.svelte'
 
   interface Props {
@@ -45,7 +46,7 @@
     patchId = ''
     importError = ''
     importInput.value = ''
-    void importDialog.show()
+    importDialog.show()
   }
 
   async function readFile(input: HTMLInputElement) {
@@ -70,7 +71,6 @@
     if (busy || !chosen) return
     const { image } = chosen
     const destinationName = expectedName
-    importDialog.close()
     report(memoryWriteKey(slot), 'status', `Writing ${channel}…`)
     try {
       await onwrite(slot, image, destinationName)
@@ -101,14 +101,13 @@
   function openRename() {
     expectedName = name
     nameDraft = name
-    void renameDialog.show()
+    renameDialog.show()
   }
 
   async function renamePatch() {
     if (busy) return
     const nextName = nameDraft.trim()
     const previous = expectedName
-    renameDialog.close()
     report(`rename:${slot}`, 'status', `Renaming ${channel}…`)
     try {
       await onrename(slot, nextName, previous)
@@ -131,12 +130,11 @@
 
 <Dialog
   bind:this={importDialog}
-  class="channel-patch-dialog"
   title={`Import into ${channel}`}
   confirm={`Overwrite ${channel}`}
   confirmDisabled={busy || !chosen}
   danger
-  onconfirm={() => void importPatch()}
+  onconfirm={importPatch}
 >
   <label class="type-select">
     <span>Tone Studio .tsl file</span>
@@ -170,24 +168,11 @@
 
 <Dialog
   bind:this={renameDialog}
-  class="channel-patch-dialog"
   title={`Rename ${channel}`}
   confirm="Save name"
   confirmDisabled={busy}
-  onconfirm={() => void renamePatch()}
+  onconfirm={renamePatch}
 >
-  <label class="type-select">
-    <span>Patch name</span>
-    <input
-      name="patch-name"
-      type="text"
-      bind:value={nameDraft}
-      maxlength="16"
-      required
-      pattern={'[ -~]*[!-~][ -~]*'}
-      aria-describedby="channel-name-hint"
-    />
-  </label>
-  <p class="hint" id="channel-name-hint">Use up to 16 printable ASCII characters.</p>
+  <PatchNameField bind:value={nameDraft} />
   <ExperimentalConsent {model} />
 </Dialog>

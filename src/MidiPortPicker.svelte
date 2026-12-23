@@ -25,24 +25,17 @@
     const chosen = suggestion(request.inputs, request.outputs)
     input = chosen.input
     output = chosen.output
-    void dialog.show()
+    dialog.show()
   })
-
-  function connect() {
-    if (!input || !output) return
-    dialog.close('connect')
-    request.resolve({ input, output })
-  }
 </script>
 
 <Dialog
   bind:this={dialog}
-  class="channel-patch-dialog"
   title="Choose the Katana’s MIDI ports"
   confirm="Connect"
-  onconfirm={connect}
-  onclose={(returnValue) => {
-    if (returnValue !== 'connect') request.resolve(undefined)
+  onconfirm={() => request.resolve({ input, output })}
+  onclose={(confirmed) => {
+    if (!confirmed) request.resolve(undefined)
   }}
 >
   <p class="hint">

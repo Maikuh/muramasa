@@ -1169,13 +1169,6 @@ select {
 .live-set-actions .type-select :is(input, select) {
   inline-size: 100%;
 }
-.channel-patch-dialog form {
-  display: grid;
-  gap: 12px;
-}
-.channel-patch-dialog .page-actions {
-  margin-top: 5px;
-}
 .patch-selection {
   accent-color: var(--accent);
   align-self: center;
@@ -1183,12 +1176,8 @@ select {
 .restore-preview {
   display: grid;
   gap: 7px;
-  padding-block: 12px 0;
   font-size: 0.875rem;
   list-style: none;
-}
-.restore-settings {
-  margin-block-start: 12px;
 }
 .footer {
   display: flex;
@@ -1248,6 +1237,7 @@ dialog {
   border: 1px solid var(--overlay-border);
   border-radius: 8px;
   padding: 22px;
+  overflow-wrap: anywhere;
 }
 dialog:modal,
 dialog::backdrop {
@@ -1261,13 +1251,20 @@ dialog h2 {
   font-size: 1.35rem;
   margin-bottom: 17px;
 }
-dialog .page-actions {
-  margin-top: 17px;
+dialog form {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
 }
-.license-dialog p {
+dialog form > .hint {
+  margin-top: 0;
+}
+dialog p {
   color: var(--muted);
   line-height: 1.5;
-  margin-block-end: 10px;
+}
+dialog .page-actions {
+  margin-top: 5px;
 }
 .license-dialog ul {
   display: grid;
@@ -1280,13 +1277,6 @@ dialog .page-actions {
 }
 .license-dialog a:hover {
   color: var(--accent);
-}
-.usb-dialog p {
-  color: var(--muted);
-  line-height: 1.5;
-}
-.usb-dialog p + p {
-  margin-top: 10px;
 }
 
 @media (max-width: 1090px) {

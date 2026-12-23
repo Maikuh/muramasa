@@ -95,7 +95,7 @@
     }
     restoreSource = source
     restoreNames = channels.map((channel, slot) => names[slot] || channel)
-    void restoreDialog.show()
+    restoreDialog.show()
   }
 
   function availableBackupSettings(source?: BackupRestore, amp?: KatanaModel) {
@@ -108,7 +108,6 @@
 
   async function restore() {
     if (!restoreSource || !connected || busy) return
-    restoreDialog.close()
     report('restore', 'status', 'Checking restore destinations…')
     try {
       await onrestore(restoreSource, restoreNames, (message) => {
@@ -148,7 +147,7 @@
   confirm="Overwrite amp data"
   confirmDisabled={busy || !connected}
   danger
-  onconfirm={() => void restore()}
+  onconfirm={restore}
 >
   <p class="hint">Restore the following data from {restoreSource?.name}.</p>
   {#if restoreSource?.patches.length}
@@ -163,7 +162,7 @@
     </ol>
   {/if}
   {#if restoreSettings.length}
-    <p class="hint restore-settings">Settings to overwrite</p>
+    <p class="hint">Settings to overwrite</p>
     <ul class="restore-preview" aria-label="Amp settings to overwrite">
       {#each restoreSettings as section (section)}
         <li>{backupSettingTitles[section]}</li>

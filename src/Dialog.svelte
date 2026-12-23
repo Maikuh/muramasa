@@ -12,9 +12,9 @@
     confirm?: string
     confirmDisabled?: boolean
     danger?: boolean
-    /** Runs on submit. The dialog stays open until the caller closes it. */
+    /** Runs on submit, after the dialog closes. */
     onconfirm?: () => void
-    onclose?: (returnValue: string) => void
+    onclose?: (confirmed: boolean) => void
   }
 
   let {
@@ -32,17 +32,18 @@
   let dialog: HTMLDialogElement
   let cancelButton = $state<HTMLButtonElement>()
 
-  export async function show({ focusCancel = false } = {}) {
+  export function show(options?: { focusCancel?: boolean }) {
     // Render the new content first, or a field that gets replaced takes the initial focus with it.
-    await tick()
+    void tick().then(() => open(options))
+  }
+
+  function open({ focusCancel = false } = {}) {
+    // The browser keeps the last value, so dismissing a reopened dialog would count as confirmed.
+    dialog.returnValue = ''
     dialog.showModal()
     if (focusCancel) cancelButton?.focus()
     // Focusing a button below long content scrolls past what the user should review.
     dialog.scrollTop = 0
-  }
-
-  export function close(returnValue?: string) {
-    dialog.close(returnValue)
   }
 
   export function isOpen() {
@@ -51,6 +52,7 @@
 
   function submit(event: SubmitEvent) {
     event.preventDefault()
+    dialog.close('confirm')
     onconfirm?.()
   }
 </script>
@@ -59,14 +61,14 @@
   bind:this={dialog}
   class={className}
   aria-labelledby={`${id}-title`}
-  onclose={(event) => onclose?.(event.currentTarget.returnValue)}
+  onclose={(event) => onclose?.(event.currentTarget.returnValue === 'confirm')}
 >
   <h2 id={`${id}-title`}>{title}</h2>
   <form onsubmit={submit}>
     {@render children()}
     <div class="page-actions">
       {#if cancel}
-        <button class="button" type="button" bind:this={cancelButton} onclick={() => close()}>{cancel}</button>
+        <button class="button" type="button" bind:this={cancelButton} onclick={() => dialog.close()}>{cancel}</button>
       {/if}
       {#if confirm}
         <button class={['button', danger ? 'danger' : 'primary']} type="submit" disabled={confirmDisabled}>

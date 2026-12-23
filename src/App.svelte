@@ -53,7 +53,7 @@
   }
 
   function startConnection() {
-    if (usb.unavailable || !usbSetupAcknowledged) void usbDialog.show()
+    if (usb.unavailable || !usbSetupAcknowledged) usbDialog.show()
     else void connect()
   }
 
@@ -64,13 +64,12 @@
     } catch {
       // Keep the acknowledgement for this page if browser storage is unavailable.
     }
-    usbDialog.close()
     void connect()
   }
 
   async function connect() {
     await usb.connect()
-    if (usb.session && isExperimental(usb.session.model)) void experimentalDialog.show()
+    if (usb.session && isExperimental(usb.session.model)) experimentalDialog.show()
   }
 
   function warnBeforeLeaving(event: BeforeUnloadEvent) {
@@ -110,13 +109,12 @@
     const reload = slot === usb.snapshot?.slot && !usb.needsRead
     if (usb.edited && !usb.needsRead) {
       pendingRecall = { slot, reload }
-      void discardDialog.show()
+      discardDialog.show()
     } else if (!reload) void usb.recall(slot)
   }
 
   function confirmRecall() {
     const target = pendingRecall
-    discardDialog.close()
     if (target) void usb.recall(target.slot, target.reload)
   }
 
@@ -357,7 +355,7 @@
         <button class="button" type="button" onclick={updates.install}>Reload to update</button>
       </span>
     {/if}
-    <button class="footer-license" type="button" onclick={() => void licenseDialog.show()}>License &amp; source</button>
+    <button class="footer-license" type="button" onclick={() => licenseDialog.show()}>License &amp; source</button>
     <div class="footer-links">
       <span>
         Made by <a
@@ -435,13 +433,7 @@
   </p>
 </Dialog>
 
-<Dialog
-  bind:this={experimentalDialog}
-  title="Experimental support"
-  cancel={false}
-  confirm="Continue"
-  onconfirm={() => experimentalDialog.close()}
->
+<Dialog bind:this={experimentalDialog} title="Experimental support" cancel={false} confirm="Continue">
   {#if usb.session}
     <p>
       Muramasa supports the {usb.session.model.name} experimentally.
@@ -458,7 +450,6 @@
 
 <Dialog
   bind:this={usbDialog}
-  class="usb-dialog"
   title="Connect your Katana"
   cancel={usb.unavailable ? 'Close' : 'Cancel'}
   confirm={usb.unavailable ? undefined : 'Connect USB'}

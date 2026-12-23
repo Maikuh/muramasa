@@ -7,6 +7,7 @@
   import MenuButton from './MenuButton.svelte'
   import type { MenuItem } from './MenuButton.svelte'
   import ExperimentalConsent from './ExperimentalConsent.svelte'
+  import PatchNameField from './PatchNameField.svelte'
   import PatchWarnings from './PatchWarnings.svelte'
   import type { AmpBackupImage, BackupRestore } from './lib/amp-backup.ts'
   import { readImportFile } from './lib/import-file.ts'
@@ -145,13 +146,12 @@
   function openRename(name: string, patchId?: string) {
     renaming = { patchId, name }
     nameDraft = name
-    void renameDialog.show()
+    renameDialog.show()
   }
 
   function submitRename() {
     const target = renaming
     const name = nameDraft.trim()
-    renameDialog.close()
     if (!target || !name || name === target.name) return
     if (target.patchId) void renamePatch(target.patchId, name)
     else void renameSet(name)
@@ -311,13 +311,12 @@
   function confirmRemove(name: string, patchIds?: string[]) {
     if (!selected || busy) return
     removal = { setId: selected.id, patchIds, name }
-    void removeDialog.show()
+    removeDialog.show()
   }
 
   async function remove() {
     if (!removal) return
     const { setId, patchIds, name } = removal
-    removeDialog.close()
     const removed = await persist(
       (current) =>
         patchIds
@@ -338,12 +337,11 @@
   function confirmPreview(image: PatchImage) {
     if (!connected || busy) return
     previewImage = image
-    void previewDialog.show()
+    previewDialog.show()
   }
 
   function preview() {
     if (!connected || busy || !previewImage) return
-    previewDialog.close()
     onpreview(previewImage)
   }
 
@@ -351,14 +349,13 @@
     if (!connected || busy) return
     writeImage = image
     destination = 0
-    void writeDialog.show()
+    writeDialog.show()
   }
 
   async function write() {
     if (!writeImage || !destination || !connected || busy) return
     const slot = destination
     const image = writeImage
-    writeDialog.close()
     report(memoryWriteKey(slot), 'status', `Writing ${channels[slot]}…`)
     try {
       await onwrite(slot, image, names[slot] || channels[slot])
@@ -599,24 +596,13 @@
   confirm="Save name"
   onconfirm={submitRename}
 >
-  <label class="type-select">
-    <span>{renaming?.patchId ? 'Patch name' : 'Live Set name'}</span>
-    {#if renaming?.patchId}
-      <input
-        name="name"
-        type="text"
-        bind:value={nameDraft}
-        required
-        maxlength="16"
-        pattern={'[ -~]*[!-~][ -~]*'}
-        aria-describedby="library-rename-hint"
-      />
-    {:else}
-      <input name="name" type="text" bind:value={nameDraft} required maxlength="64" />
-    {/if}
-  </label>
   {#if renaming?.patchId}
-    <p class="hint" id="library-rename-hint">Use up to 16 printable ASCII characters.</p>
+    <PatchNameField bind:value={nameDraft} />
+  {:else}
+    <label class="type-select">
+      <span>Live Set name</span>
+      <input name="name" type="text" bind:value={nameDraft} required maxlength="64" />
+    </label>
   {/if}
 </Dialog>
 
@@ -625,7 +611,7 @@
   title={removal?.patchIds ? (removal.patchIds.length === 1 ? 'Remove patch' : 'Remove patches') : 'Remove Live Set'}
   confirm="Remove"
   danger
-  onconfirm={() => void remove()}
+  onconfirm={remove}
 >
   <p class="hint">
     Remove {removal?.name}{removal?.patchIds ? ' from this Live Set' : ' and its patches from this browser'}?
@@ -652,7 +638,7 @@
   confirm="Overwrite memory"
   confirmDisabled={!destination || busy || !connected}
   danger
-  onconfirm={() => void write()}
+  onconfirm={write}
 >
   <label class="type-select">
     <span>Destination for {writeImage ? patchImageName(writeImage) || 'this patch' : 'this patch'}</span>

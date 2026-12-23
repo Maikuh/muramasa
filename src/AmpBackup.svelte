@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Dialog from './Dialog.svelte'
   import ExperimentalConsent from './ExperimentalConsent.svelte'
   import PatchWarnings from './PatchWarnings.svelte'
   import { backupSettingSections, backupSettingTitles, decodeAmpBackup, encodeAmpBackup } from './lib/amp-backup.ts'
@@ -25,7 +26,7 @@
 
   let { model, busy, names, onampbackup, onrestore, status, report }: Props = $props()
   const connected = $derived(!!model)
-  let restoreDialog: HTMLDialogElement
+  let restoreDialog: Dialog
   type RestoreSource = BackupRestore & { name: string }
   let backup = $state.raw<RestoreSource>()
   let restoreSource = $state.raw<RestoreSource>()
@@ -94,7 +95,7 @@
     }
     restoreSource = source
     restoreNames = channels.map((channel, slot) => names[slot] || channel)
-    restoreDialog.showModal()
+    void restoreDialog.show()
   }
 
   function availableBackupSettings(source?: BackupRestore, amp?: KatanaModel) {
@@ -105,8 +106,7 @@
     })
   }
 
-  async function restore(event: SubmitEvent) {
-    event.preventDefault()
+  async function restore() {
     if (!restoreSource || !connected || busy) return
     restoreDialog.close()
     report('restore', 'status', 'Checking restore destinations…')
@@ -142,39 +142,39 @@
   </div>
 </section>
 
-<dialog bind:this={restoreDialog} class="backup-dialog" aria-labelledby="restore-title">
-  <h2 id="restore-title">Restore amp backup</h2>
-  <form onsubmit={restore}>
-    <p class="hint">Restore the following data from {restoreSource?.name}.</p>
-    {#if restoreSource?.patches.length}
-      <ol class="restore-preview" aria-label="Amp slots to overwrite">
-        {#each restoreSource.patches as { slot, image, filled } (slot)}
-          <li>
-            <strong>{channels[slot]}</strong>{slot ? ` · ${restoreNames[slot]}` : ''} → {patchImageName(image) ||
-              'Untitled'}
-            <PatchWarnings {image} {model} {filled} />
-          </li>
-        {/each}
-      </ol>
-    {/if}
-    {#if restoreSettings.length}
-      <p class="hint restore-settings">Settings to overwrite</p>
-      <ul class="restore-preview" aria-label="Amp settings to overwrite">
-        {#each restoreSettings as section (section)}
-          <li>{backupSettingTitles[section]}</li>
-        {/each}
-      </ul>
-    {/if}
-    {#if restoreSource?.skipped?.length}
-      <p class="hint warning">
-        Unsupported values that won’t be restored: {restoreSource.skipped.join(', ')}. The amp keeps its current
-        settings for these.
-      </p>
-    {/if}
-    <ExperimentalConsent {model} />
-    <div class="page-actions">
-      <button class="button" type="button" onclick={() => restoreDialog.close()}>Cancel</button>
-      <button class="button danger" type="submit" disabled={busy || !connected}>Overwrite amp data</button>
-    </div>
-  </form>
-</dialog>
+<Dialog
+  bind:this={restoreDialog}
+  title="Restore amp backup"
+  confirm="Overwrite amp data"
+  confirmDisabled={busy || !connected}
+  danger
+  onconfirm={() => void restore()}
+>
+  <p class="hint">Restore the following data from {restoreSource?.name}.</p>
+  {#if restoreSource?.patches.length}
+    <ol class="restore-preview" aria-label="Amp slots to overwrite">
+      {#each restoreSource.patches as { slot, image, filled } (slot)}
+        <li>
+          <strong>{channels[slot]}</strong>{slot ? ` · ${restoreNames[slot]}` : ''} → {patchImageName(image) ||
+            'Untitled'}
+          <PatchWarnings {image} {model} {filled} />
+        </li>
+      {/each}
+    </ol>
+  {/if}
+  {#if restoreSettings.length}
+    <p class="hint restore-settings">Settings to overwrite</p>
+    <ul class="restore-preview" aria-label="Amp settings to overwrite">
+      {#each restoreSettings as section (section)}
+        <li>{backupSettingTitles[section]}</li>
+      {/each}
+    </ul>
+  {/if}
+  {#if restoreSource?.skipped?.length}
+    <p class="hint warning">
+      Unsupported values that won’t be restored: {restoreSource.skipped.join(', ')}. The amp keeps its current settings
+      for these.
+    </p>
+  {/if}
+  <ExperimentalConsent {model} />
+</Dialog>

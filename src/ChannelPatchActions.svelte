@@ -11,6 +11,7 @@
   import { exportTsl, importTsl } from './lib/tsl.ts'
   import { capturedFromGen3 } from './lib/gen3-files.ts'
   import type { KatanaModel } from './lib/katana-model.ts'
+  import Dialog from './Dialog.svelte'
   import ExperimentalConsent from './ExperimentalConsent.svelte'
   import MenuButton from './MenuButton.svelte'
   import PatchWarnings from './PatchWarnings.svelte'
@@ -28,9 +29,9 @@
 
   let { model, slot, name, busy, oncapture, onwrite, onrename, report }: Props = $props()
   const channel = $derived(memoryChannelLabel(slot))
-  let importDialog: HTMLDialogElement
+  let importDialog: Dialog
   let importInput: HTMLInputElement
-  let renameDialog: HTMLDialogElement
+  let renameDialog: Dialog
   let expectedName = $state('')
   let nameDraft = $state('')
   let importError = $state('')
@@ -44,7 +45,7 @@
     patchId = ''
     importError = ''
     importInput.value = ''
-    importDialog.showModal()
+    void importDialog.show()
   }
 
   async function readFile(input: HTMLInputElement) {
@@ -55,18 +56,17 @@
     if (!file) return
     try {
       const set = importTsl(await readImportFile(file), file.name.replace(/\.tsl$/i, ''))
-      if (input.files?.[0] !== file || !importDialog.open) return
+      if (input.files?.[0] !== file || !importDialog.isOpen()) return
       imported = set
       if (set.patches.length === 1) patchId = set.patches[0].id
     } catch (error) {
-      if (input.files?.[0] === file && importDialog.open) {
+      if (input.files?.[0] === file && importDialog.isOpen()) {
         importError = errorMessage(error, 'Could not open the patch file.')
       }
     }
   }
 
-  async function importPatch(event: SubmitEvent) {
-    event.preventDefault()
+  async function importPatch() {
     if (busy || !chosen) return
     const { image } = chosen
     const destinationName = expectedName
@@ -101,11 +101,10 @@
   function openRename() {
     expectedName = name
     nameDraft = name
-    renameDialog.showModal()
+    void renameDialog.show()
   }
 
-  async function renamePatch(event: SubmitEvent) {
-    event.preventDefault()
+  async function renamePatch() {
     if (busy) return
     const nextName = nameDraft.trim()
     const previous = expectedName
@@ -130,65 +129,65 @@
   ]}
 />
 
-<dialog class="channel-patch-dialog" bind:this={importDialog} aria-labelledby="channel-import-title">
-  <h2 id="channel-import-title">Import into {channel}</h2>
-  <form onsubmit={importPatch}>
+<Dialog
+  bind:this={importDialog}
+  class="channel-patch-dialog"
+  title={`Import into ${channel}`}
+  confirm={`Overwrite ${channel}`}
+  confirmDisabled={busy || !chosen}
+  danger
+  onconfirm={() => void importPatch()}
+>
+  <label class="type-select">
+    <span>Tone Studio .tsl file</span>
+    <input
+      bind:this={importInput}
+      name="patch-file"
+      type="file"
+      accept=".tsl"
+      required
+      onchange={(event) => void readFile(event.currentTarget)}
+    />
+  </label>
+  {#if imported && imported.patches.length > 1}
     <label class="type-select">
-      <span>Tone Studio .tsl file</span>
-      <input
-        bind:this={importInput}
-        name="patch-file"
-        type="file"
-        accept=".tsl"
-        required
-        onchange={(event) => void readFile(event.currentTarget)}
-      />
+      <span>Patch to import</span>
+      <select name="patch" bind:value={patchId} required>
+        <option value="" disabled>Choose a patch</option>
+        {#each imported.patches as patch, index (patch.id)}
+          <option value={patch.id}>{index + 1}. {patchImageName(patch.image) || 'Untitled'}</option>
+        {/each}
+      </select>
     </label>
-    {#if imported && imported.patches.length > 1}
-      <label class="type-select">
-        <span>Patch to import</span>
-        <select name="patch" bind:value={patchId} required>
-          <option value="" disabled>Choose a patch</option>
-          {#each imported.patches as patch, index (patch.id)}
-            <option value={patch.id}>{index + 1}. {patchImageName(patch.image) || 'Untitled'}</option>
-          {/each}
-        </select>
-      </label>
-    {/if}
-    <p class="hint warning">
-      {chosen ? `“${patchImageName(chosen.image) || 'Untitled'}” will replace` : 'This will replace'} “{expectedName}”
-      in {channel}.
-    </p>
-    {#if chosen}<PatchWarnings image={chosen.image} {model} />{/if}
-    {#if importError}<p class="hint error-text" role="alert">{importError}</p>{/if}
-    <ExperimentalConsent {model} />
-    <div class="page-actions">
-      <button class="button" type="button" onclick={() => importDialog.close()}>Cancel</button>
-      <button class="button danger" type="submit" disabled={busy || !chosen}>Overwrite {channel}</button>
-    </div>
-  </form>
-</dialog>
+  {/if}
+  <p class="hint warning">
+    {chosen ? `“${patchImageName(chosen.image) || 'Untitled'}” will replace` : 'This will replace'} “{expectedName}” in {channel}.
+  </p>
+  {#if chosen}<PatchWarnings image={chosen.image} {model} />{/if}
+  {#if importError}<p class="hint error-text" role="alert">{importError}</p>{/if}
+  <ExperimentalConsent {model} />
+</Dialog>
 
-<dialog class="channel-patch-dialog" bind:this={renameDialog} aria-labelledby="channel-rename-title">
-  <h2 id="channel-rename-title">Rename {channel}</h2>
-  <form onsubmit={renamePatch}>
-    <label class="type-select">
-      <span>Patch name</span>
-      <input
-        name="patch-name"
-        type="text"
-        bind:value={nameDraft}
-        maxlength="16"
-        required
-        pattern={'[ -~]*[!-~][ -~]*'}
-        aria-describedby="channel-name-hint"
-      />
-    </label>
-    <p class="hint" id="channel-name-hint">Use up to 16 printable ASCII characters.</p>
-    <ExperimentalConsent {model} />
-    <div class="page-actions">
-      <button class="button" type="button" onclick={() => renameDialog.close()}>Cancel</button>
-      <button class="button primary" type="submit" disabled={busy}>Save name</button>
-    </div>
-  </form>
-</dialog>
+<Dialog
+  bind:this={renameDialog}
+  class="channel-patch-dialog"
+  title={`Rename ${channel}`}
+  confirm="Save name"
+  confirmDisabled={busy}
+  onconfirm={() => void renamePatch()}
+>
+  <label class="type-select">
+    <span>Patch name</span>
+    <input
+      name="patch-name"
+      type="text"
+      bind:value={nameDraft}
+      maxlength="16"
+      required
+      pattern={'[ -~]*[!-~][ -~]*'}
+      aria-describedby="channel-name-hint"
+    />
+  </label>
+  <p class="hint" id="channel-name-hint">Use up to 16 printable ASCII characters.</p>
+  <ExperimentalConsent {model} />
+</Dialog>

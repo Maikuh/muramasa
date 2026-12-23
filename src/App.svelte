@@ -6,6 +6,7 @@
   import AmpChannels from './AmpChannels.svelte'
   import AmpSettings from './AmpSettings.svelte'
   import ChannelPatchActions from './ChannelPatchActions.svelte'
+  import Dialog from './Dialog.svelte'
   import LiveEditor from './LiveEditor.svelte'
   import LiveSets from './LiveSets.svelte'
   import MidiPortPicker from './MidiPortPicker.svelte'
@@ -32,10 +33,10 @@
   type Page = 'editor' | 'library' | 'settings'
   let page = $state<Page>('editor')
   let content: HTMLElement
-  let licenseDialog: HTMLDialogElement
-  let usbDialog: HTMLDialogElement
-  let discardDialog: HTMLDialogElement
-  let experimentalDialog: HTMLDialogElement
+  let licenseDialog: Dialog
+  let usbDialog: Dialog
+  let discardDialog: Dialog
+  let experimentalDialog: Dialog
   let pendingRecall = $state<{ slot: number; reload: boolean }>()
   const connectLabel = $derived(
     usb.session ? 'Disconnect' : usb.unavailable ? 'USB help' : usb.busy ? 'Connecting…' : 'Connect USB',
@@ -52,7 +53,7 @@
   }
 
   function startConnection() {
-    if (usb.unavailable || !usbSetupAcknowledged) usbDialog.showModal()
+    if (usb.unavailable || !usbSetupAcknowledged) void usbDialog.show()
     else void connect()
   }
 
@@ -69,7 +70,7 @@
 
   async function connect() {
     await usb.connect()
-    if (usb.session && isExperimental(usb.session.model)) experimentalDialog.showModal()
+    if (usb.session && isExperimental(usb.session.model)) void experimentalDialog.show()
   }
 
   function warnBeforeLeaving(event: BeforeUnloadEvent) {
@@ -109,12 +110,11 @@
     const reload = slot === usb.snapshot?.slot && !usb.needsRead
     if (usb.edited && !usb.needsRead) {
       pendingRecall = { slot, reload }
-      discardDialog.showModal()
+      void discardDialog.show()
     } else if (!reload) void usb.recall(slot)
   }
 
-  function confirmRecall(event: SubmitEvent) {
-    event.preventDefault()
+  function confirmRecall() {
     const target = pendingRecall
     discardDialog.close()
     if (target) void usb.recall(target.slot, target.reload)
@@ -357,7 +357,7 @@
         <button class="button" type="button" onclick={updates.install}>Reload to update</button>
       </span>
     {/if}
-    <button class="footer-license" type="button" onclick={() => licenseDialog.showModal()}>License &amp; source</button>
+    <button class="footer-license" type="button" onclick={() => void licenseDialog.show()}>License &amp; source</button>
     <div class="footer-links">
       <span>
         Made by <a
@@ -391,8 +391,7 @@
   {/each}
 </div>
 
-<dialog bind:this={licenseDialog} class="license-dialog" aria-labelledby="license-heading">
-  <h2 id="license-heading">License &amp; source</h2>
+<Dialog bind:this={licenseDialog} class="license-dialog" title="License &amp; source" cancel="Close">
   <p>Copyright © 2026 Miguel Araujo.</p>
   <p>
     You may share and modify Muramasa under the GNU General Public License, version 3 or later. Muramasa comes without
@@ -411,10 +410,7 @@
       </li>
     {/if}
   </ul>
-  <div class="page-actions">
-    <button class="button" type="button" onclick={() => licenseDialog.close()}>Close</button>
-  </div>
-</dialog>
+</Dialog>
 
 {#if usb.portRequest}
   {#key usb.portRequest}
@@ -422,26 +418,30 @@
   {/key}
 {/if}
 
-<dialog bind:this={discardDialog} aria-labelledby="discard-heading" onclose={() => (pendingRecall = undefined)}>
-  <h2 id="discard-heading">Discard unsaved edits?</h2>
-  <form onsubmit={confirmRecall}>
-    <p class="hint">
-      {pendingRecall?.reload ? 'Reloading' : 'Recalling'}
-      {pendingRecall ? channels[pendingRecall.slot] : 'a channel'} replaces the sound you edited{pendingRecall?.reload
-        ? ' with its stored version'
-        : ''}. Use Write to amp first to keep it in a stored channel.
-    </p>
-    <div class="page-actions">
-      <button class="button" type="button" onclick={() => discardDialog.close()}>Keep editing</button>
-      <button class="button danger" type="submit">
-        {pendingRecall?.reload ? 'Discard and reload' : 'Discard and recall'}
-      </button>
-    </div>
-  </form>
-</dialog>
+<Dialog
+  bind:this={discardDialog}
+  title="Discard unsaved edits?"
+  cancel="Keep editing"
+  confirm={pendingRecall?.reload ? 'Discard and reload' : 'Discard and recall'}
+  danger
+  onconfirm={confirmRecall}
+  onclose={() => (pendingRecall = undefined)}
+>
+  <p class="hint">
+    {pendingRecall?.reload ? 'Reloading' : 'Recalling'}
+    {pendingRecall ? channels[pendingRecall.slot] : 'a channel'} replaces the sound you edited{pendingRecall?.reload
+      ? ' with its stored version'
+      : ''}. Use Write to amp first to keep it in a stored channel.
+  </p>
+</Dialog>
 
-<dialog bind:this={experimentalDialog} aria-labelledby="experimental-heading">
-  <h2 id="experimental-heading">Experimental support</h2>
+<Dialog
+  bind:this={experimentalDialog}
+  title="Experimental support"
+  cancel={false}
+  confirm="Continue"
+  onconfirm={() => experimentalDialog.close()}
+>
   {#if usb.session}
     <p>
       Muramasa supports the {usb.session.model.name} experimentally.
@@ -454,28 +454,24 @@
       write. If something looks wrong, report it with the browser console’s Verbose messages.
     </p>
   {/if}
-  <div class="page-actions">
-    <button class="button primary" type="button" onclick={() => experimentalDialog.close()}>Continue</button>
-  </div>
-</dialog>
+</Dialog>
 
-<dialog class="usb-dialog" bind:this={usbDialog} aria-labelledby="usb-heading">
-  <h2 id="usb-heading">Connect your Katana</h2>
+<Dialog
+  bind:this={usbDialog}
+  class="usb-dialog"
+  title="Connect your Katana"
+  cancel={usb.unavailable ? 'Close' : 'Cancel'}
+  confirm={usb.unavailable ? undefined : 'Connect USB'}
+  onconfirm={confirmUsbSetup}
+>
   {#if usb.unavailable}
     <p>{usb.unavailable}</p>
     <p>You can still manage Live Sets and patch files in the Library.</p>
-    <div class="page-actions">
-      <button class="button" type="button" onclick={() => usbDialog.close()}>Close</button>
-    </div>
   {:else}
     <p>Connect the powered amp over USB and close BOSS Tone Studio or any other amp editor.</p>
     <p>
       Muramasa uses MIDI with System Exclusive (SysEx) to read and edit your amp. Allow access when your browser asks.
       Firefox may also ask you to approve a site permission add-on.
     </p>
-    <div class="page-actions">
-      <button class="button" type="button" onclick={() => usbDialog.close()}>Cancel</button>
-      <button class="button primary" type="button" onclick={confirmUsbSetup}>Connect USB</button>
-    </div>
   {/if}
-</dialog>
+</Dialog>

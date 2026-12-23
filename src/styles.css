@@ -2,19 +2,30 @@
   color-scheme: dark;
   scrollbar-gutter: stable;
   font-family: system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
-  background: #151719;
+  background: var(--background);
   color: #ededea;
   font-synthesis: none;
+  --background: #151719;
   --surface: #1b1e20;
+  --surface-hover: #24282a;
   --sidebar: #191b1d;
   --border: #333738;
   --line: #292c2e;
   --muted: #a3a9a8;
   --bright: #f2f2ed;
   --accent: #d3ee95;
+  --accent-hover: #e2f6b4;
   --accent-dim: #263020;
+  --accent-border: #3a4930;
+  --accent-border-strong: #91a868;
   --warn: #dfb291;
   --danger: #f2a297;
+  --danger-dim: #4a2523;
+  --control: #222527;
+  --control-hover: #2f3436;
+  --control-border-hover: #555c5a;
+  --overlay-border: #535a59;
+  --indicator-off: #626b69;
   --mono: ui-monospace, 'SF Mono', Consolas, monospace;
 }
 
@@ -151,7 +162,7 @@ ol {
   width: 7px;
   height: 7px;
   border-radius: 50%;
-  background: #626b69;
+  background: var(--indicator-off);
   flex: none;
 }
 .connection-label i.online,
@@ -166,14 +177,14 @@ ol {
   justify-content: center;
   border: 1px solid var(--border);
   border-radius: 6px;
-  background: #222527;
+  background: var(--control);
   padding: 7px 13px;
   font-size: 0.875rem;
   font-weight: 610;
 }
 .button:hover:not(:disabled) {
-  background: #2f3436;
-  border-color: #555c5a;
+  background: var(--control-hover);
+  border-color: var(--control-border-hover);
 }
 .button.primary {
   background: var(--accent);
@@ -181,11 +192,11 @@ ol {
   color: #1d2412;
 }
 .button.primary:hover:not(:disabled) {
-  background: #e2f6b4;
-  border-color: #e2f6b4;
+  background: var(--accent-hover);
+  border-color: var(--accent-hover);
 }
 .button.danger {
-  background: #4a2523;
+  background: var(--danger-dim);
   border-color: #a5544d;
   color: #ffe1dc;
 }
@@ -203,15 +214,15 @@ input[type='file']::file-selector-button {
   border: 1px solid var(--border);
   border-radius: 5px;
   padding: 4px 11px;
-  background: #222527;
+  background: var(--control);
   color: var(--bright);
   font: 610 0.85rem/1 inherit;
   font-family: inherit;
   cursor: pointer;
 }
 input[type='file']:hover::file-selector-button {
-  background: #2f3436;
-  border-color: #555c5a;
+  background: var(--control-hover);
+  border-color: var(--control-border-hover);
 }
 
 .menu-trigger::after {
@@ -229,8 +240,8 @@ input[type='file']:hover::file-selector-button {
   display: none;
 }
 .menu-trigger[aria-expanded='true'] {
-  background: #2f3436;
-  border-color: #555c5a;
+  background: var(--control-hover);
+  border-color: var(--control-border-hover);
 }
 .menu {
   min-inline-size: 190px;
@@ -239,7 +250,7 @@ input[type='file']:hover::file-selector-button {
   overflow: auto;
   margin: 0;
   padding: 5px;
-  border: 1px solid #535a59;
+  border: 1px solid var(--overlay-border);
   border-radius: 8px;
   background: var(--surface);
   color: var(--bright);
@@ -375,12 +386,12 @@ input[type='file']:hover::file-selector-button {
   overflow-wrap: anywhere;
 }
 .sidebar button:hover {
-  background: #24282a;
+  background: var(--surface-hover);
 }
 .sidebar button.chosen {
   color: var(--accent);
   background: var(--accent-dim);
-  border-color: #3a4930;
+  border-color: var(--accent-border);
 }
 
 main {
@@ -417,7 +428,7 @@ main {
 }
 .alert.error {
   --notice-color: var(--danger);
-  background: #4a2523;
+  background: var(--danger-dim);
 }
 .alert p,
 .toast p {
@@ -572,13 +583,13 @@ h1 {
   background: var(--surface);
 }
 .chain-tile:hover {
-  background: #24282a;
+  background: var(--surface-hover);
   border-color: #586056;
 }
 .chain-tile.current,
 .button.current {
   background: var(--accent-dim);
-  border-color: #91a868;
+  border-color: var(--accent-border-strong);
 }
 .chain-top {
   display: flex;
@@ -607,7 +618,7 @@ h1 {
 }
 .chain-tile.bypassed.current {
   background: #212720;
-  border-color: #91a868;
+  border-color: var(--accent-border-strong);
 }
 .chain-tile.bypassed .chain-symbol {
   color: var(--muted);
@@ -620,13 +631,13 @@ h1 {
   place-content: center;
   flex: none;
   padding: 0;
-  border: 1px solid #626b69;
+  border: 1px solid var(--indicator-off);
   background: #232629;
   color: var(--muted);
 }
 .power-button[aria-pressed='true'] {
   background: var(--accent-dim);
-  border-color: #91a868;
+  border-color: var(--accent-border-strong);
   color: var(--accent);
 }
 .power-button[aria-disabled='true'] {
@@ -783,12 +794,13 @@ select {
   border: 1px solid #43494a;
   border-radius: 5px;
   color: var(--bright);
-  background: #151719;
+  background: var(--background);
 }
 select {
   appearance: none;
   background-image:
-    linear-gradient(45deg, transparent 50%, #a3a9a8 50%), linear-gradient(135deg, #a3a9a8 50%, transparent 50%);
+    linear-gradient(45deg, transparent 50%, var(--muted) 50%),
+    linear-gradient(135deg, var(--muted) 50%, transparent 50%);
   background-position:
     right 13px center,
     right 9px center;
@@ -1135,7 +1147,7 @@ select {
   color: var(--warn);
 }
 .error-text {
-  color: #f2a297;
+  color: var(--danger);
 }
 .live-sets {
   margin-block-end: 24px;
@@ -1177,13 +1189,6 @@ select {
 }
 .restore-settings {
   margin-block-start: 12px;
-}
-.backup-dialog:modal,
-.backup-dialog::backdrop {
-  overscroll-behavior: contain;
-}
-.backup-dialog::backdrop {
-  overflow: hidden;
 }
 .footer {
   display: flex;
@@ -1240,11 +1245,16 @@ dialog {
   width: min(calc(100vw - 32px), 410px);
   background: var(--surface);
   color: var(--bright);
-  border: 1px solid #535a59;
+  border: 1px solid var(--overlay-border);
   border-radius: 8px;
   padding: 22px;
 }
+dialog:modal,
 dialog::backdrop {
+  overscroll-behavior: contain;
+}
+dialog::backdrop {
+  overflow: hidden;
   background: #0e1012b8;
 }
 dialog h2 {
@@ -1540,7 +1550,7 @@ dialog .page-actions {
   margin: 0 0 16px;
   padding: 8px 0;
   overflow-x: auto;
-  background: #151719;
+  background: var(--background);
   scrollbar-width: none;
 }
 .settings-nav a {
@@ -1555,12 +1565,12 @@ dialog .page-actions {
 }
 .settings-nav a:hover {
   color: var(--bright);
-  border-color: #555c5a;
+  border-color: var(--control-border-hover);
 }
 .settings-nav a[aria-current] {
   color: var(--accent);
   background: var(--accent-dim);
-  border-color: #3a4930;
+  border-color: var(--accent-border);
 }
 .settings-sections > section {
   scroll-margin-top: calc(64px + var(--alerts-height, 0px));
@@ -1596,11 +1606,11 @@ dialog .page-actions {
   text-align: start;
 }
 .set-item:hover {
-  background: #24282a;
+  background: var(--surface-hover);
 }
 .set-item[aria-current] {
   background: var(--accent-dim);
-  border-color: #3a4930;
+  border-color: var(--accent-border);
 }
 .set-item[aria-current] .set-name {
   color: var(--accent);
@@ -1675,7 +1685,7 @@ dialog .page-actions {
   align-items: center;
   gap: 8px 10px;
   padding: 8px 10px;
-  border: 1px solid #3a4930;
+  border: 1px solid var(--accent-border);
   border-radius: 7px;
   background: var(--accent-dim);
   font-size: 0.875rem;

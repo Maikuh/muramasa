@@ -2,6 +2,7 @@
   import { onMount } from 'svelte'
   import { errorMessage } from './lib/text.ts'
   import AmpBackup from './AmpBackup.svelte'
+  import Dialog from './Dialog.svelte'
   import LibraryRecovery from './LibraryRecovery.svelte'
   import MenuButton from './MenuButton.svelte'
   import type { MenuItem } from './MenuButton.svelte'
@@ -46,14 +47,14 @@
   let checked = $state<string[]>([])
   const report = $derived(notices.reporter('live-sets'))
   const status = $derived(notices.statusIn('live-sets'))
-  let renameDialog: HTMLDialogElement
+  let renameDialog: Dialog
   let renaming = $state<{ patchId?: string; name: string }>()
   let nameDraft = $state('')
-  let removeDialog: HTMLDialogElement
+  let removeDialog: Dialog
   let removal = $state<{ setId: string; patchIds?: string[]; name: string }>()
-  let previewDialog: HTMLDialogElement
+  let previewDialog: Dialog
   let previewImage = $state.raw<PatchImage>()
-  let writeDialog: HTMLDialogElement
+  let writeDialog: Dialog
   let writeImage = $state<PatchImage>()
   let destination = $state(0)
   let backupPanel: AmpBackup
@@ -144,11 +145,10 @@
   function openRename(name: string, patchId?: string) {
     renaming = { patchId, name }
     nameDraft = name
-    renameDialog.showModal()
+    void renameDialog.show()
   }
 
-  function submitRename(event: SubmitEvent) {
-    event.preventDefault()
+  function submitRename() {
     const target = renaming
     const name = nameDraft.trim()
     renameDialog.close()
@@ -311,11 +311,10 @@
   function confirmRemove(name: string, patchIds?: string[]) {
     if (!selected || busy) return
     removal = { setId: selected.id, patchIds, name }
-    removeDialog.showModal()
+    void removeDialog.show()
   }
 
-  async function remove(event: SubmitEvent) {
-    event.preventDefault()
+  async function remove() {
     if (!removal) return
     const { setId, patchIds, name } = removal
     removeDialog.close()
@@ -339,11 +338,10 @@
   function confirmPreview(image: PatchImage) {
     if (!connected || busy) return
     previewImage = image
-    previewDialog.showModal()
+    void previewDialog.show()
   }
 
-  function preview(event: SubmitEvent) {
-    event.preventDefault()
+  function preview() {
     if (!connected || busy || !previewImage) return
     previewDialog.close()
     onpreview(previewImage)
@@ -353,11 +351,10 @@
     if (!connected || busy) return
     writeImage = image
     destination = 0
-    writeDialog.showModal()
+    void writeDialog.show()
   }
 
-  async function write(event: SubmitEvent) {
-    event.preventDefault()
+  async function write() {
     if (!writeImage || !destination || !connected || busy) return
     const slot = destination
     const image = writeImage
@@ -596,87 +593,79 @@
   report={notices.reporter('backup')}
 />
 
-<dialog bind:this={renameDialog} aria-labelledby="library-rename-title">
-  <h2 id="library-rename-title">{renaming?.patchId ? 'Rename patch' : 'Rename Live Set'}</h2>
-  <form onsubmit={submitRename}>
-    <label class="type-select">
-      <span>{renaming?.patchId ? 'Patch name' : 'Live Set name'}</span>
-      {#if renaming?.patchId}
-        <input
-          name="name"
-          type="text"
-          bind:value={nameDraft}
-          required
-          maxlength="16"
-          pattern={'[ -~]*[!-~][ -~]*'}
-          aria-describedby="library-rename-hint"
-        />
-      {:else}
-        <input name="name" type="text" bind:value={nameDraft} required maxlength="64" />
-      {/if}
-    </label>
+<Dialog
+  bind:this={renameDialog}
+  title={renaming?.patchId ? 'Rename patch' : 'Rename Live Set'}
+  confirm="Save name"
+  onconfirm={submitRename}
+>
+  <label class="type-select">
+    <span>{renaming?.patchId ? 'Patch name' : 'Live Set name'}</span>
     {#if renaming?.patchId}
-      <p class="hint" id="library-rename-hint">Use up to 16 printable ASCII characters.</p>
+      <input
+        name="name"
+        type="text"
+        bind:value={nameDraft}
+        required
+        maxlength="16"
+        pattern={'[ -~]*[!-~][ -~]*'}
+        aria-describedby="library-rename-hint"
+      />
+    {:else}
+      <input name="name" type="text" bind:value={nameDraft} required maxlength="64" />
     {/if}
-    <div class="page-actions">
-      <button class="button" type="button" onclick={() => renameDialog.close()}>Cancel</button>
-      <button class="button primary" type="submit">Save name</button>
-    </div>
-  </form>
-</dialog>
+  </label>
+  {#if renaming?.patchId}
+    <p class="hint" id="library-rename-hint">Use up to 16 printable ASCII characters.</p>
+  {/if}
+</Dialog>
 
-<dialog bind:this={removeDialog} aria-labelledby="remove-title">
-  <h2 id="remove-title">
-    {removal?.patchIds ? (removal.patchIds.length === 1 ? 'Remove patch' : 'Remove patches') : 'Remove Live Set'}
-  </h2>
-  <form onsubmit={remove}>
-    <p class="hint">
-      Remove {removal?.name}{removal?.patchIds ? ' from this Live Set' : ' and its patches from this browser'}?
-    </p>
-    <div class="page-actions">
-      <button class="button" type="button" onclick={() => removeDialog.close()}>Cancel</button>
-      <button class="button danger" type="submit">Remove</button>
-    </div>
-  </form>
-</dialog>
+<Dialog
+  bind:this={removeDialog}
+  title={removal?.patchIds ? (removal.patchIds.length === 1 ? 'Remove patch' : 'Remove patches') : 'Remove Live Set'}
+  confirm="Remove"
+  danger
+  onconfirm={() => void remove()}
+>
+  <p class="hint">
+    Remove {removal?.name}{removal?.patchIds ? ' from this Live Set' : ' and its patches from this browser'}?
+  </p>
+</Dialog>
 
-<dialog bind:this={previewDialog} aria-labelledby="preview-patch-title">
-  <h2 id="preview-patch-title">Try tone on amp</h2>
-  <form onsubmit={preview}>
-    <p class="hint">
-      Load {previewImage ? patchImageName(previewImage) || 'this tone' : 'this tone'} into the temporary patch? This replaces
-      the current sound and any unsaved edits.
-    </p>
-    {#if previewImage}<PatchWarnings image={previewImage} {model} />{/if}
-    <div class="page-actions">
-      <button class="button" type="button" onclick={() => previewDialog.close()}>Cancel</button>
-      <button class="button primary" type="submit" disabled={busy || !connected}>Load temporary patch</button>
-    </div>
-  </form>
-</dialog>
+<Dialog
+  bind:this={previewDialog}
+  title="Try tone on amp"
+  confirm="Load temporary patch"
+  confirmDisabled={busy || !connected}
+  onconfirm={preview}
+>
+  <p class="hint">
+    Load {previewImage ? patchImageName(previewImage) || 'this tone' : 'this tone'} into the temporary patch? This replaces
+    the current sound and any unsaved edits.
+  </p>
+  {#if previewImage}<PatchWarnings image={previewImage} {model} />{/if}
+</Dialog>
 
-<dialog bind:this={writeDialog} aria-labelledby="write-patch-title">
-  <h2 id="write-patch-title">Write patch to amp</h2>
-  <form onsubmit={write}>
-    <label class="type-select">
-      <span>Destination for {writeImage ? patchImageName(writeImage) || 'this patch' : 'this patch'}</span>
-      <select name="destination" bind:value={destination} required>
-        <option value={0} disabled>Choose an amp channel</option>
-        {#each memorySlots as slot (slot)}
-          <option value={slot}>{channels[slot]} · {names[slot] || 'Memory'}</option>
-        {/each}
-      </select>
-    </label>
-    {#if destination}
-      <p class="hint warning">This replaces {names[destination] || 'the stored tone'} in {channels[destination]}.</p>
-    {/if}
-    {#if writeImage}<PatchWarnings image={writeImage} {model} />{/if}
-    <ExperimentalConsent {model} />
-    <div class="page-actions">
-      <button class="button" type="button" onclick={() => writeDialog.close()}>Cancel</button>
-      <button class="button danger" type="submit" disabled={!destination || busy || !connected}>
-        Overwrite memory
-      </button>
-    </div>
-  </form>
-</dialog>
+<Dialog
+  bind:this={writeDialog}
+  title="Write patch to amp"
+  confirm="Overwrite memory"
+  confirmDisabled={!destination || busy || !connected}
+  danger
+  onconfirm={() => void write()}
+>
+  <label class="type-select">
+    <span>Destination for {writeImage ? patchImageName(writeImage) || 'this patch' : 'this patch'}</span>
+    <select name="destination" bind:value={destination} required>
+      <option value={0} disabled>Choose an amp channel</option>
+      {#each memorySlots as slot (slot)}
+        <option value={slot}>{channels[slot]} · {names[slot] || 'Memory'}</option>
+      {/each}
+    </select>
+  </label>
+  {#if destination}
+    <p class="hint warning">This replaces {names[destination] || 'the stored tone'} in {channels[destination]}.</p>
+  {/if}
+  {#if writeImage}<PatchWarnings image={writeImage} {model} />{/if}
+  <ExperimentalConsent {model} />
+</Dialog>

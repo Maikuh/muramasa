@@ -4,7 +4,7 @@ import { db, dial, menu, options, switchOptions } from './fields.ts'
 import type { Parameter, Region } from './fields.ts'
 import { eqBands, eqTypes, gafcExpressionJacks, gafcSwitchFunctions, gafcSwitchJacks } from './mkii.ts'
 
-export const systemOffsets = {
+const systemOffsets = {
   eqSwitch: 0x10,
   eqPreset: 0x2e,
   airFeel: 0x29,
@@ -30,22 +30,34 @@ const midiPrograms = options(Array.from({ length: 128 }, (_, index) => String(in
 const midiCCs = options(Array.from({ length: 63 }, (_, index) => `CC ${index < 31 ? index + 1 : index + 33}`))
 const usbPercent = (label: string, offset: number): Parameter => ({ ...dial(label, offset, 200), step: 2, unit: '%' })
 const midiProgramOffset = 12
+const receiveChannel = menu('Receive channel', 0, options(Array.from({ length: 16 }, (_, index) => String(index + 1))))
+const programFields = (first: number) =>
+  midiTargets.map((label, index) => menu(`${label} program`, first + index, midiPrograms))
+const eqType = (offset: number) => menu('EQ type', offset, eqTypes)
+const eqPosition = (offset: number) =>
+  menu('EQ position', offset, options(['Input', 'Output', 'Line out', 'Speaker out']))
+const eqPreset = (offset: number) => menu('Global EQ preset', offset, options(['Green', 'Red', 'Orange']))
+const eqSwitch = (offset: number) => menu('Global EQ', offset, switchOptions)
+const micFields = (offset: number): Parameter[] => [
+  menu('Mic type', offset, options(['DYN57', 'DYN421', 'CND451', 'CND87', 'RBN121'])),
+  { ...dial('Mic distance', offset + 1, 20), unit: 'cm' },
+  { ...dial('Mic position', offset + 2, 10), unit: 'cm' },
+]
+const airFeel = (offset: number) => menu('Air Feel', offset, options(['Rec', 'Live', 'Blend']))
+const customMemory = (offset: number) => menu('Custom memory', offset, options(['M1', 'M2']))
+const customMic = (offset: number) => menu('Custom mic', offset, switchOptions)
 export const basicMidiLength = 21
-export const eqPresetBases = [0x30, 0x50, 0x70] as const
-export const micPresetBases = [0x92, 0x98] as const
+const eqPresetBases = [0x30, 0x50, 0x70] as const
+const micPresetBases = [0x92, 0x98] as const
 export const systemRegions = {
   globalEq: {
     base: 0,
     length: 136,
     spans: [[0x10, 1], [0x2e, 1], ...eqPresetBases.map((offset) => [offset, 24] as const)],
     fields: [
-      ...eqPresetBases.flatMap((base) => [
-        menu('EQ type', base, eqTypes),
-        menu('EQ position', base + 1, options(['Input', 'Output', 'Line out', 'Speaker out'])),
-        ...eqBands(base),
-      ]),
-      menu('Global EQ preset', systemOffsets.eqPreset, options(['Green', 'Red', 'Orange'])),
-      menu('Global EQ', systemOffsets.eqSwitch, switchOptions),
+      ...eqPresetBases.flatMap((base) => [eqType(base), eqPosition(base + 1), ...eqBands(base)]),
+      eqPreset(systemOffsets.eqPreset),
+      eqSwitch(systemOffsets.eqSwitch),
     ],
   },
   lineOut: {
@@ -53,14 +65,10 @@ export const systemRegions = {
     length: 155,
     spans: [[0x29, 1], [0x90, 2], ...micPresetBases.map((offset) => [offset, 3] as const)],
     fields: [
-      ...micPresetBases.flatMap((offset): Parameter[] => [
-        menu('Mic type', offset, options(['DYN57', 'DYN421', 'CND451', 'CND87', 'RBN121'])),
-        { ...dial('Mic distance', offset + 1, 20), unit: 'cm' },
-        { ...dial('Mic position', offset + 2, 10), unit: 'cm' },
-      ]),
-      menu('Air Feel', systemOffsets.airFeel, options(['Rec', 'Live', 'Blend'])),
-      menu('Custom memory', systemOffsets.customPreset, options(['M1', 'M2'])),
-      menu('Custom mic', systemOffsets.customSwitch, switchOptions),
+      ...micPresetBases.flatMap(micFields),
+      airFeel(systemOffsets.airFeel),
+      customMemory(systemOffsets.customPreset),
+      customMic(systemOffsets.customSwitch),
     ],
   },
   powerAmpIn: {
@@ -91,8 +99,8 @@ export const systemRegions = {
     base: 2 * 128 ** 2,
     length: basicMidiLength + midiGafcTargets.length,
     fields: [
-      menu('Receive channel', 0, options(Array.from({ length: 16 }, (_, index) => String(index + 1)))),
-      ...midiTargets.map((label, index) => menu(`${label} program`, midiProgramOffset + index, midiPrograms)),
+      receiveChannel,
+      ...programFields(midiProgramOffset),
       ...midiCcTargets.map((label, index) => ({ ...menu(`${label} CC`, index + 1, midiCCs), bias: 1 })),
       ...midiGafcTargets.map((label, index) => ({ ...menu(`${label} CC`, basicMidiLength + index, midiCCs), bias: 1 })),
     ],
@@ -114,6 +122,17 @@ export const systemRegions = {
 export type SystemSection = keyof typeof systemRegions
 export type SystemSettings = Record<SystemSection, Uint8Array>
 
+export const systemSectionTitles: Record<SystemSection, string> = {
+  globalEq: 'Global EQ',
+  lineOut: 'Line Out',
+  powerAmpIn: 'Power Amp In',
+  usbAudio: 'USB Audio',
+  midi: 'MIDI',
+  gafc: 'GA-FC function switches',
+  powerControl: 'Power Control',
+}
+export const systemSections = Object.keys(systemRegions) as SystemSection[]
+
 const mk1MidiTargets = [
   'Booster/Mod',
   'Delay/FX',
@@ -131,8 +150,8 @@ const mk1SystemRegions: Partial<Record<SystemSection, Region>> = {
     base: 0x232,
     length: 25,
     fields: [
-      menu('Global EQ', 0, switchOptions),
-      menu('EQ type', 13, eqTypes),
+      eqSwitch(0),
+      eqType(13),
       menu('EQ position', 12, options(['Input', 'Output'])),
       // Bands run from offset 1 and the graphic EQ from offset 14, in MkII order.
       ...eqBands(-1).slice(0, 11),
@@ -142,10 +161,7 @@ const mk1SystemRegions: Partial<Record<SystemSection, Region>> = {
   lineOut: {
     base: 0x230,
     length: 2,
-    fields: [
-      menu('Air Feel', 0, options(['Rec', 'Live', 'Blend'])),
-      menu('Cabinet resonance', 1, options(['Vintage', 'Modern', 'Deep'])),
-    ],
+    fields: [airFeel(0), menu('Cabinet resonance', 1, options(['Vintage', 'Modern', 'Deep']))],
   },
   usbAudio: { ...systemRegions.usbAudio, base: 0x50 },
   midi: {
@@ -157,8 +173,8 @@ const mk1SystemRegions: Partial<Record<SystemSection, Region>> = {
       [mk1MidiProgramOffset, midiTargets.length],
     ],
     fields: [
-      menu('Receive channel', 0, options(Array.from({ length: 16 }, (_, index) => String(index + 1)))),
-      ...midiTargets.map((label, index) => menu(`${label} program`, mk1MidiProgramOffset + index, midiPrograms)),
+      receiveChannel,
+      ...programFields(mk1MidiProgramOffset),
       ...mk1MidiTargets.map((label, index) => ({ ...menu(`${label} CC`, mk1MidiCcOffset + index, midiCCs), bias: 1 })),
     ],
   },
@@ -204,8 +220,8 @@ const gen3SystemRegions: Record<SystemSection, Region> = {
       ...gen3EqPresets.flatMap((preset) => {
         const each = gen3SystemOffsets.eqEach[preset]
         return [
-          { ...systemRegions.globalEq.fields[1], offset: each },
-          { ...systemRegions.globalEq.fields[0], offset: each + 1 },
+          eqPosition(each),
+          eqType(each + 1),
           ...eqBands(0).map((field) => ({
             ...field,
             offset:
@@ -215,8 +231,8 @@ const gen3SystemRegions: Record<SystemSection, Region> = {
           })),
         ]
       }),
-      menu('Global EQ preset', gen3SystemOffsets.eqPreset, options(['Green', 'Red', 'Orange'])),
-      menu('Global EQ', gen3SystemOffsets.eqSwitch, switchOptions),
+      eqPreset(gen3SystemOffsets.eqPreset),
+      eqSwitch(gen3SystemOffsets.eqSwitch),
     ],
   },
   lineOut: {
@@ -225,15 +241,13 @@ const gen3SystemRegions: Record<SystemSection, Region> = {
     spans: [[gen3SystemOffsets.customPreset, 3], ...gen3SystemOffsets.mics.map((offset) => [offset, 5] as const)],
     fields: [
       ...gen3SystemOffsets.mics.flatMap((offset): Parameter[] => [
-        ...systemRegions.lineOut.fields
-          .slice(0, 3)
-          .map((field) => ({ ...field, offset: offset + field.offset - 0x92 })),
+        ...micFields(offset),
         { ...dial('Ambience pre-delay', offset + 3), unit: 'ms' },
         dial('Ambience level', offset + 4),
       ]),
-      { ...systemRegions.lineOut.fields[6], offset: gen3SystemOffsets.airFeel },
-      { ...systemRegions.lineOut.fields[7], offset: gen3SystemOffsets.customPreset },
-      { ...systemRegions.lineOut.fields[8], offset: gen3SystemOffsets.customSwitch },
+      airFeel(gen3SystemOffsets.airFeel),
+      customMemory(gen3SystemOffsets.customPreset),
+      customMic(gen3SystemOffsets.customSwitch),
     ],
   },
   powerAmpIn: { ...systemRegions.powerAmpIn, base: gen3Block(15) },
@@ -257,8 +271,8 @@ const gen3SystemRegions: Record<SystemSection, Region> = {
       [gen3MidiProgramOffset, midiTargets.length],
     ],
     fields: [
-      systemRegions.midi.fields[0],
-      ...midiTargets.map((label, index) => menu(`${label} program`, gen3MidiProgramOffset + index, midiPrograms)),
+      receiveChannel,
+      ...programFields(gen3MidiProgramOffset),
       ...gen3MidiCcTargets.map((label, index) => menu(`${label} CC`, gen3MidiCcOffset + index, midiCCs)),
     ],
   },
@@ -270,6 +284,8 @@ const gen3SystemRegions: Record<SystemSection, Region> = {
 export function systemRegion(section: SystemSection, model?: KatanaModel): Region {
   if (model?.family === 'mk1') return mk1SystemRegions[section] ?? emptyRegion
   if (model?.family === 'gen3') return gen3SystemRegions[section]
+  // Without a GA-FC jack, a MkII stops before the controls that belong to it.
+  if (section === 'midi' && model?.gaFc === false) return { ...systemRegions.midi, length: basicMidiLength }
   return systemRegions[section]
 }
 
@@ -302,4 +318,68 @@ export function systemFields(section: SystemSection, model?: KatanaModel): Param
     if (offset >= 8) return model.gaFc
     return true
   })
+}
+
+function gen3VisibleFields(section: SystemSection, fields: Parameter[], byteAt: (offset: number) => number) {
+  const offsets = gen3SystemOffsets
+  if (section === 'globalEq') {
+    const preset = byteAt(offsets.eqPreset)
+    const each = offsets.eqEach[preset]
+    const bands = byteAt(each + 1) === 1 ? offsets.eqGraphic[preset] : offsets.eqParametric[preset]
+    return fields.filter(
+      ({ offset }) =>
+        offset === offsets.eqSwitch ||
+        offset === offsets.eqPreset ||
+        offset === each ||
+        offset === each + 1 ||
+        (offset >= bands && offset < bands + 11),
+    )
+  }
+  if (section !== 'lineOut') return fields
+  const custom = byteAt(offsets.customSwitch) === 1
+  const mic = offsets.mics[byteAt(offsets.customPreset)]
+  return fields.filter(
+    ({ offset }) =>
+      offset === offsets.customSwitch ||
+      offset === (custom ? offsets.customPreset : offsets.airFeel) ||
+      (custom && offset >= mic && offset < mic + 5),
+  )
+}
+
+/** The fields that apply to the section's current choices, such as the selected EQ type. */
+export function visibleSystemFields(
+  section: SystemSection,
+  model: KatanaModel,
+  byteAt: (offset: number) => number,
+): Parameter[] {
+  const fields = systemFields(section, model)
+  if (model.family === 'gen3') return gen3VisibleFields(section, fields, byteAt)
+  if (model.family === 'mk1') {
+    if (section !== 'globalEq') return fields
+    // Offsets 1–11 are the parametric bands, 14 onward the graphic EQ.
+    const graphic = byteAt(13) === 1
+    return fields.filter(({ offset }) => offset === 0 || offset === 12 || offset === 13 || offset >= 14 === graphic)
+  }
+  if (section === 'globalEq') {
+    const preset = eqPresetBases[byteAt(systemOffsets.eqPreset)]
+    const graphic = byteAt(preset) === 1
+    return [
+      ...fields.filter(({ offset }) => offset === systemOffsets.eqSwitch || offset === systemOffsets.eqPreset),
+      ...fields.filter(
+        ({ offset }) =>
+          offset >= preset && offset < preset + 24 && (offset < preset + 2 || offset >= preset + 13 === graphic),
+      ),
+    ]
+  }
+  if (section !== 'lineOut') return fields
+  const custom = byteAt(systemOffsets.customSwitch) === 1
+  const memory = micPresetBases[byteAt(systemOffsets.customPreset)]
+  return [
+    ...fields.filter(
+      ({ offset }) =>
+        offset === systemOffsets.customSwitch ||
+        offset === (custom ? systemOffsets.customPreset : systemOffsets.airFeel),
+    ),
+    ...fields.filter(({ offset }) => custom && offset >= memory && offset < memory + 3),
+  ]
 }

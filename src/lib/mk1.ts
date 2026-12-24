@@ -1,9 +1,9 @@
 // Original Katana (Mk1) support. The editor works in MkII patch layout, so this module
 // translates between MkII patch offsets and Mk1 temporary-patch offsets (60 00 xx xx).
-import { oneOf, restrictField, valueOptions } from './fields.ts'
+import { oneOf, restrictField } from './fields.ts'
+import type { Option } from './fields.ts'
 import type { LiveBlock, Parameter } from './mkii.ts'
-import { mkiiDefaultBytes } from './original-katana-layout.ts'
-import { patchImageLayout, patchImageLength } from './patch-image.ts'
+import { mkiiDefaultImage } from './original-katana-layout.ts'
 
 // [MkII offset, Mk1 offset, length], matched by the parameter IDs both Tone Studios use.
 // MkII offsets missing here have no Mk1 parameter.
@@ -86,13 +86,9 @@ export function mk1DeviceValue(imageOffset: number, value: number) {
   return raw < 0 ? undefined : raw
 }
 
-// Bytes the Mk1 lacks keep MkII defaults, so captured tones still load on a MkII.
-const defaultImage = new Uint8Array(patchImageLength)
-for (const { key, base } of patchImageLayout) defaultImage.set(mkiiDefaultBytes(key), base)
-
 /** A MkII patch image from Mk1 patch bytes read at device offset 0. */
 export function mk1Image(device: Uint8Array) {
-  const image = defaultImage.slice()
+  const image = mkiiDefaultImage.slice()
   for (const [deviceOffset, imageOffset] of imageOffsets) {
     if (deviceOffset < device.length) image[imageOffset] = mk1ImageValue(imageOffset, device[deviceOffset])
   }
@@ -126,40 +122,17 @@ export function mk1Runs(start: number, end: number) {
   return pieces
 }
 
-const ampTypes = [
-  ...valueOptions([
-    [1, 'Acoustic'],
-    [8, 'Clean'],
-    [11, 'Crunch'],
-    [24, 'Lead'],
-    [23, 'Brown'],
-  ]).map((option) => ({ ...option, group: 'Stock' })),
-  ...valueOptions([
-    [0, 'Natural Clean'],
-    [2, 'Combo Crunch'],
-    [3, 'Stack Crunch'],
-    [4, 'HiGain Stack'],
-    [5, 'Power Drive'],
-    [6, 'Extreme Lead'],
-    [7, 'Core Metal'],
-    [9, 'Clean Twin'],
-    [10, 'Pro Crunch'],
-    [12, 'Deluxe Crunch'],
-    [13, 'VO Drive'],
-    [14, 'VO Lead'],
-    [15, 'Match Drive'],
-    [16, 'BG Lead'],
-    [17, 'BG Drive'],
-    [18, 'MS1959 I'],
-    [19, 'MS1959 I+II'],
-    [20, 'R-Fier Vintage'],
-    [21, 'R-Fier Modern'],
-    [22, 'T-Amp Lead'],
-    [26, 'BGNR UB Metal'],
-    [27, 'ORNG Rock Reverb'],
-    [25, 'Custom'],
-  ]).map((option) => ({ ...option, group: 'Sneaky Amps' })),
+// Amps the MkII doesn't have, listed before Custom.
+const mk1OnlyAmps: Option[] = [
+  { value: 26, label: 'BGNR UB Metal', group: 'Sneaky Amps' },
+  { value: 27, label: 'ORNG Rock Reverb', group: 'Sneaky Amps' },
 ]
+
+function ampTypes(mkiiTypes: Option[]) {
+  // The MkII's variation amps start at 28.
+  const shared = mkiiTypes.filter(({ value }) => value < 28)
+  return [...shared.slice(0, -1), ...mk1OnlyAmps, ...shared.slice(-1)]
+}
 
 // Value limits from Mk1 Tone Studio's parameter definitions.
 const reverbTypes = [1, 3, 4, 5, 6]
@@ -169,7 +142,7 @@ const colorModelLimits: Readonly<Record<number, number>> = { 0: 20, 3: 31, 6: 31
 export function mk1Field(block: LiveBlock, field: Parameter): Parameter {
   if (!field.options) return field
   const { offset } = field
-  if (block === 'amp' && offset === 0) return { ...field, max: 27, options: ampTypes }
+  if (block === 'amp' && offset === 0) return { ...field, max: 27, options: ampTypes(field.options) }
   if (block === 'boost' && offset === 1) return restrictField(field, (value) => value <= 20)
   // Pedal Bend is MkII only.
   if ((block === 'mod' || block === 'fx') && offset === 1) return restrictField(field, (value) => value !== 40)

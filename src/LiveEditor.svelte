@@ -9,8 +9,6 @@
   import type { KatanaModel } from './lib/katana-model.ts'
   import {
     bypassOffset,
-    cabinetOffsets,
-    contourBases,
     delayTimeOffset,
     effectColorLayout,
     effectColors,
@@ -19,15 +17,17 @@
     footswitchOffset,
     gafcControlOffset,
     hasEffectColors,
+    modelOffset,
     modelParameters,
     panelKnobOffset,
     supportsPatchField,
+    visibleCabinetFields,
     visibleModulationFields,
   } from './lib/mkii.ts'
   import { parameterValue } from './lib/parameter-codec.ts'
   import { canMoveChainBlock, moveChainBlock, signalChain } from './lib/signal-chain.ts'
   import type { BypassBlock, ChainNode, LiveBlock, Parameter } from './lib/mkii.ts'
-  import { blocks } from './lib/blocks.ts'
+  import { chainNodes } from './lib/blocks.ts'
   import type { BlockId } from './lib/blocks.ts'
   import type { TempoSettings } from './lib/tempo.ts'
 
@@ -41,23 +41,20 @@
     ontoggle: (block: BypassBlock) => void
   }
 
-  const utilityNodes = {
-    eq: { label: 'EQ 1', short: 'EQ 1', symbol: '≡' },
-    eq2: { label: 'EQ 2', short: 'EQ 2', symbol: '≡' },
-    pedal: { label: 'Pedal FX', short: 'Pedal FX', symbol: '∠' },
-    loop: { label: 'Effects loop', short: 'Loop', symbol: '↻' },
-  }
-
   let { model, snapshot, busy, pending, tempo = $bindable(), onedit, ontoggle }: Props = $props()
   let selected = $state<ChainNode | 'routing' | 'assignments'>('amp')
   let assignmentEffect = $state(0)
   let assignmentInput = $state(0)
   let dragged = $state<BlockId>()
-  const routing = $derived(Array.from(snapshot.patch.routing, (value, index) => pending.routing?.[index] ?? value))
-  const eq2Position = $derived(pending.eq2?.[eq2PositionOffset] ?? snapshot.patch.eq2[eq2PositionOffset])
-  const chain = $derived(signalChain(routing, eq2Position).filter((node) => node !== 'loop' || model.effectsLoop))
+  const routing = $derived(Array.from(snapshot.patch.routing, (_, offset) => byteIn('routing', offset)))
+  const eq2Position = $derived(byteIn('eq2', eq2PositionOffset))
+  const chain = $derived(
+    signalChain(routing, eq2Position).filter((node) => supportsPatchField(model, node, bypassOffset)),
+  )
   const fields = $derived(fieldsFor(selected))
-  const availableInputs = $derived(model.gaFc ? expressionInputs : expressionInputs.slice(0, 1))
+  const availableInputs = $derived(
+    expressionInputs.filter(({ parameter }) => supportsPatchField(model, 'assignments', parameter)),
+  )
   const gafcJackFields = $derived(
     selected === 'assignments'
       ? fields.filter(({ offset }) => offset >= gafcControlOffset && offset < footswitchOffset)
@@ -67,40 +64,23 @@
     selected === 'routing' || selected === 'amp' || selected === 'assignments' ? undefined : selected,
   )
   const inspectorTitle = $derived(
-    selected === 'ns'
-      ? 'Noise suppressor'
-      : selected === 'routing'
-        ? 'Routing'
-        : selected === 'assignments'
-          ? 'Control assignments'
-          : isUtility(selected)
-            ? utilityNodes[selected].label
-            : blocks[selected].label,
+    selected === 'routing'
+      ? 'Routing'
+      : selected === 'assignments'
+        ? 'Control assignments'
+        : chainNodes[selected].label,
   )
   // Cabinet and solo settings shape the amp, so they live in its inspector rather than the chain.
   const ampSections = $derived<{ block: 'cabinet' | 'solo' | 'soloDelay'; title: string }[]>([
     { block: 'cabinet', title: 'Cabinet and contour' },
     { block: 'solo', title: 'Amp solo' },
-    ...(model.artistControls ? [{ block: 'soloDelay' as const, title: 'Solo Delay' }] : []),
+    ...(supportsPatchField(model, 'soloDelay', bypassOffset)
+      ? [{ block: 'soloDelay' as const, title: 'Solo Delay' }]
+      : []),
   ])
-  const contourBase = $derived(
-    contourBases[
-      pending.cabinet?.[cabinetOffsets.contourPreset] ?? snapshot.patch.cabinet[cabinetOffsets.contourPreset]
-    ],
+  const cabinetFields = $derived(
+    visibleCabinetFields(model, snapshot.patch.cabinet, fieldsFor('cabinet'), pending.cabinet),
   )
-  const cabinetFields = $derived.by(() => {
-    const cabinet = fieldsFor('cabinet')
-    const contourOn =
-      (pending.cabinet?.[cabinetOffsets.contourSwitch] ?? snapshot.patch.cabinet[cabinetOffsets.contourSwitch]) === 1
-    return [
-      cabinetOffsets.resonance,
-      cabinetOffsets.contourSwitch,
-      // The Gen 3 has no preset to choose while Contour is off.
-      ...(model.family === 'gen3' && !contourOn ? [] : [cabinetOffsets.contourPreset]),
-      contourBase,
-      contourBase + 1,
-    ].flatMap((offset) => cabinet.filter((field) => field.offset === offset))
-  })
   const visibleFields = $derived.by(() => {
     const active = inspectedBlock ? fields.filter((field) => field.offset !== bypassOffset) : fields
     if (selected === 'assignments') return active.filter(({ offset }) => offset < 5 || offset >= footswitchOffset)
@@ -126,6 +106,10 @@
     return modelParameters(model, block, snapshot.patch[block])
   }
 
+  function byteIn(block: LiveBlock, offset: number) {
+    return pending[block]?.[offset] ?? snapshot.patch[block][offset]
+  }
+
   function valueIn(block: LiveBlock, field: Parameter) {
     return pending[block]?.[field.offset] ?? parameterValue(snapshot.patch[block], field)
   }
@@ -135,34 +119,21 @@
   }
 
   function enabledIn(block: BypassBlock) {
-    return (pending[block]?.[bypassOffset] ?? snapshot.patch[block][bypassOffset]) === 1
+    return byteIn(block, bypassOffset) === 1
   }
 
-  function isUtility(node: ChainNode): node is keyof typeof utilityNodes {
-    return Object.hasOwn(utilityNodes, node)
+  function typeName(id: ChainNode) {
+    if (id === 'ns') return 'Noise gate'
+    const bytes = snapshot.patch[id]
+    const field = modelParameters(model, id, bytes).find(({ offset }) => offset === modelOffset(id))
+    const type = field && parameterValue(bytes, field)
+    const name = field?.options?.find(({ value }) => value === type)?.label
+    return name ?? (id === 'amp' || hasEffectColors(id) ? `Type ${type}` : 'On')
   }
 
   function describe(id: ChainNode) {
-    const bytes = snapshot.patch[id]
-    const enabled = (pending[id]?.[bypassOffset] ?? bytes[bypassOffset]) === 1
-    if (isUtility(id)) {
-      const mode = modelParameters(model, id, bytes).find((field) => field.offset === 1)
-      const name = mode?.options?.find((option) => option.value === bytes[1])?.label ?? 'On'
-      return { ...utilityNodes[id], ...effectState(enabled, name) }
-    }
-    if (id === 'ns') {
-      return { label: 'Noise suppressor', short: 'NS', symbol: '⊣', ...effectState(enabled, 'Noise gate') }
-    }
-    const typeOffset = id === 'amp' ? 0 : 1
-    const field = modelParameters(model, id, bytes).find(({ offset }) => offset === typeOffset)!
-    const type = parameterValue(bytes, field)
-    const name = field.options?.find((item) => item.value === type)?.label ?? `Type ${type}`
-    const short = id === 'amp' ? 'Amp' : id === 'mod' ? 'Mod' : blocks[id].label
-    return { label: blocks[id].label, short, symbol: blocks[id].symbol, ...effectState(id === 'amp' || enabled, name) }
-  }
-
-  function effectState(enabled: boolean, name: string) {
-    return { enabled, state: enabled ? name : 'Bypassed' }
+    const enabled = id === 'amp' || enabledIn(id)
+    return { ...chainNodes[id], enabled, state: enabled ? typeName(id) : 'Bypassed' }
   }
 
   function startDrag(event: DragEvent, node: ChainNode) {
@@ -217,7 +188,7 @@
     </div>
   </div>
   {#if chain.length}
-    <ol class="chain live-chain" class:reordering={!!dragged} role="list">
+    <ol class="chain" class:reordering={!!dragged} role="list">
       {#each chain as node (node)}
         {@const item = describe(node)}
         <ChainTile
@@ -313,7 +284,9 @@
           <span>Effect</span>
           <select bind:value={assignmentEffect} disabled={busy}>
             {#each panelKnobTargets as target, index (target.label)}
-              <option value={index}>{target.label}</option>
+              {#if supportsPatchField(model, 'assignments', panelKnobOffset + index)}
+                <option value={index}>{target.label}</option>
+              {/if}
             {/each}
           </select>
         </label>

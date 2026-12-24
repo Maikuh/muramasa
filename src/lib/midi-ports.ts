@@ -24,6 +24,12 @@ export interface PortChoice {
   output: string
 }
 
+/** Port names from the last picked pair. */
+export interface RememberedPorts {
+  input: string
+  output: string
+}
+
 export type ChoosePorts = (request: PortRequest) => Promise<PortChoice | undefined>
 
 export class ConnectionCanceledError extends Error {
@@ -47,6 +53,18 @@ function editorPorts<T extends MIDIPort>(ports: T[]) {
   )
   const primary = named.filter((port) => !secondaryPortName.test(port.name ?? ''))
   return primary.length ? primary : named
+}
+
+/** The pair to preselect in the picker: remembered ports, then ones named for a Katana, then a matching pair. */
+export function suggestPorts({ inputs, outputs }: PortRequest, remembered?: RememberedPorts): PortChoice {
+  const byName = (list: MidiPortOption[], name?: string) => list.find((port) => port.name === name)?.id
+  const katana = (list: MidiPortOption[]) => list.find(({ name }) => /katana/i.test(name))?.id
+  const paired = inputs.find(({ name }) => outputs.some((port) => port.name === name))
+  return {
+    input: byName(inputs, remembered?.input) ?? katana(inputs) ?? paired?.id ?? inputs[0]?.id ?? '',
+    output:
+      byName(outputs, remembered?.output) ?? katana(outputs) ?? byName(outputs, paired?.name) ?? outputs[0]?.id ?? '',
+  }
 }
 
 export function usbUnavailableReason() {

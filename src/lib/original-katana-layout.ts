@@ -1,4 +1,5 @@
 // Patch defaults and field offsets observed in the MkII Tone Studio importer.
+import { patchImageLayout, patchImageLength } from './patch-image.ts'
 import type { PatchRegion } from './patch-image.ts'
 
 const modulationDefaults =
@@ -50,6 +51,10 @@ export function mkiiDefaultBytes(key: PatchRegion) {
     Number.parseInt(encoded.slice(index * 2, index * 2 + 2), 16),
   )
 }
+
+/** Bytes other families lack keep these defaults, so captured tones still load on a MkII. */
+export const mkiiDefaultImage = new Uint8Array(patchImageLength)
+for (const { key, base } of patchImageLayout) mkiiDefaultImage.set(mkiiDefaultBytes(key), base)
 
 // Each word is a field name in MkII byte order. A dash marks an unused byte.
 export const originalAmpFields = `

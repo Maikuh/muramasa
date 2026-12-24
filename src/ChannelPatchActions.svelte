@@ -9,7 +9,7 @@
   import { patchImageName } from './lib/patch-image.ts'
   import type { PatchImage } from './lib/patch-image.ts'
   import { exportTsl, importTsl } from './lib/tsl.ts'
-  import { capturedFromGen3 } from './lib/gen3-files.ts'
+  import { preferredTslFormat } from './lib/gen3-files.ts'
   import type { KatanaModel } from './lib/katana-model.ts'
   import Dialog from './Dialog.svelte'
   import ExperimentalConsent from './ExperimentalConsent.svelte'
@@ -90,8 +90,8 @@
       const image = await oncapture(slot)
       const patchName = patchImageName(image) || 'Untitled'
       const filename = `${channel} - ${patchName.replace(/[^\w .-]/g, '_')}.tsl`
-      const set = { id: channel, name: patchName, patches: [{ id: channel, image }] }
-      download(exportTsl(set, capturedFromGen3(image) ? 'gen3' : 'mkii'), filename)
+      const patches = [{ id: channel, image }]
+      download(exportTsl({ id: channel, name: patchName, patches }, preferredTslFormat(patches)), filename)
       report(`export:${slot}`, 'success', `Exported ${channel} as ${filename}.`)
     } catch (error) {
       report(`export:${slot}`, 'error', errorMessage(error, 'Could not export the patch.'))

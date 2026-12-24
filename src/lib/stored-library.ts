@@ -26,15 +26,9 @@ export function storedLibrary<T extends { id: string }>(
   codec = identity,
 ) {
   const watchers = new Set<() => void>()
+  let last: StoredLibrary<T> | undefined
 
-  function read(): StoredLibrary<T> {
-    let raw: string | null
-    try {
-      raw = localStorage.getItem(key)
-    } catch {
-      return { items: [], raw: undefined, invalid: 0 }
-    }
-    if (raw === null) return { items: [], raw, invalid: 0 }
+  function parse(raw: string): StoredLibrary<T> {
     try {
       const data: unknown = JSON.parse(raw)
       if (Array.isArray(data)) {
@@ -52,6 +46,19 @@ export function storedLibrary<T extends { id: string }>(
     return { items: [], raw, invalid: 1 }
   }
 
+  /** Parses the library only when the stored text changed, since every save makes its watchers read again. */
+  function read(): StoredLibrary<T> {
+    let raw: string | null
+    try {
+      raw = localStorage.getItem(key)
+    } catch {
+      return { items: [], raw: undefined, invalid: 0 }
+    }
+    if (raw === null) return { items: [], raw, invalid: 0 }
+    if (last?.raw !== raw) last = parse(raw)
+    return last
+  }
+
   async function save(current: StoredLibrary<T>, items: T[], recover = false): Promise<StoredLibrary<T>> {
     if (current.raw === undefined) throw new Error('Browser storage is unavailable.')
     if (current.invalid && !recover) throw new Error('Open the Library to recover unreadable saved data before saving.')
@@ -64,8 +71,10 @@ export function storedLibrary<T extends { id: string }>(
       } catch (error) {
         throw isQuotaError(error) ? new Error(storageFullMessage, { cause: error }) : error
       }
+      const saved: StoredLibrary<T> = { items, raw, invalid: 0 }
+      last = saved
       for (const changed of watchers) changed()
-      return { items, raw, invalid: 0 }
+      return saved
     })
   }
 

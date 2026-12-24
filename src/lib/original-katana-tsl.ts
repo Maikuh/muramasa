@@ -11,6 +11,8 @@ import {
 } from './original-katana-layout.ts'
 import { asciiPatchName, patchImageLayout } from './patch-image.ts'
 import type { PatchImage, PatchRegion } from './patch-image.ts'
+import { mkiiFileDevice, mkiiLiveSetRevision } from './mkii-files.ts'
+import { isDataByte } from './sysex.ts'
 import { hexByte } from './text.ts'
 
 interface OriginalPatch {
@@ -78,7 +80,7 @@ function convertOriginalPatch(patch: OriginalPatch, index: number) {
             ? Number(value)
             : NaN
       const byte = key === 'chain_ptn' ? chainPatterns[raw] : raw
-      if (!Number.isInteger(byte) || byte < 0 || byte > 127) {
+      if (!isDataByte(byte)) {
         throw new Error(`Original Katana patch ${index + 1} has an invalid ${key} value.`)
       }
       image[block][offset] = byte
@@ -126,5 +128,5 @@ export function convertOriginalTsl(source: Record<string, unknown>) {
     }
     return convertOriginalPatch(patch, index)
   })
-  return { name, device: 'KATANA MkII', formatRev: '0002', data: [patches] }
+  return { name, device: mkiiFileDevice, formatRev: mkiiLiveSetRevision, data: [patches] }
 }

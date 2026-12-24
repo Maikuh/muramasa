@@ -204,8 +204,7 @@
             Retry channel names
           </button>
         {/if}
-      {/if}
-      {#if !usb.session}
+      {:else}
         <p class="sidebar-note">Connect USB to see the amp’s stored channels.</p>
       {/if}
     </aside>
@@ -271,7 +270,7 @@
             <button
               class="button patch-refresh"
               onclick={usb.readPatch}
-              disabled={usb.busy || !usb.session}
+              disabled={usb.busy}
               title="Reload the current sound from the amp"
             >
               Refresh patch
@@ -290,11 +289,10 @@
                 />
               {/key}
             {/if}
-            {#if usb.snapshot && usb.session}
+            {#if usb.snapshot}
               <WriteCurrentPatch
                 model={usb.session.model}
                 source={usb.snapshot}
-                slots={usb.session.model.memorySlots}
                 names={usb.channelNames}
                 disabled={usb.busy || usb.needsRead}
                 onwrite={usb.writeCurrentPatch}
@@ -303,7 +301,7 @@
             {/if}
           </div>
         </div>
-        {#if usb.snapshot && usb.session}
+        {#if usb.snapshot}
           <LiveEditor
             model={usb.session.model}
             snapshot={usb.snapshot}

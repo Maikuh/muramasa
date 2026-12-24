@@ -14,15 +14,26 @@
   import { download } from './lib/download.ts'
   import { channels } from './lib/katana-model.ts'
   import type { KatanaModel } from './lib/katana-model.ts'
-  import { libraryId, liveSetLibrary } from './lib/live-sets.ts'
+  import {
+    addPatches,
+    libraryId,
+    liveSetLibrary,
+    movePatch,
+    moveSet,
+    removePatches,
+    renamePatch,
+    renameSet,
+    transferPatches,
+  } from './lib/live-sets.ts'
   import { LibraryConflictError } from './lib/stored-library.ts'
   import type { LiveSet } from './lib/live-sets.ts'
   import { memoryWriteKey } from './lib/notices.svelte.ts'
   import type { NoticeKind, Notices } from './lib/notices.svelte.ts'
-  import { patchImageName, renamePatchImage } from './lib/patch-image.ts'
+  import { patchImageName } from './lib/patch-image.ts'
   import type { PatchImage } from './lib/patch-image.ts'
-  import { exportTsl, importToneStudioBackup, importTsl } from './lib/tsl.ts'
-  import { capturedFromGen3 } from './lib/gen3-files.ts'
+  import { exportTsl, importToneStudioFile } from './lib/tsl.ts'
+  import { preferredTslFormat } from './lib/gen3-files.ts'
+  import type { TslFormat } from './lib/gen3-files.ts'
 
   interface Props {
     model?: KatanaModel
@@ -56,7 +67,7 @@
   let previewDialog: Dialog
   let previewImage = $state.raw<PatchImage>()
   let writeDialog: Dialog
-  let writeImage = $state<PatchImage>()
+  let writeImage = $state.raw<PatchImage>()
   let destination = $state(0)
   let backupPanel: AmpBackup
   const selected = $derived(sets.find(({ id }) => id === setId) ?? sets[0])
@@ -99,12 +110,6 @@
     return result
   }
 
-  function updateSet(current: LiveSet[], setId: string, update: (set: LiveSet) => LiveSet) {
-    if (!current.some(({ id }) => id === setId))
-      throw new Error('The Live Set was removed. Choose a set and try again.')
-    return current.map((set) => (set.id === setId ? update(set) : set))
-  }
-
   async function createSet(event: SubmitEvent) {
     event.preventDefault()
     const name = setName.trim()
@@ -133,11 +138,7 @@
         images.length === 1
           ? `Captured ${patchImageName(images[0]) || 'the patch'}.`
           : `Captured all ${count} amp memories.`
-      await persist(
-        (current) => updateSet(current, target, (set) => ({ ...set, patches: [...set.patches, ...patches] })),
-        message,
-        { additive: true, key: 'capture' },
-      )
+      await persist((current) => addPatches(current, target, patches), message, { additive: true, key: 'capture' })
     } catch (error) {
       report('capture', 'error', errorMessage(error, 'Could not capture the patch.'))
     }
@@ -153,75 +154,38 @@
     const target = renaming
     const name = nameDraft.trim()
     if (!target || !name || name === target.name) return
-    if (target.patchId) void renamePatch(target.patchId, name)
-    else void renameSet(name)
+    if (target.patchId) void submitPatchName(target.patchId, name)
+    else void submitSetName(name)
   }
 
-  async function renamePatch(patchId: string, name: string) {
-    if (!selected) return
-    const target = selected.id
-    const patch = selected.patches.find(({ id }) => id === patchId)
-    if (!patch) {
+  async function submitPatchName(patchId: string, name: string) {
+    const target = selected
+    if (!target) return
+    if (!target.patches.some(({ id }) => id === patchId)) {
       report('save', 'warning', 'The patch was removed. Choose a patch and try again.')
       return
     }
-    try {
-      const image = renamePatchImage(patch.image, name)
-      await persist(
-        (current) =>
-          updateSet(current, target, (set) => ({
-            ...set,
-            patches: set.patches.map((patch) =>
-              patch.id === patchId ? { ...patch, image: { ...patch.image, PatchName: image.PatchName } } : patch,
-            ),
-          })),
-        'Renamed the captured patch.',
-      )
-    } catch (error) {
-      report('save', 'error', errorMessage(error, 'Could not rename the patch.'))
-    }
+    await persist((current) => renamePatch(current, target.id, patchId, name), 'Renamed the captured patch.')
   }
 
-  async function renameSet(name: string) {
+  async function submitSetName(name: string) {
     const target = selected
     if (!target) return
-    await persist((current) => updateSet(current, target.id, (set) => ({ ...set, name })), 'Renamed the Live Set.')
+    await persist((current) => renameSet(current, target.id, name), 'Renamed the Live Set.')
   }
 
-  async function moveSet(direction: number) {
-    const target = selected?.id
+  async function reorderSet(direction: number) {
+    const target = selected
     if (!target) return
-    await persist(
-      (current) => {
-        const index = current.findIndex(({ id }) => id === target)
-        const destination = index + direction
-        if (index < 0 || destination < 0 || destination >= current.length) return current
-        const next = [...current]
-        const [set] = next.splice(index, 1)
-        next.splice(destination, 0, set)
-        return next
-      },
-      'Reordered the Live Sets.',
-      { kind: 'status' },
-    )
+    await persist((current) => moveSet(current, target.id, direction), 'Reordered the Live Sets.', { kind: 'status' })
   }
 
-  async function movePatch(patchId: string, position: number) {
-    const target = selected?.id
+  async function reorderPatch(patchId: string, position: number) {
+    const target = selected
     if (!target) return
-    await persist(
-      (current) =>
-        updateSet(current, target, (set) => {
-          const patches = [...set.patches]
-          const index = patches.findIndex(({ id }) => id === patchId)
-          if (index < 0 || position < 0 || position >= patches.length) return set
-          const [patch] = patches.splice(index, 1)
-          patches.splice(position, 0, patch)
-          return { ...set, patches }
-        }),
-      'Reordered the Live Set.',
-      { kind: 'status' },
-    )
+    await persist((current) => movePatch(current, target.id, patchId, position), 'Reordered the Live Set.', {
+      kind: 'status',
+    })
   }
 
   async function transfer(patchIds: string[], destination: string, copy: boolean) {
@@ -229,20 +193,12 @@
     const source = selected.id
     const patches = selected.patches.filter(({ id }) => patchIds.includes(id))
     if (!patches.length) return
-    const transferred = copy ? patches.map((patch) => ({ ...patch, id: libraryId() })) : patches
+    const copies = patches.map((patch) => ({ ...patch, id: libraryId() }))
     if (
       await persist(
         (current) =>
-          updateSet(current, destination, (set) => set).map((set) => {
-            if (set.id === destination) return { ...set, patches: [...set.patches, ...transferred] }
-            return set.id === source && !copy
-              ? {
-                  ...set,
-                  patches: set.patches.filter(({ id }) => !patchIds.includes(id)),
-                }
-              : set
-          }),
-        `${copy ? 'Copied' : 'Moved'} ${patches.length} ${patches.length === 1 ? 'patch' : 'patches'}.`,
+          copy ? addPatches(current, destination, copies) : transferPatches(current, source, destination, patches),
+        `${copy ? 'Copied' : 'Moved'} ${patchCount(patches.length)}.`,
       )
     ) {
       clearSelection(patchIds)
@@ -274,8 +230,8 @@
     return [
       { label: 'Rename set…', onselect: () => openRename(set.name) },
       ...(isGen3Set(set) ? [{ label: 'Export MkII .tsl', onselect: () => downloadTsl('mkii') }] : []),
-      ...(sets[0]?.id !== set.id ? [{ label: 'Move set up', onselect: () => void moveSet(-1) }] : []),
-      ...(sets.at(-1)?.id !== set.id ? [{ label: 'Move set down', onselect: () => void moveSet(1) }] : []),
+      ...(sets[0]?.id !== set.id ? [{ label: 'Move set up', onselect: () => void reorderSet(-1) }] : []),
+      ...(sets.at(-1)?.id !== set.id ? [{ label: 'Move set down', onselect: () => void reorderSet(1) }] : []),
       ...(connected && set.patches.length === memorySlots.length
         ? [
             {
@@ -295,9 +251,9 @@
   function patchItems(set: LiveSet, patchId: string, name: string, index: number): MenuItem[] {
     return [
       { label: 'Rename…', onselect: () => openRename(name, patchId) },
-      ...(index > 0 ? [{ label: 'Move up', onselect: () => void movePatch(patchId, index - 1) }] : []),
+      ...(index > 0 ? [{ label: 'Move up', onselect: () => void reorderPatch(patchId, index - 1) }] : []),
       ...(index < set.patches.length - 1
-        ? [{ label: 'Move down', onselect: () => void movePatch(patchId, index + 1) }]
+        ? [{ label: 'Move down', onselect: () => void reorderPatch(patchId, index + 1) }]
         : []),
       ...transferItems(set.id, [patchId]),
       { label: 'Remove…', danger: true, onselect: () => confirmRemove(name, [patchId]) },
@@ -318,17 +274,7 @@
     if (!removal) return
     const { setId, patchIds, name } = removal
     const removed = await persist(
-      (current) =>
-        patchIds
-          ? current.map((set) =>
-              set.id === setId
-                ? {
-                    ...set,
-                    patches: set.patches.filter(({ id }) => !patchIds.includes(id)),
-                  }
-                : set,
-            )
-          : current.filter(({ id }) => id !== setId),
+      (current) => (patchIds ? removePatches(current, setId, patchIds) : current.filter(({ id }) => id !== setId)),
       `Removed ${name}.`,
     )
     if (removed) clearSelection(patchIds ?? selection)
@@ -374,8 +320,7 @@
     if (!file) return
     input.value = ''
     try {
-      const importer = /\.alb$/i.test(file.name) ? importToneStudioBackup : importTsl
-      const set = importer(await readImportFile(file), file.name.replace(/\.(tsl|alb)$/i, ''))
+      const set = importToneStudioFile(await readImportFile(file), file.name)
       if (
         await persist((current) => [...current, set], `Imported ${set.patches.length} patches into ${set.name}.`, {
           additive: true,
@@ -388,15 +333,13 @@
     }
   }
 
-  // Gen 3 Tone Studio files keep every color, so tones captured from a Gen 3 export in that format by default.
-  const isGen3Set = (set: LiveSet) =>
-    set.patches.length > 0 && set.patches.every(({ image }) => capturedFromGen3(image))
+  const isGen3Set = (set: LiveSet) => preferredTslFormat(set.patches) === 'gen3'
 
-  function downloadTsl(format: 'mkii' | 'gen3' = selected && isGen3Set(selected) ? 'gen3' : 'mkii') {
+  function downloadTsl(format?: TslFormat) {
     if (!selected) return
     try {
       const filename = `${selected.name.replace(/[^\w .-]/g, '_')}.tsl`
-      download(exportTsl(selected, format), filename)
+      download(exportTsl(selected, format ?? preferredTslFormat(selected.patches)), filename)
       report('export', 'success', `Exported ${selected.name} as ${filename}.`)
     } catch (error) {
       report('export', 'error', errorMessage(error, 'Could not export the Live Set.'))

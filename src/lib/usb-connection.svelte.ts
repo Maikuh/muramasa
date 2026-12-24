@@ -1,13 +1,13 @@
-import { backupSettingTitles } from './amp-backup.ts'
 import type { BackupRestore } from './amp-backup.ts'
 import { KatanaSession } from './katana.ts'
 import { EditRejectedError } from './patch-io.ts'
 import type { Snapshot } from './katana.ts'
 import { ConnectionCanceledError, usbUnavailableReason } from './midi-ports.ts'
-import type { PortChoice, PortRequest } from './midi-ports.ts'
+import type { PortChoice, PortRequest, RememberedPorts } from './midi-ports.ts'
 import { channels } from './katana-model.ts'
 import { bypassOffset, controlNeedsFullPatch } from './mkii.ts'
 import type { BypassBlock, LiveBlock } from './mkii.ts'
+import { systemSectionTitles } from './system-settings.ts'
 import type { SystemSection, SystemSettings } from './system-settings.ts'
 import { patchImageName } from './patch-image.ts'
 import type { PatchImage } from './patch-image.ts'
@@ -27,11 +27,6 @@ function errorText(error: unknown) {
 }
 
 const portChoiceKey = 'muramasa.midi-ports.v1'
-
-interface RememberedPorts {
-  input: string
-  output: string
-}
 
 function readRememberedPorts(): RememberedPorts | undefined {
   try {
@@ -60,8 +55,8 @@ export type PendingPortRequest = PortRequest & {
 export class UsbConnection {
   readonly unavailable = usbUnavailableReason()
   session = $state<KatanaSession>()
-  snapshot = $state<Snapshot>()
-  settings = $state<SystemSettings>()
+  snapshot = $state.raw<Snapshot>()
+  settings = $state.raw<SystemSettings>()
   channelNames = $state<string[]>([])
   channelNamesStale = $state(false)
   busy = $state(false)
@@ -72,7 +67,7 @@ export class UsbConnection {
   /** The amp's current sound changed since it was last recalled or saved. */
   edited = $state(false)
   recalling = $state<number>()
-  portRequest = $state<PendingPortRequest>()
+  portRequest = $state.raw<PendingPortRequest>()
 
   readonly livePending = $derived.by(() => {
     const pending: Partial<Record<LiveBlock, Record<number, number>>> = {}
@@ -121,7 +116,6 @@ export class UsbConnection {
     this.notices.clear('connection')
     this.notices.clearStatus()
     let chosen: (RememberedPorts & { remembered: boolean }) | undefined
-    this.#rememberedChoice = undefined
     try {
       let connected: KatanaSession | undefined
       connected = await KatanaSession.connect(
@@ -144,7 +138,7 @@ export class UsbConnection {
             chosen = {
               input: name(request.inputs, choice.input),
               output: name(request.outputs, choice.output),
-              remembered: choice === this.#rememberedChoice,
+              remembered: choice.remembered,
             }
           }
           return choice
@@ -167,9 +161,7 @@ export class UsbConnection {
     }
   }
 
-  #rememberedChoice: PortChoice | undefined
-
-  #choosePorts(request: PortRequest) {
+  async #choosePorts(request: PortRequest): Promise<(PortChoice & { remembered: boolean }) | undefined> {
     const remembered = readRememberedPorts()
     const only = (ports: typeof request.inputs, name?: string) => {
       const matches = ports.filter((port) => port.name === name)
@@ -179,10 +171,9 @@ export class UsbConnection {
     const output = only(request.outputs, remembered?.output)
     // With several Katanas connected, only the user knows which one to edit, and their ports can share a name.
     if (request.reason === 'none' && input && output) {
-      this.#rememberedChoice = { input: input.id, output: output.id }
-      return Promise.resolve(this.#rememberedChoice)
+      return { input: input.id, output: output.id, remembered: true }
     }
-    return new Promise<PortChoice | undefined>((resolve) => {
+    const choice = await new Promise<PortChoice | undefined>((resolve) => {
       this.portRequest = {
         ...request,
         remembered,
@@ -192,6 +183,7 @@ export class UsbConnection {
         },
       }
     })
+    return choice && { ...choice, remembered: false }
   }
 
   end = () => {
@@ -311,7 +303,7 @@ export class UsbConnection {
             backup,
             names,
             (slot) => progress(`Verified ${channels[slot]}…`),
-            (section) => progress(`Verified ${backupSettingTitles[section]}…`),
+            (section) => progress(`Verified ${systemSectionTitles[section]}…`),
           )
         } finally {
           await this.#refreshActiveSlot(

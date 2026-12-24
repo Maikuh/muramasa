@@ -1,3 +1,5 @@
+import { isDataByte } from './sysex.ts'
+
 // Katana MkII patch regions in linear, seven-bit MIDI address order.
 // Panel positions and LED status are transient and are excluded from stored tones.
 export const patchImageLayout = [
@@ -37,6 +39,8 @@ export const gafcPatchLayout = [
   { key: 'CtrlAsgn', base: 1920, size: 8 },
 ] as const
 export const soloDelayLayout = { key: 'SoloDelay', base: 1946, size: 12 } as const
+export const gafcImageLayout = [...patchImageLayout, ...gafcPatchLayout] as const
+export const fullImageLayout = [...gafcImageLayout, soloDelayLayout] as const
 
 // Muramasa's own block: every Gen 3 patch block, packed, so Gen 3 tones keep all three colors.
 const gen3PatchKey = 'Gen3Patch' as const
@@ -54,11 +58,7 @@ export interface PatchImageRegion {
 }
 
 function validBytes(bytes: number[] | undefined, size: number) {
-  return (
-    Array.isArray(bytes) &&
-    bytes.length === size &&
-    Array.from(bytes).every((byte) => Number.isInteger(byte) && byte >= 0 && byte < 128)
-  )
+  return Array.isArray(bytes) && bytes.length === size && Array.from(bytes).every(isDataByte)
 }
 
 export function isPatchImage(value: unknown): value is PatchImage {

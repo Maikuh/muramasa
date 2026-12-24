@@ -8,7 +8,7 @@ export const gen3ModelId: ModelId = [1, 5, 7]
 // Identity replies name the device family after the Roland ID.
 const identityFamilies = { 0x33: 'boss', 0x07: 'gen3' } as const
 
-function isDataByte(byte: number) {
+export function isDataByte(byte: number) {
   return Number.isInteger(byte) && byte >= 0 && byte < 128
 }
 
@@ -21,6 +21,16 @@ export function pack7(value: number, width: number) {
     throw new RangeError('Value does not fit in this SysEx field.')
   }
   return Array.from({ length: width }, (_, index) => Math.floor(value / 128 ** (width - index - 1)) % 128)
+}
+
+export function packAddress(linear: number): Address {
+  const [first, second, third, fourth] = pack7(linear, 4)
+  return [first, second, third, fourth]
+}
+
+/** Linear offset held in an address's last two bytes. */
+export function pageOffset(address: Address) {
+  return address[2] * 128 + address[3]
 }
 
 function checksum(body: number[] | Uint8Array) {

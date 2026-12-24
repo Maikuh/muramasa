@@ -1,7 +1,7 @@
 import { gen3PatchAddress } from './gen3.ts'
 import type { KatanaFamily } from './katana-model.ts'
-import { patchAddress, systemAddress } from './parameter-codec.ts'
-import { pack7, unpack7 } from './sysex.ts'
+import { patchAddress } from './parameter-codec.ts'
+import { pack7, packAddress, unpack7 } from './sysex.ts'
 import type { Address } from './sysex.ts'
 
 /** Addresses and encodings that differ between Katana families but not the patch layout. */
@@ -29,7 +29,7 @@ const roland: Omit<FamilyProtocol, 'editorProtocol'> = {
   channelAddress,
   decodeChannel: unpack7,
   channelSelect: (slot) => ({ address: channelAddress, data: pack7(slot, 2) }),
-  systemAddress,
+  systemAddress: packAddress,
   patchAddress: rolandPatchAddress,
 }
 
@@ -42,10 +42,7 @@ export const familyProtocols: Record<KatanaFamily, FamilyProtocol> = {
     // Gen 3 reports the patch number in two 4-bit bytes.
     decodeChannel: (bytes) => bytes[0] * 16 + bytes[1],
     channelSelect: (slot) => ({ address: [0x7f, 0, 1, 0], data: [0, slot] }),
-    systemAddress: (offset) => {
-      const [, high, middle, low] = systemAddress(offset)
-      return [0x10, high, middle, low]
-    },
+    systemAddress: (offset) => packAddress(0x10 * 128 ** 3 + offset),
     patchAddress: gen3PatchAddress,
   },
 }

@@ -25,8 +25,9 @@ import {
   mk1PatchEnd,
   mk1Runs,
 } from './mk1.ts'
-import { gafcPatchLayout, patchImageLayout, patchImageLength, soloDelayLayout } from './patch-image.ts'
+import { fullImageLayout, gafcImageLayout, patchImageLayout, patchImageLength } from './patch-image.ts'
 import type { PatchImage, PatchImageRegion } from './patch-image.ts'
+import { pageOffset } from './sysex.ts'
 import type { Address } from './sysex.ts'
 
 const patchStatusStart = 848
@@ -39,8 +40,6 @@ export const patchReadRanges = [
   [0, 964],
   [1024, patchImageLength],
 ] as const
-const patchLayoutWithGafc = [...patchImageLayout, ...gafcPatchLayout]
-const artistPatchLayout = [...patchLayoutWithGafc, soloDelayLayout]
 
 /** The value was refused before anything was sent, so the amp still matches the last readback. */
 export class EditRejectedError extends Error {}
@@ -84,8 +83,8 @@ export interface PatchIO {
 }
 
 function modelLayout(model: KatanaModel): readonly PatchImageRegion[] {
-  if (model.artistControls) return artistPatchLayout
-  return model.gaFc ? patchLayoutWithGafc : patchImageLayout
+  if (model.artistControls) return fullImageLayout
+  return model.gaFc ? gafcImageLayout : patchImageLayout
 }
 
 class MkiiPatchIO implements PatchIO {
@@ -165,7 +164,7 @@ class MkiiPatchIO implements PatchIO {
   }
 
   temporaryOffset(address: Address): number | undefined {
-    const offset = address[2] * 128 + address[3]
+    const offset = pageOffset(address)
     const status = offset >= patchStatusStart && offset < patchStatusEnd
     return address[0] === 0x60 && address[1] === 0 && !status ? offset : undefined
   }
@@ -216,7 +215,7 @@ class Mk1PatchIO extends MkiiPatchIO {
   }
 
   override temporaryOffset(address: Address) {
-    return address[0] === 0x60 && address[1] === 0 ? address[2] * 128 + address[3] : undefined
+    return address[0] === 0x60 && address[1] === 0 ? pageOffset(address) : undefined
   }
 
   override reportedChanges(offset: number, data: Uint8Array) {
@@ -271,8 +270,8 @@ class Gen3PatchIO implements PatchIO {
   }
 
   /** Writes block by block. The name comes from the MkII name so renames apply. */
-  async writeImage(image: PatchImage, _current: PatchImage, slot?: number, guard?: () => Promise<void>) {
-    const current = (await this.readDevice(slot)).slice()
+  async writeImage(image: PatchImage, currentImage: PatchImage, slot?: number, guard?: () => Promise<void>) {
+    const current = gen3UnpackPatch(currentImage.Gen3Patch!)
     const desired = this.requireStorable(
       image.Gen3Patch ? gen3UnpackPatch(image.Gen3Patch) : gen3ApplyImage(current, image, this.layout),
     )

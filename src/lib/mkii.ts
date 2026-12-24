@@ -5,7 +5,7 @@ import type { KatanaModel } from './katana-model.ts'
 import { soloDelayLayout } from './patch-image.ts'
 import type { BlockId } from './blocks.ts'
 import { MAX_DELAY, MIN_DELAY } from './tempo.ts'
-import { db, dial, menu, options, signedDial, switchOptions } from './fields.ts'
+import { db, dial, menu, options, preDelay, semitones, signedDial, switchOptions } from './fields.ts'
 import type { Option, Parameter, Region } from './fields.ts'
 
 export type { Parameter, Region } from './fields.ts'
@@ -179,8 +179,8 @@ const delayFields = [
   dial('Direct mix', 7),
 ]
 
-export const cabinetOffsets = { contourSwitch: 0, contourPreset: 1, resonance: 45 } as const
-export const contourBases = [1178, 1186, 1194] as const
+const cabinetOffsets = { contourSwitch: 0, contourPreset: 1, resonance: 45 } as const
+const contourBases = [1178, 1186, 1194] as const
 const contourFields = contourBases.flatMap((offset) => [
   menu('Contour type', offset, options(['Type 1', 'Type 2', 'Type 3', 'Type 4'])),
   signedDial('Frequency shift', offset + 1),
@@ -223,8 +223,21 @@ const eqPositions = options(['Before amp', 'After amp'])
 const eqQ = options(['0.5', '1', '2', '4', '8', '16'])
 const eqFrequencies = options(centerFrequencies)
 
+const graphicBands = [
+  '31 Hz',
+  '62 Hz',
+  '125 Hz',
+  '250 Hz',
+  '500 Hz',
+  '1 kHz',
+  '2 kHz',
+  '4 kHz',
+  '8 kHz',
+  '16 kHz',
+  'Level',
+]
+
 export function eqBands(base: number): Parameter[] {
-  const bands = ['31 Hz', '62 Hz', '125 Hz', '250 Hz', '500 Hz', '1 kHz', '2 kHz', '4 kHz', '8 kHz', '16 kHz', 'Level']
   return [
     menu('Low cut', base + 2, lowCut),
     db('Low gain', base + 3, 20),
@@ -237,7 +250,7 @@ export function eqBands(base: number): Parameter[] {
     db('High gain', base + 10, 20),
     menu('High cut', base + 11, highCut),
     db('Level', base + 12, 20),
-    ...bands.map((label, index) => db(label, base + 13 + index, 12, 0.5)),
+    ...graphicBands.map((label, index) => db(label, base + 13 + index, 12, 0.5)),
   ]
 }
 
@@ -256,12 +269,7 @@ const pedalFields: Record<number, Parameter[]> = {
     menu('Wah type', 2, options(['Cry Wah', 'VO Wah', 'Fat Wah', 'Light Wah', '7-string Wah', 'Reso Wah'])),
     ...wahControls(3),
   ],
-  1: [
-    { label: 'Pitch', offset: 8, min: -24, max: 24, bias: 24, unit: 'semitones' },
-    dial('Pedal position', 9),
-    dial('Effect level', 10),
-    dial('Direct mix', 11),
-  ],
+  1: [semitones('Pitch', 8), dial('Pedal position', 9), dial('Effect level', 10), dial('Direct mix', 11)],
   2: wahControls(12),
 }
 const delayModulation = [dial('Modulation rate', 19), dial('Modulation depth', 20)]
@@ -338,7 +346,7 @@ export const regions = {
       dial('Drive', 2, 120),
       signedDial('Bottom', 3),
       signedDial('Tone', 4),
-      menu('Booster solo', 5, options(['Off', 'On'])),
+      menu('Booster solo', 5, switchOptions),
       dial('Solo level', 6),
       dial('Effect level', 7),
       dial('Direct mix', 8),
@@ -574,11 +582,7 @@ const modulationFields: Readonly<Record<number, Parameter[]>> = {
   ],
   2: [
     // Pedal Wah
-    dial('Pedal position', 17),
-    dial('Pedal minimum', 18),
-    dial('Pedal maximum', 19),
-    dial('Effect level', 20),
-    dial('Direct mix', 21),
+    ...wahControls(17),
     menu('Type', 16, options(['Cry Wah', 'VO WAH', 'Fat Wah', 'Light Wah', '7-string Wah', 'Reso Wah'])),
   ],
   3: [
@@ -621,20 +625,8 @@ const modulationFields: Readonly<Record<number, Parameter[]>> = {
     dial('Level', 32),
     menu('Type', 27, options(['BOSS Limiter', 'Rack 160D', 'Vintage Rack U'])),
   ],
-  6: [
-    // Graphic EQ
-    db('31 Hz', 33, 20),
-    db('62 Hz', 34, 20),
-    db('125 Hz', 35, 20),
-    db('250 Hz', 36, 20),
-    db('500 Hz', 37, 20),
-    db('1 kHz', 38, 20),
-    db('2 kHz', 39, 20),
-    db('4 kHz', 40, 20),
-    db('8 kHz', 41, 20),
-    db('16 kHz', 42, 20),
-    db('Level', 43, 20),
-  ],
+  // Graphic EQ
+  6: graphicBands.map((label, index) => db(label, 33 + index, 20)),
   7: [
     // Parametric EQ
     db('Low gain', 45, 20),
@@ -683,14 +675,14 @@ const modulationFields: Readonly<Record<number, Parameter[]>> = {
   15: [
     // Pitch Shifter
     menu('Voice 1 mode', 75, options(['Fast', 'Medium', 'Slow', 'Mono'])),
-    { label: 'Voice 1 pitch', offset: 76, min: -24, max: 24, bias: 24, unit: 'semitones' },
+    semitones('Voice 1 pitch', 76),
     signedDial('Voice 1 fine', 77),
-    { label: 'Voice 1 pre-delay', offset: 78, min: 0, max: 300, width: 2, unit: 'ms' },
+    preDelay('Voice 1 pre-delay', 78),
     dial('Voice 1 level', 80),
     menu('Voice 2 mode', 81, options(['Fast', 'Medium', 'Slow', 'Mono'])),
-    { label: 'Voice 2 pitch', offset: 82, min: -24, max: 24, bias: 24, unit: 'semitones' },
+    semitones('Voice 2 pitch', 82),
     signedDial('Voice 2 fine', 83),
-    { label: 'Voice 2 pre-delay', offset: 84, min: 0, max: 300, width: 2, unit: 'ms' },
+    preDelay('Voice 2 pre-delay', 84),
     dial('Voice 2 level', 86),
     dial('Voice 1 feedback', 87),
     dial('Direct mix', 88),
@@ -701,15 +693,15 @@ const modulationFields: Readonly<Record<number, Parameter[]>> = {
     menu('Voice', 89, voices),
     menu('Voice 1 harmony', 90, harmonies),
     dial('Voice 1 level', 93),
-    { label: 'Voice 1 pre-delay', offset: 91, min: 0, max: 300, width: 2, unit: 'ms' },
+    preDelay('Voice 1 pre-delay', 91),
     menu('Voice 2 harmony', 94, harmonies),
     dial('Voice 2 level', 97),
-    { label: 'Voice 2 pre-delay', offset: 95, min: 0, max: 300, width: 2, unit: 'ms' },
+    preDelay('Voice 2 pre-delay', 95),
     dial('Voice 1 feedback', 98),
     dial('Direct mix', 99),
     ...pitchClasses.flatMap((note, index) => [
-      { label: `Voice 1 ${note}`, offset: 100 + index, min: -24, max: 24, bias: 24, unit: 'semitones' },
-      { label: `Voice 2 ${note}`, offset: 112 + index, min: -24, max: 24, bias: 24, unit: 'semitones' },
+      semitones(`Voice 1 ${note}`, 100 + index),
+      semitones(`Voice 2 ${note}`, 112 + index),
     ]),
   ],
   18: [
@@ -842,14 +834,8 @@ const modulationFields: Readonly<Record<number, Parameter[]>> = {
     dial('Speed', 202),
     dial('Regeneration', 203),
   ],
-  37: [
-    // Wah 95E
-    dial('Pedal position', 204),
-    dial('Pedal minimum', 205),
-    dial('Pedal maximum', 206),
-    dial('Effect level', 207),
-    dial('Direct mix', 208),
-  ],
+  // Wah 95E
+  37: wahControls(204),
   38: [
     // DC-30
     dial('Chorus intensity', 211),
@@ -870,7 +856,7 @@ const modulationFields: Readonly<Record<number, Parameter[]>> = {
   40: [
     // Pedal Bend
     dial('Pedal position', 222),
-    { label: 'Pitch', offset: 221, min: -24, max: 24, bias: 24, unit: 'semitones' },
+    semitones('Pitch', 221),
     dial('Effect level', 223),
     dial('Direct mix', 224),
   ],
@@ -919,6 +905,26 @@ export function visibleModulationFields(
     default:
       return fields
   }
+}
+
+/** Cabinet and contour fields in display order, with only the selected contour preset's controls. */
+export function visibleCabinetFields(
+  model: KatanaModel,
+  bytes: Uint8Array,
+  fields: Parameter[],
+  draft?: Record<number, number>,
+) {
+  const value = (offset: number) => draft?.[offset] ?? bytes[offset]
+  const contourOn = value(cabinetOffsets.contourSwitch) === 1
+  const contourBase = contourBases[value(cabinetOffsets.contourPreset)]
+  return [
+    cabinetOffsets.resonance,
+    cabinetOffsets.contourSwitch,
+    // The Gen 3 has no preset to choose while Contour is off.
+    ...(model.family === 'gen3' && !contourOn ? [] : [cabinetOffsets.contourPreset]),
+    contourBase,
+    contourBase + 1,
+  ].flatMap((offset) => fields.filter((field) => field.offset === offset))
 }
 
 export function expressionLimitFields(

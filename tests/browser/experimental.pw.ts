@@ -34,3 +34,38 @@ for (const [family, model, patch] of [
     await expect(page.getByText(/and verified it on the amp\./)).toBeVisible()
   })
 }
+
+test('leaves blocks the original Katana lacks out of the signal chain', async ({ page }) => {
+  await page.addInitScript(installAmp, { family: 'mk1' as const })
+  await page.goto('/')
+  await page.getByRole('button', { name: 'Connect USB', exact: true }).click()
+  await page.getByRole('dialog', { name: 'Experimental support' }).getByRole('button', { name: 'Continue' }).click()
+
+  const chain = page.getByRole('region', { name: 'Signal chain' }).getByRole('list')
+  await expect(chain.getByText('EQ 1', { exact: true })).toBeVisible()
+  await expect(chain.getByText('Loop', { exact: true })).toBeVisible()
+  await expect(chain.getByText('EQ 2', { exact: true })).toHaveCount(0)
+  await expect(chain.getByText('Pedal FX', { exact: true })).toHaveCount(0)
+})
+
+test('offers only the assignments the original Katana has', async ({ page }) => {
+  await page.addInitScript(installAmp, { family: 'mk1' as const })
+  await page.goto('/')
+  await page.getByRole('button', { name: 'Connect USB', exact: true }).click()
+  await page.getByRole('dialog', { name: 'Experimental support' }).getByRole('button', { name: 'Continue' }).click()
+
+  await page.getByRole('button', { name: 'Assignments', exact: true }).click()
+  await expect(page.getByRole('combobox', { name: 'Control to configure' }).getByRole('option')).toHaveText([
+    'Panel knob',
+    'Expression pedal',
+    'GA-FC EXP 1',
+    'GA-FC EXP 2',
+  ])
+  const effect = page.getByRole('combobox', { name: 'Effect', exact: true })
+  await expect(effect.getByRole('option', { name: 'Pedal Bend' })).toHaveCount(0)
+  await effect.selectOption('Heavy Octave')
+  await expect(page.getByRole('combobox', { name: 'Knob parameter' }).getByRole('option')).toContainText([
+    '1-octave level',
+    '2-octave level',
+  ])
+})

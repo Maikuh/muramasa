@@ -49,12 +49,12 @@
   const routing = $derived(Array.from(snapshot.patch.routing, (_, offset) => byteIn('routing', offset)))
   const eq2Position = $derived(byteIn('eq2', eq2PositionOffset))
   const chain = $derived(
-    signalChain(routing, eq2Position).filter(
-      (node) => node !== 'loop' || supportsPatchField(model, 'loop', bypassOffset),
-    ),
+    signalChain(routing, eq2Position).filter((node) => supportsPatchField(model, node, bypassOffset)),
   )
   const fields = $derived(fieldsFor(selected))
-  const availableInputs = $derived(model.gaFc ? expressionInputs : expressionInputs.slice(0, 1))
+  const availableInputs = $derived(
+    expressionInputs.filter(({ parameter }) => supportsPatchField(model, 'assignments', parameter)),
+  )
   const gafcJackFields = $derived(
     selected === 'assignments'
       ? fields.filter(({ offset }) => offset >= gafcControlOffset && offset < footswitchOffset)
@@ -284,7 +284,9 @@
           <span>Effect</span>
           <select bind:value={assignmentEffect} disabled={busy}>
             {#each panelKnobTargets as target, index (target.label)}
-              <option value={index}>{target.label}</option>
+              {#if supportsPatchField(model, 'assignments', panelKnobOffset + index)}
+                <option value={index}>{target.label}</option>
+              {/if}
             {/each}
           </select>
         </label>

@@ -556,8 +556,8 @@ h1 {
 }
 .chain {
   display: grid;
-  grid-template-columns: repeat(7, minmax(0, 1fr));
-  gap: 13px;
+  grid-template-columns: repeat(12, minmax(0, 1fr));
+  gap: 7px;
 }
 .chain li {
   position: relative;
@@ -566,20 +566,20 @@ h1 {
   position: absolute;
   content: '';
   top: 50%;
-  right: -13px;
-  width: 13px;
+  right: -7px;
+  width: 7px;
   border-top: 1px solid #565f59;
 }
 .chain-tile {
   display: flex;
   flex-direction: column;
   justify-content: center;
-  block-size: 102px;
+  block-size: 88px;
   width: 100%;
   text-align: left;
   border: 1px solid var(--border);
   border-radius: 7px;
-  padding: 10px clamp(8px, 1.25vw, 15px);
+  padding: 10px 6px;
   background: var(--surface);
 }
 .chain-tile:hover {
@@ -718,13 +718,13 @@ h1 {
   white-space: nowrap;
 }
 .chain-label {
-  font-size: 0.875rem;
+  font-size: 0.79rem;
   font-weight: 660;
 }
 .chain-value {
   margin-top: 4px;
   color: var(--muted);
-  font-size: 0.75rem;
+  font-size: 0.69rem;
 }
 
 .inspector {
@@ -962,29 +962,9 @@ select {
   overflow: hidden;
   text-overflow: ellipsis;
 }
-.live-chain {
-  grid-template-columns: repeat(12, minmax(0, 1fr));
-  gap: 7px;
-}
-.live-chain li:not(:last-child)::after {
-  width: 7px;
-  right: -7px;
-}
-.live-chain .chain-tile {
-  block-size: 88px;
-  padding-inline: 6px;
-}
-.live-chain .chain-label {
-  font-size: 0.79rem;
-}
-.live-chain .chain-value {
-  font-size: 0.69rem;
-}
 .chain-actions {
   display: flex;
   align-items: center;
-}
-.chain-actions {
   flex-wrap: wrap;
   justify-content: flex-end;
   gap: 7px 13px;
@@ -1005,14 +985,14 @@ select {
   font: 700 1rem/1 var(--mono);
   color: var(--bright);
 }
-.live-chain button[draggable='true'] {
+.chain button[draggable='true'] {
   cursor: grab;
 }
-.live-chain button.dragging {
+.chain button.dragging {
   opacity: 0.64;
   cursor: grabbing;
 }
-.live-chain button.drop-target {
+.chain button.drop-target {
   border-color: var(--accent);
   outline: 1px dashed var(--accent);
   outline-offset: -4px;
@@ -1287,19 +1267,14 @@ dialog .page-actions {
     grid-template-columns: 172px 1fr auto;
   }
   .chain {
+    grid-template-columns: repeat(6, minmax(0, 1fr));
     gap: 8px;
   }
   .chain li:not(:last-child)::after {
     width: 8px;
     right: -8px;
   }
-  .chain-tile {
-    padding-inline: 8px;
-  }
-  .live-chain {
-    grid-template-columns: repeat(6, minmax(0, 1fr));
-  }
-  .live-chain li:nth-child(6)::after {
+  .chain li:nth-child(6)::after {
     display: none;
   }
 }
@@ -1332,7 +1307,6 @@ dialog .page-actions {
   }
   .sidebar .panel-channel {
     width: fit-content;
-    padding-inline: 10px;
   }
   .amp-banks {
     grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -1365,15 +1339,9 @@ dialog .page-actions {
     grid-column: 1 / -1;
     grid-row: 2;
   }
-  .connection-label {
-    display: none;
-  }
   .sidebar {
     padding: 7px 15px;
     gap: 3px 10px;
-  }
-  .sidebar-model {
-    padding-inline: 0;
   }
   .sidebar button {
     min-height: 34px;
@@ -1406,20 +1374,14 @@ dialog .page-actions {
   .chain li:nth-child(4n)::after {
     display: none;
   }
-  .live-chain li:nth-child(6):not(:last-child)::after {
+  .chain li:nth-child(6):not(:last-child)::after {
     display: block;
-  }
-  .live-chain {
-    grid-template-columns: repeat(4, minmax(0, 1fr));
   }
   .knob-control {
     font-size: 0.8rem;
   }
-  .chain .chain-tile {
+  .chain-tile {
     block-size: 86px;
-  }
-  .chain-label {
-    font-size: 0.8rem;
   }
   .chain-symbol {
     font-size: 1.2rem;

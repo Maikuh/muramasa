@@ -21,7 +21,7 @@ export interface KatanaModel {
   readonly family: KatanaFamily
   readonly name: string
   /** Model name in amp backups. Muramasa's own for Mk1 and Gen 3, since Tone Studio names neither model exactly. */
-  readonly backupName?: string
+  readonly backupName: string
   readonly memorySlots: readonly number[]
   readonly effectsLoop: boolean
   readonly gaFc: boolean
@@ -31,129 +31,50 @@ export interface KatanaModel {
 const eightMemories = [1, 2, 3, 4, 5, 6, 7, 8] as const
 const fourMemories = [1, 2, 5, 6] as const
 
-const mk1Models: Readonly<Partial<Record<number, KatanaModel>>> = {
-  0x00: {
-    family: 'mk1',
-    name: 'Katana-50',
-    backupName: 'KATANA-50 Mk1',
-    memorySlots: fourMemories,
-    effectsLoop: false,
-    gaFc: false,
-  },
-  0x01: {
-    family: 'mk1',
-    name: 'Katana-100',
-    backupName: 'KATANA-100 Mk1',
-    memorySlots: eightMemories,
-    effectsLoop: true,
-    gaFc: true,
-  },
-  0x02: {
-    family: 'mk1',
-    name: 'Katana-100/212',
-    backupName: 'KATANA-100/212 Mk1',
-    memorySlots: eightMemories,
-    effectsLoop: true,
-    gaFc: true,
-  },
-  0x03: {
-    family: 'mk1',
-    name: 'Katana-Head',
-    backupName: 'KATANA-HEAD Mk1',
-    memorySlots: eightMemories,
-    effectsLoop: true,
-    gaFc: true,
-  },
-  0x04: {
-    family: 'mk1',
-    name: 'Katana-Artist',
-    backupName: 'KATANA Artist Mk1',
-    memorySlots: eightMemories,
-    effectsLoop: true,
-    gaFc: true,
-  },
+function defineModel(
+  family: KatanaFamily,
+  name: string,
+  backupName: string,
+  memorySlots: readonly number[],
+  effectsLoop: boolean,
+  extra: Partial<KatanaModel> = {},
+): KatanaModel {
+  return { family, name, backupName, memorySlots, effectsLoop, gaFc: true, ...extra }
 }
 
-const mkiiModels: Readonly<Partial<Record<number, KatanaModel>>> = {
-  0x05: {
-    family: 'mkii',
-    name: 'Katana-50 MkII',
-    backupName: 'KATANA-50 Mk II',
-    memorySlots: fourMemories,
-    effectsLoop: false,
-    gaFc: false,
-  },
-  0x06: {
-    family: 'mkii',
-    name: 'Katana-100 MkII',
-    backupName: 'KATANA-100 Mk II',
-    memorySlots: eightMemories,
-    effectsLoop: true,
-    gaFc: true,
-  },
-  0x07: {
-    family: 'mkii',
-    name: 'Katana-100/212 MkII',
-    backupName: 'KATANA-100/212 Mk II',
-    memorySlots: eightMemories,
-    effectsLoop: true,
-    gaFc: true,
-  },
-  0x08: {
-    family: 'mkii',
-    name: 'Katana-Head MkII',
-    backupName: 'KATANA-HEAD Mk II',
-    memorySlots: eightMemories,
-    effectsLoop: true,
-    gaFc: true,
-  },
-  0x09: {
-    family: 'mkii',
-    name: 'Katana-Artist MkII',
-    backupName: 'KATANA Artist Mk II',
-    memorySlots: eightMemories,
-    effectsLoop: true,
-    gaFc: true,
-    artistControls: true,
-  },
-  0x0a: {
-    family: 'mkii',
-    name: 'Katana-50 MkII EX',
-    backupName: 'KATANA-50 Mk II EX',
-    memorySlots: eightMemories,
-    effectsLoop: false,
-    gaFc: true,
-  },
-  0x0b: {
-    family: 'mkii',
-    name: 'Katana-Artist MkII Head',
-    backupName: 'KATANA Artist Mk II HEAD',
-    memorySlots: eightMemories,
-    effectsLoop: true,
-    gaFc: true,
-    artistControls: true,
-  },
+type ModelTable = Readonly<Partial<Record<number, KatanaModel>>>
+
+const mk1Models: ModelTable = {
+  0x00: defineModel('mk1', 'Katana-50', 'KATANA-50 Mk1', fourMemories, false, { gaFc: false }),
+  0x01: defineModel('mk1', 'Katana-100', 'KATANA-100 Mk1', eightMemories, true),
+  0x02: defineModel('mk1', 'Katana-100/212', 'KATANA-100/212 Mk1', eightMemories, true),
+  0x03: defineModel('mk1', 'Katana-Head', 'KATANA-HEAD Mk1', eightMemories, true),
+  0x04: defineModel('mk1', 'Katana-Artist', 'KATANA Artist Mk1', eightMemories, true),
 }
 
-const gen3 = (name: string, memorySlots: readonly number[], effectsLoop: boolean, extra: Partial<KatanaModel> = {}) =>
-  ({
-    family: 'gen3',
-    name,
-    backupName: name.toUpperCase(),
-    memorySlots,
-    effectsLoop,
-    gaFc: true,
-    ...extra,
-  }) as KatanaModel
+const artist = { artistControls: true } as const
 
-const gen3Models: Readonly<Partial<Record<number, KatanaModel>>> = {
+const mkiiModels: ModelTable = {
+  0x05: defineModel('mkii', 'Katana-50 MkII', 'KATANA-50 Mk II', fourMemories, false, { gaFc: false }),
+  0x06: defineModel('mkii', 'Katana-100 MkII', 'KATANA-100 Mk II', eightMemories, true),
+  0x07: defineModel('mkii', 'Katana-100/212 MkII', 'KATANA-100/212 Mk II', eightMemories, true),
+  0x08: defineModel('mkii', 'Katana-Head MkII', 'KATANA-HEAD Mk II', eightMemories, true),
+  0x09: defineModel('mkii', 'Katana-Artist MkII', 'KATANA Artist Mk II', eightMemories, true, artist),
+  0x0a: defineModel('mkii', 'Katana-50 MkII EX', 'KATANA-50 Mk II EX', eightMemories, false),
+  0x0b: defineModel('mkii', 'Katana-Artist MkII Head', 'KATANA Artist Mk II HEAD', eightMemories, true, artist),
+}
+
+const gen3 = (name: string, memorySlots: readonly number[], effectsLoop: boolean, extra?: Partial<KatanaModel>) =>
+  defineModel('gen3', name, name.toUpperCase(), memorySlots, effectsLoop, extra)
+
+const gen3Models: ModelTable = {
   0x05: gen3('Katana-50 Gen 3', fourMemories, false, { gaFc: false }),
   0x06: gen3('Katana-100 Gen 3', eightMemories, true),
   0x07: gen3('Katana-100/212 Gen 3', eightMemories, true),
   0x08: gen3('Katana-Head Gen 3', eightMemories, true),
-  0x09: gen3('Katana-Artist Gen 3', eightMemories, true, { artistControls: true }),
+  0x09: gen3('Katana-Artist Gen 3', eightMemories, true, artist),
   0x0a: gen3('Katana-50 EX Gen 3', eightMemories, false),
-  0x0b: gen3('Katana-Artist Head Gen 3', eightMemories, true, { artistControls: true }),
+  0x0b: gen3('Katana-Artist Head Gen 3', eightMemories, true, artist),
 }
 
 export function katanaModel(code: number, family: 'boss' | 'gen3' = 'boss') {

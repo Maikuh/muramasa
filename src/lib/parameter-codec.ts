@@ -1,14 +1,9 @@
 import type { Parameter } from './mkii.ts'
-import { pack7, unpack7 } from './sysex.ts'
+import { pack7, packAddress, unpack7 } from './sysex.ts'
 import type { Address } from './sysex.ts'
 
 export function patchAddress(offset: number): Address {
-  const [, , page, byte] = systemAddress(offset)
-  return [0x60, 0, page, byte]
-}
-
-export function systemAddress(offset: number): Address {
-  return [0, Math.floor(offset / 128 ** 2), Math.floor(offset / 128) % 128, offset % 128]
+  return packAddress(0x60 * 128 ** 3 + offset)
 }
 
 export function parameterValue(bytes: Uint8Array, field: Parameter) {

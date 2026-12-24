@@ -34,6 +34,22 @@ export const menu = (label: string, offset: number, options: Option[]): Paramete
 export const options = (labels: string[]): Option[] =>
   labels.flatMap((label, value) => (label ? [{ label, value }] : []))
 export const signedDial = (label: string, offset: number): Parameter => ({ label, offset, min: -50, max: 50, bias: 50 })
+export const semitones = (label: string, offset: number): Parameter => ({
+  label,
+  offset,
+  min: -24,
+  max: 24,
+  bias: 24,
+  unit: 'semitones',
+})
+export const preDelay = (label: string, offset: number): Parameter => ({
+  label,
+  offset,
+  min: 0,
+  max: 300,
+  width: 2,
+  unit: 'ms',
+})
 export const switchOptions = options(['Off', 'On'])
 export const db = (label: string, offset: number, limit: number, step = 1): Parameter => ({
   label,
@@ -44,8 +60,6 @@ export const db = (label: string, offset: number, limit: number, step = 1): Para
   step,
   unit: 'dB',
 })
-
-export const valueOptions = (entries: [number, string][]) => entries.map(([value, label]) => ({ value, label }))
 
 export const oneOf = (values: readonly number[]) => (value: number) => values.includes(value)
 

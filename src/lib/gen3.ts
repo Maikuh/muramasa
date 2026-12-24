@@ -2,11 +2,12 @@
 // MkII patch offsets and Gen 3 patch offsets. Gen 3 keeps a parameter block per effect color, so
 // most effect offsets follow the colors selected in the patch.
 import { expressionInputs, expressionRanges } from './assignments.ts'
-import { oneOf, restrictField, valueOptions } from './fields.ts'
+import { dial, menu, oneOf, restrictField, switchOptions } from './fields.ts'
 import type { LiveBlock, Parameter } from './mkii.ts'
-import { mkiiDefaultBytes } from './original-katana-layout.ts'
-import { gafcPatchLayout, gen3PatchSize, patchImageLayout, patchImageLength, soloDelayLayout } from './patch-image.ts'
+import { mkiiDefaultImage } from './original-katana-layout.ts'
+import { fullImageLayout, gen3PatchSize, patchImageLayout, patchImageLength } from './patch-image.ts'
 import type { PatchImage, PatchImageRegion } from './patch-image.ts'
+import { packAddress, pageOffset } from './sysex.ts'
 import type { Address } from './sysex.ts'
 
 // Gen 3 patch blocks start every 256 bytes (0x200 in address form).
@@ -75,12 +76,11 @@ const expressionBlocks = [
   [73, 75, 77],
 ] as const
 // Where each effect's heel or toe value sits in its Gen 3 block. Wide values take four bytes.
-const expressionLimitOffsets = expressionRanges.map((_, effect) => {
-  if (effect < 3) return [0, 1, 5][effect]
-  if (effect <= 25) return 9 + effect - 3
-  if (effect === 26) return 35
-  if (effect <= 30) return 39 + effect - 27
-  return [43, 47, 48][effect - 31]
+let nextLimitOffset = 0
+const expressionLimitOffsets = expressionRanges.map(({ width }) => {
+  const offset = nextLimitOffset
+  nextLimitOffset += width === 2 ? 4 : 1
+  return offset
 })
 
 // Gen 3 orders each effect's assignable parameters differently. Indexed by Gen 3 value: MkII value.
@@ -245,13 +245,11 @@ export function gen3UnpackPatch(packed: readonly number[]) {
   return device
 }
 
-const toneLayout = [...patchImageLayout, ...gafcPatchLayout, soloDelayLayout]
-
 /** A patch image from Gen 3 patch bytes, keeping every Gen 3 block alongside the MkII translation. */
 export function gen3PatchImage(device: Uint8Array): PatchImage {
   const translated = gen3Image(device)
   const image = { Gen3Patch: gen3PackPatch(device) } as PatchImage
-  for (const { key, base, size } of toneLayout) image[key] = Array.from(translated.subarray(base, base + size))
+  for (const { key, base, size } of fullImageLayout) image[key] = Array.from(translated.subarray(base, base + size))
   return image
 }
 
@@ -302,14 +300,10 @@ function fromNibbles(bytes: ArrayLike<number>) {
   return ((bytes[0] & 15) << 12) | ((bytes[1] & 15) << 8) | ((bytes[2] & 15) << 4) | (bytes[3] & 15)
 }
 
-// Bytes the Gen 3 lacks keep MkII defaults, so captured tones still load on a MkII.
-const defaultImage = new Uint8Array(patchImageLength)
-for (const { key, base } of patchImageLayout) defaultImage.set(mkiiDefaultBytes(key), base)
-
 /** A MkII patch image from Gen 3 patch bytes at Gen 3 offset 0. Only bytes read are meaningful. */
 export function gen3Image(device: Uint8Array) {
   const colors = gen3Colors(device)
-  const image = defaultImage.slice()
+  const image = mkiiDefaultImage.slice()
   for (const link of links.values()) {
     const offset = deviceOffset(link, colors)
     if (wideOffsets.has(link.image)) {
@@ -454,47 +448,19 @@ export function gen3ImageChanges(offset: number, data: Uint8Array, device: Uint8
 
 /** Gen 3 address of a patch offset. Channel `slot` is stored as PATCH(slot + 1). */
 export function gen3PatchAddress(offset: number, slot?: number): Address {
-  const linear = 0x20 * 128 ** 3 + (slot === undefined ? 0 : (slot + 1) * 16 * 128 ** 2) + offset
-  return [
-    Math.floor(linear / 128 ** 3),
-    Math.floor(linear / 128 ** 2) % 128,
-    Math.floor(linear / 128) % 128,
-    linear % 128,
-  ]
+  return packAddress(0x20 * 128 ** 3 + (slot === undefined ? 0 : (slot + 1) * 16 * 128 ** 2) + offset)
 }
 
 /** Gen 3 patch offset of an address in the temporary patch, if it is one. */
 export function gen3TemporaryOffset(address: Address) {
   if (address[0] !== 0x20 || address[1] >= 16) return undefined
-  return address[1] * 128 ** 2 + address[2] * 128 + address[3]
+  return address[1] * 128 ** 2 + pageOffset(address)
 }
-
-const gen3AmpTypes = valueOptions([
-  [1, 'Acoustic'],
-  [8, 'Clean'],
-  [11, 'Crunch'],
-  [24, 'Lead'],
-  [23, 'Brown'],
-  [28, 'Acoustic variation'],
-  [29, 'Clean variation'],
-  [30, 'Crunch variation'],
-  [31, 'Lead variation'],
-  [32, 'Brown variation'],
-])
 
 /** Gen 3 fields with no MkII counterpart. */
 export const gen3AmpFields: Parameter[] = [
-  { label: 'Resonance', offset: gen3AmpOffsets.resonance, min: 0, max: 100 },
-  {
-    label: 'Power amp variation',
-    offset: gen3AmpOffsets.powerAmpVariation,
-    min: 0,
-    max: 1,
-    options: valueOptions([
-      [0, 'Off'],
-      [1, 'On'],
-    ]),
-  },
+  dial('Resonance', gen3AmpOffsets.resonance),
+  menu('Power amp variation', gen3AmpOffsets.powerAmpVariation, switchOptions),
 ]
 
 const colorTypeTables: Readonly<Record<number, readonly number[]>> = {
@@ -506,19 +472,26 @@ const colorTypeTables: Readonly<Record<number, readonly number[]>> = {
   15: delayTypes,
 }
 
+const blockTypeTables: Partial<Record<LiveBlock, readonly number[]>> = {
+  boost: boostTypes,
+  mod: effectTypes,
+  fx: effectTypes,
+  delay1: delayTypes,
+  delay2: delayTypes,
+  reverb: reverbTypes,
+}
+
 /** The MkII field as the Gen 3 offers it. */
 export function gen3Field(block: LiveBlock, field: Parameter): Parameter {
   const { offset } = field
   if (block === 'amp' && offset === 1) return { ...field, max: maxAmpGain }
   if (!field.options) return field
-  if (block === 'amp' && offset === 0) return { ...field, max: 32, options: gen3AmpTypes }
-  if (block === 'boost' && offset === 1) return restrictField(field, oneOf(boostTypes))
-  if ((block === 'mod' || block === 'fx') && offset === 1) return restrictField(field, oneOf(effectTypes))
-  if ((block === 'delay1' || block === 'delay2') && offset === 1) return restrictField(field, oneOf(delayTypes))
-  if (block === 'reverb' && offset === 1) return restrictField(field, oneOf(reverbTypes), { 2: 'Hall' })
-  if (block === 'colors') {
-    const table = colorTypeTables[offset - (offset % 3)]
-    if (offset < 18 && table) return restrictField(field, oneOf(table), table === reverbTypes ? { 2: 'Hall' } : {})
+  if (block === 'amp' && offset === 0) {
+    const stock = field.options.filter(({ group }) => group === 'Stock')
+    return { ...field, max: 32, options: stock.map(({ value, label }) => ({ value, label })) }
   }
+  const table =
+    block === 'colors' ? colorTypeTables[offset - (offset % 3)] : offset === 1 ? blockTypeTables[block] : undefined
+  if (table) return restrictField(field, oneOf(table), table === reverbTypes ? { 2: 'Hall' } : {})
   return field
 }

@@ -2,7 +2,6 @@
   export interface MenuItem {
     label: string
     onselect: () => void
-    disabled?: boolean
     danger?: boolean
     group?: string
   }
@@ -21,6 +20,8 @@
   let trigger: HTMLButtonElement
   let menu: HTMLDivElement
   let expanded = $state(false)
+  // Items render on first open and then stay, so the closing fade still has content.
+  let opened = $state(false)
   let enterOnOpen = false
   // Consecutive items with the same group share one labelled section, in the order given.
   const sections = $derived(
@@ -32,12 +33,12 @@
     }, []),
   )
 
-  function enabledItems() {
-    return [...menu.querySelectorAll<HTMLButtonElement>('[role="menuitem"]:not(:disabled)')]
+  function menuItems() {
+    return [...menu.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')]
   }
 
   function focusItem(index: number) {
-    const list = enabledItems()
+    const list = menuItems()
     if (list.length) list[(index + list.length) % list.length].focus({ preventScroll: true })
   }
 
@@ -73,7 +74,7 @@
   }
 
   function menuKey(event: KeyboardEvent) {
-    const list = enabledItems()
+    const list = menuItems()
     const current = list.indexOf(document.activeElement as HTMLButtonElement)
     if (event.key === 'Tab') menu.hidePopover()
     else if (event.key === 'Escape') {
@@ -93,7 +94,6 @@
   }
 
   function choose(item: MenuItem) {
-    if (item.disabled) return
     close()
     item.onselect()
   }
@@ -116,40 +116,43 @@
 >
   {label}
 </button>
-<div bind:this={menu} id={`${id}-menu`} class="menu" popover="auto" ontoggle={toggled}>
+{#snippet itemButtons(list: MenuItem[])}
+  {#each list as item, index (index)}
+    <button
+      type="button"
+      role="menuitem"
+      class:danger={item.danger}
+      onpointermove={(event) => event.currentTarget.focus({ preventScroll: true })}
+      onclick={() => choose(item)}
+    >
+      {item.label}
+    </button>
+  {/each}
+{/snippet}
+
+<div
+  bind:this={menu}
+  id={`${id}-menu`}
+  class="menu"
+  popover="auto"
+  onbeforetoggle={(event) => {
+    if (event.newState === 'open') opened = true
+  }}
+  ontoggle={toggled}
+>
   <div role="menu" tabindex="-1" aria-labelledby={`${id}-trigger`} onkeydown={menuKey}>
-    {#each sections as section, index (index)}
-      {#if index > 0}<hr aria-hidden="true" />{/if}
-      {#if section.group}
-        <div role="group" aria-labelledby={`${id}-group-${index}`}>
-          <span class="menu-group-label" id={`${id}-group-${index}`}>{section.group}</span>
-          {#each section.items as item, itemIndex (itemIndex)}
-            <button
-              type="button"
-              role="menuitem"
-              class:danger={item.danger}
-              disabled={item.disabled}
-              onpointermove={(event) => event.currentTarget.focus({ preventScroll: true })}
-              onclick={() => choose(item)}
-            >
-              {item.label}
-            </button>
-          {/each}
-        </div>
-      {:else}
-        {#each section.items as item, itemIndex (itemIndex)}
-          <button
-            type="button"
-            role="menuitem"
-            class:danger={item.danger}
-            disabled={item.disabled}
-            onpointermove={(event) => event.currentTarget.focus({ preventScroll: true })}
-            onclick={() => choose(item)}
-          >
-            {item.label}
-          </button>
-        {/each}
-      {/if}
-    {/each}
+    {#if opened}
+      {#each sections as section, index (index)}
+        {#if index > 0}<hr aria-hidden="true" />{/if}
+        {#if section.group}
+          <div role="group" aria-labelledby={`${id}-group-${index}`}>
+            <span class="menu-group-label" id={`${id}-group-${index}`}>{section.group}</span>
+            {@render itemButtons(section.items)}
+          </div>
+        {:else}
+          {@render itemButtons(section.items)}
+        {/if}
+      {/each}
+    {/if}
   </div>
 </div>

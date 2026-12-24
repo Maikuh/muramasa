@@ -13,7 +13,6 @@
   let {
     model,
     source,
-    slots,
     names,
     disabled,
     onwrite,
@@ -21,7 +20,6 @@
   }: {
     model: KatanaModel
     source: Snapshot
-    slots: readonly number[]
     names: string[]
     disabled: boolean
     onwrite: (sourceSlot: number, slot: number, name: string, expectedName: string) => Promise<void>
@@ -38,7 +36,7 @@
   function open() {
     if (disabled) return
     sourceSlot = source.slot
-    destination = slots.includes(sourceSlot) ? sourceSlot : 0
+    destination = model.memorySlots.includes(sourceSlot) ? sourceSlot : 0
     destinationNames = [...names]
     name = asciiPatchName(source.name.trim(), ' ').trim() || 'Untitled'
     dialog.show({ focusCancel: true })
@@ -46,7 +44,7 @@
 
   async function write() {
     const slot = destination
-    if (disabled || !slots.includes(slot)) return
+    if (disabled || !model.memorySlots.includes(slot)) return
     if (source.slot !== sourceSlot) {
       report(
         memoryWriteKey(slot),
@@ -81,7 +79,7 @@
     <span>Destination channel</span>
     <select name="destination" bind:value={destination} required>
       <option value={0} disabled>Choose a channel</option>
-      {#each slots as slot (slot)}
+      {#each model.memorySlots as slot (slot)}
         <option value={slot}>{memoryChannelLabel(slot)} · {destinationNames[slot] || 'Memory'}</option>
       {/each}
     </select>

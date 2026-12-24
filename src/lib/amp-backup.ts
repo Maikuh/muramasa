@@ -1,11 +1,12 @@
-import { encodeGen3Patch, gen3FileDevice, gen3FileRevision } from './gen3-files.ts'
+import { encodeGen3Patch, exactModelKey, gen3FileDevice, gen3FileRevision } from './gen3-files.ts'
 import { katanaBackupModel, katanaModel } from './katana-model.ts'
 import type { KatanaFamily, KatanaModel } from './katana-model.ts'
-import { systemFields, systemRegion, systemRegions } from './system-settings.ts'
+import { mkiiBackupRevision, mkiiFileDevice } from './mkii-files.ts'
+import { systemFields, systemRegion, systemRegions, systemSections, systemSectionTitles } from './system-settings.ts'
 import { isParameterValue, parameterValue } from './parameter-codec.ts'
 import type { SystemSection } from './system-settings.ts'
 import type { PatchImage } from './patch-image.ts'
-import { hexByte, isHexByte } from './text.ts'
+import { hexByte, parseHexBytes } from './text.ts'
 import { encodeToneStudioPatch, readToneStudioBackup } from './tsl.ts'
 
 export const backupSystemLayout = [
@@ -19,8 +20,13 @@ export const backupSystemLayout = [
   { key: 'LineoutCustom', base: 0x90, size: 2 },
   { key: 'LineoutCustomSetting(1)', base: 0x92, size: 3 },
   { key: 'LineoutCustomSetting(2)', base: 0x98, size: 3 },
-  { key: 'GafcSetting', base: systemRegions.gafc.base, size: systemRegions.gafc.length },
-  { key: 'SysPwrAdj', base: systemRegions.powerControl.base, size: systemRegions.powerControl.length },
+  { key: 'GafcSetting', base: systemRegions.gafc.base, size: systemRegions.gafc.length, needs: 'gaFc' },
+  {
+    key: 'SysPwrAdj',
+    base: systemRegions.powerControl.base,
+    size: systemRegions.powerControl.length,
+    needs: 'artistControls',
+  },
 ] as const
 
 // Muramasa's own blocks for Mk1 amp-wide settings, stored alongside MkII-format patches.
@@ -47,32 +53,33 @@ const gen3BackupSystemLayout = [
   { key: 'LINEOUT(1)', base: 13 * 256, size: 5 },
   { key: 'LINEOUT(2)', base: 14 * 256, size: 5 },
   { key: 'POWERAMPIN', base: 15 * 256, size: 3 },
-  { key: 'POWERADJUST', base: 16 * 256, size: 1 },
-  { key: 'GAFC', base: 17 * 256, size: 5 },
+  { key: 'POWERADJUST', base: 16 * 256, size: 1, needs: 'artistControls' },
+  { key: 'GAFC', base: 17 * 256, size: 5, needs: 'gaFc' },
   { key: 'MIDI_COM', base: 18 * 256, size: 1 },
   { key: 'MIDI_CC', base: 19 * 256, size: 19 },
   { key: 'MIDI_PC', base: 20 * 256, size: 9 },
 ] as const
-// Tone Studio writes one model name for every Gen 3; Muramasa keeps the exact model alongside it.
 const gen3BackupModel = 'KATANA3'
-const exactModelKey = 'muramasaModel'
 
-export function backupLayout(model?: KatanaModel): readonly { key: BackupBlock; base: number; size: number }[] {
+interface BackupSystemRegion {
+  key: BackupBlock
+  base: number
+  size: number
+  /** The hardware the block belongs to. Amps without it don't have the block. */
+  needs?: 'gaFc' | 'artistControls'
+}
+
+export function backupLayout(model?: KatanaModel): readonly BackupSystemRegion[] {
   if (model?.family === 'gen3') return gen3BackupSystemLayout
   return model?.family === 'mk1' ? mk1BackupSystemLayout : backupSystemLayout
 }
 
-export const backupSettingTitles = {
-  globalEq: 'Global EQ',
-  lineOut: 'Line Out',
-  powerAmpIn: 'Power Amp In',
-  usbAudio: 'USB Audio',
-  midi: 'MIDI',
-  gafc: 'GA-FC function switches',
-  powerControl: 'Power Control',
-} satisfies Record<SystemSection, string>
-
-export const backupSettingSections = Object.keys(backupSettingTitles) as SystemSection[]
+/** The backup blocks this amp has. */
+export function capturedBackupLayout(model: KatanaModel) {
+  return backupLayout(model)
+    .filter(({ needs }) => !needs || model[needs])
+    .map((region) => (region.key === 'Midi' ? { ...region, size: systemRegion('midi', model).length } : region))
+}
 
 type BackupBlock = (
   | typeof backupSystemLayout
@@ -115,8 +122,8 @@ export function encodeAmpBackup(tones: (PatchImage | null)[], image: BackupSyste
   return JSON.stringify({
     system,
     userPatch,
-    formatRev: '0003',
-    device: 'KATANA MkII',
+    formatRev: mkiiBackupRevision,
+    device: mkiiFileDevice,
     model: model?.backupName ?? 'KATANA Mk II',
   })
 }
@@ -133,15 +140,14 @@ export function decodeAmpBackup(text: string): BackupRestore {
     if (key === 'Info') continue
     const raw = system[systemKey(key, sourceModel?.family)]
     if (raw === undefined) continue
-    if (!Array.isArray(raw) || !raw.slice(0, size).every(isHexByte)) {
-      throw new Error(`The backup has invalid ${key} settings.`)
-    }
-    raw.slice(0, size).forEach((byte, offset) => image.set(base + offset, Number.parseInt(byte, 16)))
+    const bytes = parseHexBytes(raw, size)
+    if (!bytes) throw new Error(`The backup has invalid ${key} settings.`)
+    bytes.forEach((byte, offset) => image.set(base + offset, byte))
   }
   // Earlier backups store the first global EQ in the common system block.
   if (
     (!sourceModel || sourceModel.family === 'mkii') &&
-    formatRev !== '0003' &&
+    formatRev !== mkiiBackupRevision &&
     !Object.hasOwn(system, 'System%SysEq(1)')
   ) {
     for (let offset = 0; offset < 24; offset++) {
@@ -152,7 +158,7 @@ export function decodeAmpBackup(text: string): BackupRestore {
 
   const settings: BackupSettings = {}
   const skipped: string[] = []
-  for (const section of backupSettingSections) {
+  for (const section of systemSections) {
     const { base } = systemRegion(section, sourceModel)
     const values: Record<number, number> = {}
     for (const field of systemFields(section, sourceModel)) {
@@ -160,7 +166,7 @@ export function decodeAmpBackup(text: string): BackupRestore {
       if (bytes.some((byte) => byte === undefined)) continue
       const value = parameterValue(Uint8Array.from(bytes as number[]), { ...field, offset: 0 })
       if (isParameterValue(field, value)) values[field.offset] = value
-      else skipped.push(`${backupSettingTitles[section]}: ${field.label}`)
+      else skipped.push(`${systemSectionTitles[section]}: ${field.label}`)
     }
     if (Object.keys(values).length) settings[section] = values
   }

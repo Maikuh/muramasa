@@ -7,11 +7,10 @@
     step?: number
     unit?: string
     disabled?: boolean
-    commitOnRelease?: boolean
     onupdate: (value: number) => void
   }
 
-  let { label, value, min, max, step = 1, unit, disabled = false, commitOnRelease = false, onupdate }: Props = $props()
+  let { label, value, min, max, step = 1, unit, disabled = false, onupdate }: Props = $props()
   const id = $props.id()
   let drag: { pointer: number; x: number; y: number; value: number } | undefined
   let preview = $state<number>()
@@ -32,9 +31,7 @@
     if (!drag || drag.pointer !== event.pointerId || disabled) return
     const travel = event.pointerType === 'touch' ? event.clientX - drag.x : drag.y - event.clientY
     const sensitivity = event.shiftKey ? 1800 : 180
-    const next = quantize(drag.value + (travel * (max - min)) / sensitivity)
-    if (commitOnRelease) preview = next
-    else onupdate(next)
+    preview = quantize(drag.value + (travel * (max - min)) / sensitivity)
   }
 
   function stop(event: PointerEvent) {

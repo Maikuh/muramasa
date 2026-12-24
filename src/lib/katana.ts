@@ -7,6 +7,7 @@ import {
   identityRequest,
   katanaIdentity,
   messageAddress,
+  pageOffset,
   parseData,
   requestData,
   setData,
@@ -25,11 +26,11 @@ import {
   regions,
   supportsPatchField,
 } from './mkii.ts'
-import { basicMidiLength, systemFields, systemRegion } from './system-settings.ts'
+import { systemFields, systemRegion, systemSections, systemSectionTitles } from './system-settings.ts'
 import { parameterBytes, parameterValue } from './parameter-codec.ts'
 import type { BypassBlock, LiveBlock, Parameter, Patch, Region } from './mkii.ts'
 import type { SystemSection, SystemSettings } from './system-settings.ts'
-import { backupLayout, backupSettingSections, backupSettingTitles } from './amp-backup.ts'
+import { capturedBackupLayout } from './amp-backup.ts'
 import type { BackupRestore, BackupSystemImage } from './amp-backup.ts'
 import { decodePatchName, isPatchImage, patchImageName, patchNameBytes } from './patch-image.ts'
 import type { PatchImage } from './patch-image.ts'
@@ -51,6 +52,8 @@ const recallEchoTimeoutMs = 400
 // The amp ignores requests for a moment after its push ends; one sent 143 ms later was answered.
 const recallSettleMs = 150
 
+const delay = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms))
+
 function inRange(message: Uint8Array, address: Address, size: number, modelId: ModelId) {
   const start = headerLength(modelId)
   const { address: received, size: length } = messageAddress(message, modelId)
@@ -63,7 +66,7 @@ function inRange(message: Uint8Array, address: Address, size: number, modelId: M
     received[1] !== address[1]
   )
     return false
-  const offset = received[2] * 128 + received[3] - (address[2] * 128 + address[3])
+  const offset = pageOffset(received) - pageOffset(address)
   return offset >= 0 && offset + length <= size
 }
 
@@ -132,12 +135,11 @@ function parameterEdits(fields: Parameter[], draft: Record<number, number>, prev
     .filter(({ field, value }) => parameterValue(previous, field) !== value)
 }
 
+function requireReadback(reply: Uint8Array, field: Parameter, value: number) {
+  if (parameterValue(reply, { ...field, offset: 0 }) !== value) throw new Error('The amp returned a different value.')
+}
+
 export class KatanaSession {
-  private readonly access: MIDIAccess
-  private readonly input: MIDIInput
-  private readonly output: MIDIOutput
-  private readonly disconnected: () => void
-  private readonly patchChanged?: PatchChanged
   private device?: number
   private modelId: ModelId = bossModelId
   private connectedModel?: KatanaModel
@@ -166,23 +168,18 @@ export class KatanaSession {
     return familyProtocols[this.model.family]
   }
 
-  private get channelAddress(): Address {
-    return [...this.protocol.channelAddress]
+  private get channelAddress() {
+    return this.protocol.channelAddress
   }
 
   private constructor(
-    access: MIDIAccess,
-    input: MIDIInput,
-    output: MIDIOutput,
-    disconnected: () => void,
-    patchChanged?: PatchChanged,
+    private readonly access: MIDIAccess,
+    private readonly input: MIDIInput,
+    private readonly output: MIDIOutput,
+    private readonly disconnected: () => void,
+    private readonly patchChanged?: PatchChanged,
     private readonly onSnapshotStart?: () => void,
   ) {
-    this.access = access
-    this.input = input
-    this.output = output
-    this.disconnected = disconnected
-    this.patchChanged = patchChanged
     input.addEventListener('midimessage', this.onMessage)
     access.addEventListener('statechange', this.onStateChange)
   }
@@ -277,7 +274,7 @@ export class KatanaSession {
   private enqueue<T>(operation: () => Promise<T>) {
     const result = this.queue.then(async () => {
       const quietMs = this.quietUntil - performance.now()
-      if (quietMs > 0) await new Promise<void>((resolve) => setTimeout(resolve, quietMs))
+      if (quietMs > 0) await delay(quietMs)
       if (this.closed) throw new Error('The Katana disconnected.')
       return operation()
     })
@@ -288,13 +285,17 @@ export class KatanaSession {
     return result
   }
 
+  private requireIdle() {
+    if (this.closed || this.pending) throw new Error('The MIDI connection is unavailable.')
+  }
+
   private exchange<T>(
     message: number[],
     match: (response: Uint8Array) => T | undefined,
     timeoutMs = 1200,
     request?: { address: Address; size: number },
   ) {
-    if (this.closed || this.pending) throw new Error('The MIDI connection is unavailable.')
+    this.requireIdle()
     return new Promise<T>((resolve, reject) => {
       const fail = (error: Error) => {
         clearTimeout(timer)
@@ -336,11 +337,15 @@ export class KatanaSession {
     return parseData(message, this.device!, address, size, this.modelId)
   }
 
-  /** A DT1 message's address and payload, if it is a valid one. */
-  private parseAny(message: Uint8Array) {
-    const { address, size } = messageAddress(message, this.modelId)
-    const data = size > 0 ? this.parse(message, address, size) : undefined
-    return data && { address, data }
+  /** The part of a long reply this message carries, at its offset from `address`. */
+  private replyChunk(message: Uint8Array, address: Address, size: number) {
+    if (!inRange(message, address, size, this.modelId)) return undefined
+    const received = messageAddress(message, this.modelId)
+    const data = this.parse(message, received.address, received.size)
+    if (!data) return undefined
+    const offset = pageOffset(received.address) - pageOffset(address)
+    // Smaller messages inside the range are edits made on the amp, not part of the reply.
+    return data.length === replyChunkSize || offset + data.length === size ? { offset, data } : undefined
   }
 
   private read(address: Address, size: number, timeoutMs?: number) {
@@ -359,8 +364,7 @@ export class KatanaSession {
 
   /** Reads a range into `bytes`, marking what arrived in `received`. Unanswered gaps stay unmarked. */
   private readRange(address: Address, bytes: Uint8Array, received: Uint8Array, timeoutMs = 1200) {
-    if (this.closed || this.pending) throw new Error('The MIDI connection is unavailable.')
-    const start = address[2] * 128 + address[3]
+    this.requireIdle()
     const size = bytes.length
     return new Promise<void>((resolve, reject) => {
       let count = 0
@@ -382,18 +386,13 @@ export class KatanaSession {
       this.pending = {
         reject: settle,
         receive: (message) => {
-          if (!inRange(message, address, size, this.modelId)) return false
-          const parsed = this.parseAny(message)
-          if (!parsed) return false
-          const { address: at, data } = parsed
-          const offset = at[2] * 128 + at[3] - start
-          const length = data.length
-          // Smaller messages inside the range are edits made on the amp, not part of this reply.
-          if (offset < next || (length !== replyChunkSize && offset + length !== size)) return false
+          const chunk = this.replyChunk(message, address, size)
+          if (!chunk || chunk.offset < next) return false
+          const { offset, data } = chunk
           bytes.set(data, offset)
-          received.fill(1, offset, offset + length)
-          count += length
-          next = offset + length
+          next = offset + data.length
+          received.fill(1, offset, next)
+          count += data.length
           if (count === size) settle()
           else wait(replyGapMs)
           return true
@@ -459,23 +458,17 @@ export class KatanaSession {
   }
 
   settings(): Promise<SystemSettings> {
-    return this.enqueue(async () => ({
-      globalEq: await this.readSystemRegion('globalEq'),
-      lineOut: await this.readSystemRegion('lineOut'),
-      powerAmpIn: await this.readSystemRegion('powerAmpIn'),
-      usbAudio: await this.readSystemRegion('usbAudio'),
-      midi: await this.readSystemRegion('midi'),
-      gafc: await this.readSystemRegion('gafc'),
-      powerControl: await this.readSystemRegion('powerControl'),
-    }))
+    return this.enqueue(async () => {
+      const settings = {} as SystemSettings
+      for (const section of systemSections) settings[section] = await this.readSystemRegion(section)
+      return settings
+    })
   }
 
   private readSystemRegion(section: SystemSection) {
     const region = systemRegion(section, this.model)
     if (!systemFields(section, this.model).length) return Promise.resolve(new Uint8Array())
-    const basicMidi = section === 'midi' && this.model.family === 'mkii' && !this.model.gaFc
-    const length = basicMidi ? basicMidiLength : region.length
-    return this.readRegion({ ...region, length }, this.system)
+    return this.readRegion(region, this.system)
   }
 
   private system: PatchReader = (offset, size) => this.read(this.systemAddress(offset), size)
@@ -486,7 +479,7 @@ export class KatanaSession {
 
   private async sendParameter(address: Address, bytes: number[], slot?: number) {
     const wait = this.lastParameterWrite + parameterWriteIntervalMs - performance.now()
-    if (wait > 0) await new Promise<void>((resolve) => setTimeout(resolve, Math.ceil(wait)))
+    if (wait > 0) await delay(Math.ceil(wait))
     if (this.closed) throw new Error('The Katana disconnected.')
     if (slot !== undefined) await this.requireChannel(slot)
     this.output.send(this.dataSet(address, bytes))
@@ -495,18 +488,12 @@ export class KatanaSession {
 
   private async writePatchParameter(offset: number, field: Parameter, bytes: number[], value: number, slot: number) {
     await this.patches.write(offset, bytes, undefined, slot)
-    const reply = await this.patches.read(offset, bytes.length)
-    if (parameterValue(reply, { ...field, offset: 0 }) !== value) {
-      throw new Error('The amp returned a different value.')
-    }
+    requireReadback(await this.patches.read(offset, bytes.length), field, value)
   }
 
-  private async writeParameter(address: Address, field: Parameter, bytes: number[], value: number, slot?: number) {
-    await this.sendParameter(address, bytes, slot)
-    const reply = await this.read(address, bytes.length)
-    if (parameterValue(reply, { ...field, offset: 0 }) !== value) {
-      throw new Error('The amp returned a different value.')
-    }
+  private async writeParameter(address: Address, field: Parameter, bytes: number[], value: number) {
+    await this.sendParameter(address, bytes)
+    requireReadback(await this.read(address, bytes.length), field, value)
   }
 
   applySettings(section: SystemSection, draft: Record<number, number>, expected: Uint8Array) {
@@ -554,11 +541,8 @@ export class KatanaSession {
   captureAmpBackup(onRead: (count: number) => void) {
     return this.enqueue(async () => {
       const system: BackupSystemImage = {}
-      for (const { key, base, size } of backupLayout(this.model)) {
-        if ((key === 'GafcSetting' || key === 'GAFC') && !this.model.gaFc) continue
-        if ((key === 'SysPwrAdj' || key === 'POWERADJUST') && !this.model.artistControls) continue
-        const length = key === 'Midi' && !this.model.gaFc ? basicMidiLength : size
-        system[key] = Array.from(await this.read(this.systemAddress(base), length))
+      for (const { key, base, size } of capturedBackupLayout(this.model)) {
+        system[key] = Array.from(await this.read(this.systemAddress(base), size))
       }
       const slots = [0, ...this.model.memorySlots]
       const tones = await this.readStoredTones(slots, onRead)
@@ -602,7 +586,7 @@ export class KatanaSession {
         }
       }
       const sections = []
-      for (const section of backupSettingSections) {
+      for (const section of systemSections) {
         const values = settings?.[section]
         if (!values) continue
         const region = systemRegion(section, this.model)
@@ -636,7 +620,7 @@ export class KatanaSession {
         } catch (error) {
           const reason = errorMessage(error, 'The settings write failed.')
           throw new Error(
-            `Restore stopped at ${backupSettingTitles[section]}. Verified memory slots: ${patches.length}. Verified settings sections: ${index}. Inspect the amp before retrying. ${reason}`,
+            `Restore stopped at ${systemSectionTitles[section]}. Verified memory slots: ${patches.length}. Verified settings sections: ${index}. Inspect the amp before retrying. ${reason}`,
             { cause: error },
           )
         }
@@ -645,12 +629,16 @@ export class KatanaSession {
     })
   }
 
+  private requireMemorySlot(slot: number) {
+    if (!this.model.memorySlots.includes(slot)) throw new Error('Select a stored channel on this Katana.')
+  }
+
   capturePatch(slot?: number) {
     return this.enqueue(async () => {
-      if (slot !== undefined && !this.model.memorySlots.includes(slot)) {
-        throw new Error('Select a stored channel on this Katana.')
+      if (slot !== undefined) {
+        this.requireMemorySlot(slot)
+        return this.patches.readImage(slot)
       }
-      if (slot !== undefined) return this.patches.readImage(slot)
       return this.readCurrentPatch()
     })
   }
@@ -670,7 +658,7 @@ export class KatanaSession {
   }
 
   async writeCurrentPatch(sourceSlot: number, slot: number, name: string, expectedName: string) {
-    if (!this.model.memorySlots.includes(slot)) throw new Error('Select a stored channel on this Katana.')
+    this.requireMemorySlot(slot)
     const PatchName = patchNameBytes(name)
     return this.enqueue(async () => {
       const image = await this.readCurrentPatch(sourceSlot)
@@ -679,12 +667,12 @@ export class KatanaSession {
   }
 
   async writeMemory(slot: number, image: PatchImage, expectedName: string) {
-    if (!this.model.memorySlots.includes(slot)) throw new Error('Select a stored channel on this Katana.')
+    this.requireMemorySlot(slot)
     return this.enqueue(() => this.writeStoredPatch(slot, image, expectedName))
   }
 
   async renameMemory(slot: number, name: string, expectedName: string) {
-    if (!this.model.memorySlots.includes(slot)) throw new Error('Select a stored channel on this Katana.')
+    this.requireMemorySlot(slot)
     const bytes = patchNameBytes(name)
     return this.enqueue(async () => {
       const address = this.patchImageAddress(0, slot)
@@ -817,7 +805,7 @@ export class KatanaSession {
     const retryUntil = sent + 1800
     let attempts = 0
     for (; attempts < 8 && performance.now() < retryUntil; attempts++) {
-      await new Promise<void>((resolve) => setTimeout(resolve, 50))
+      await delay(50)
       try {
         if ((await this.readChannel(150)) !== slot) continue
         // The first name request can be lost during the recall stream. Retry it promptly,
@@ -839,7 +827,7 @@ export class KatanaSession {
 
   /** Collects the PATCH NUM echo and the patch the amp pushes after a switch, as Tone Studio applies them. */
   private collectRecallStream(slot: number) {
-    if (this.closed || this.pending) throw new Error('The MIDI connection is unavailable.')
+    this.requireIdle()
     const patch = emptyPatchBuffer()
     const complete = () => patchReadRanges.every(([from, to]) => patch.received.subarray(from, to).every(Boolean))
     return new Promise<{ confirmedAt?: number; patch: PatchBuffer }>((resolve) => {
@@ -875,23 +863,17 @@ export class KatanaSession {
             wait(replyGapMs)
             return true
           }
-          const range = patchReadRanges.find(([from, to]) =>
-            inRange(message, this.patchImageAddress(from), to - from, this.modelId),
-          )
-          if (!range) return false
-          const [from, to] = range
-          const parsed = this.parseAny(message)
-          if (!parsed) return false
-          const { address: at, data } = parsed
-          const offset = at[2] * 128 + at[3]
-          const length = data.length
-          // Smaller messages inside the range are edits made on the amp, not part of the push.
-          if ((length !== replyChunkSize && offset + length !== to) || offset < from) return false
-          patch.bytes.set(data, offset)
-          patch.received.fill(1, offset, offset + length)
-          if (complete()) settle()
-          else wait(replyGapMs)
-          return true
+          for (const [from, to] of patchReadRanges) {
+            const chunk = this.replyChunk(message, this.patchImageAddress(from), to - from)
+            if (!chunk) continue
+            const offset = from + chunk.offset
+            patch.bytes.set(chunk.data, offset)
+            patch.received.fill(1, offset, offset + chunk.data.length)
+            if (complete()) settle()
+            else wait(replyGapMs)
+            return true
+          }
+          return false
         },
       }
     })

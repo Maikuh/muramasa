@@ -2,7 +2,8 @@
   import Dialog from './Dialog.svelte'
   import ExperimentalConsent from './ExperimentalConsent.svelte'
   import PatchWarnings from './PatchWarnings.svelte'
-  import { backupSettingSections, backupSettingTitles, decodeAmpBackup, encodeAmpBackup } from './lib/amp-backup.ts'
+  import { decodeAmpBackup, encodeAmpBackup } from './lib/amp-backup.ts'
+  import { systemSections, systemSectionTitles } from './lib/system-settings.ts'
   import type { AmpBackupImage, BackupRestore } from './lib/amp-backup.ts'
   import { download } from './lib/download.ts'
   import { readImportFile } from './lib/import-file.ts'
@@ -100,7 +101,7 @@
 
   function availableBackupSettings(source?: BackupRestore, amp?: KatanaModel) {
     if (source?.family && amp && source.family !== amp.family) return []
-    return backupSettingSections.filter((section) => {
+    return systemSections.filter((section) => {
       const values = source?.settings?.[section]
       return values && systemFields(section, amp).some(({ offset }) => Object.hasOwn(values, offset))
     })
@@ -165,7 +166,7 @@
     <p class="hint">Settings to overwrite</p>
     <ul class="restore-preview" aria-label="Amp settings to overwrite">
       {#each restoreSettings as section (section)}
-        <li>{backupSettingTitles[section]}</li>
+        <li>{systemSectionTitles[section]}</li>
       {/each}
     </ul>
   {/if}

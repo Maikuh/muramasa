@@ -2,27 +2,15 @@
   import { onMount } from 'svelte'
   import Dialog from './Dialog.svelte'
   import type { PendingPortRequest } from './lib/usb-connection.svelte.ts'
-  import type { MidiPortOption } from './lib/midi-ports.ts'
+  import { suggestPorts } from './lib/midi-ports.ts'
 
   let { request }: { request: PendingPortRequest } = $props()
   let dialog: Dialog
   let input = $state('')
   let output = $state('')
 
-  function suggestion(inputs: MidiPortOption[], outputs: MidiPortOption[]) {
-    const remembered = request.remembered
-    const byName = (list: MidiPortOption[], name?: string) => list.find((port) => port.name === name)?.id
-    const katana = (list: MidiPortOption[]) => list.find(({ name }) => /katana/i.test(name))?.id
-    const paired = inputs.find(({ name }) => outputs.some((port) => port.name === name))
-    return {
-      input: byName(inputs, remembered?.input) ?? katana(inputs) ?? paired?.id ?? inputs[0]?.id ?? '',
-      output:
-        byName(outputs, remembered?.output) ?? katana(outputs) ?? byName(outputs, paired?.name) ?? outputs[0]?.id ?? '',
-    }
-  }
-
   onMount(() => {
-    const chosen = suggestion(request.inputs, request.outputs)
+    const chosen = suggestPorts(request, request.remembered)
     input = chosen.input
     output = chosen.output
     dialog.show()

@@ -2,7 +2,7 @@ import type { KatanaModel } from './katana-model.ts'
 import { liveBlocks, modelParameters, parameters, regions } from './mkii.ts'
 import { isParameterValue, parameterValue } from './parameter-codec.ts'
 import type { LiveBlock } from './mkii.ts'
-import { gafcPatchLayout, patchImageLayout, soloDelayLayout } from './patch-image.ts'
+import { fullImageLayout } from './patch-image.ts'
 import type { PatchImage } from './patch-image.ts'
 
 const blockTitles: Record<LiveBlock, string> = {
@@ -31,7 +31,7 @@ const patchLength = 2048
 export function unsupportedPatchValues(image: PatchImage, model?: KatanaModel) {
   const bytes = new Uint8Array(patchLength)
   const known = new Uint8Array(patchLength)
-  for (const { key, base } of [...patchImageLayout, ...gafcPatchLayout, soloDelayLayout]) {
+  for (const { key, base } of fullImageLayout) {
     const data = image[key]
     if (!data) continue
     bytes.set(data, base)

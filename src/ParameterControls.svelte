@@ -54,7 +54,6 @@
         unit={field.unit}
         value={Math.max(field.min, Math.min(field.max, valueFor(field)))}
         {disabled}
-        commitOnRelease
         onupdate={(value) => onupdate(field.offset, value)}
       />
     {/each}

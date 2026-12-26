@@ -4,7 +4,7 @@ This comparison covers the Katana-100 MkII. Muramasa’s hardware-tested target 
 
 The [compatibility list](../README.md#compatibility) tracks checks for the other MkII models. The Katana-50 MkII uses two memories per bank. The 50 MkII EX uses four per bank. Both 50 variants omit the effects loop controls, and the standard 50 omits GA-FC assignments.
 
-Original Katana (Mk1) and Katana Gen 3 support is experimental. Muramasa edits both through the same MkII patch layout and hides choices the amp lacks, so the rows below apply where the amp has the control. Mk1 coverage is tested with simulated MIDI. Gen 3 coverage follows Gen 3 Tone Studio’s address map and has not been tested on hardware.
+Original Katana (Mk1) support is experimental. Muramasa edits Mk1 and Gen 3 amps through the same MkII patch layout and hides choices the amp lacks, so the rows below apply where the amp has the control. Mk1 coverage is tested with simulated MIDI. Gen 3 coverage follows Gen 3 Tone Studio’s address map, and a user confirmed it works on a Katana-50 Gen 3.
 
 **Available** means Muramasa supports the listed workflow. **Partial** means it covers some controls or steps. **Missing** means that workflow needs Tone Studio.
 
@@ -57,6 +57,6 @@ See the [ordered implementation plan](parity-plan.md) for the implementation ord
 
 | Feature                      | Muramasa                                                                                                                                                              |
 | ---------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Sneaky Amps                  | 21 additional models in the Amp type menu                                                                                                                             |
+| Sneaky Amps                  | 21 additional models in the MkII Amp type menu; none on Gen 3                                                                                                         |
 | Tap tempo and note divisions | One editor BPM with independent divisions for both delays. Use Set delay time to send the calculated value to the selected delay. Recall loads the stored delay times |
 | Offline use                  | Installable production app; Live Sets and patch files work without an amp                                                                                             |

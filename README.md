@@ -1,6 +1,6 @@
 # Muramasa – Editor for BOSS Katana
 
-Edit your Katana over USB from a browser. Muramasa is currently tested on the **Katana-100 MkII with firmware v2.00**. Support for the original Katana and Katana Gen 3 is experimental.
+Edit your Katana over USB from a browser. Muramasa is currently tested on the **Katana-100 MkII with firmware v2.00**. Katana Gen 3 is supported, with a Katana-50 Gen 3 confirmed working by a user. Support for the original Katana is experimental.
 
 Open the [GitHub Pages editor](https://maikuh.github.io/muramasa/) for tagged releases or [run the current checkout locally](#run-locally).
 
@@ -8,7 +8,7 @@ Open the [GitHub Pages editor](https://maikuh.github.io/muramasa/) for tagged re
 
 - Recall **Panel and all available amp memories**. Use **Write to amp** in the editor to save the sound you’re playing to a stored channel.
 - Edit the signal chain, switch blocks on and off, and set Green, Red, and Orange effect assignments.
-- Shape your tone with the stock amp voices, 21 Sneaky Amps, cabinet resonance and contour, and a noise suppressor.
+- Shape your tone with the stock amp voices, 21 Sneaky Amps (MkII; Gen 3 has none), cabinet resonance and contour, and a noise suppressor.
 - Tap a BPM and choose independent note divisions for **Delay 1 and Delay 2** across all eight delay types.
 - Edit both patch EQs, Amp Solo, the effects loop, Pedal FX, and expression and footswitch assignments, including GA-FC EX on compatible amps.
 - Configure **Global EQ**, **Line Out**, **Power Amp In**, USB audio, and MIDI in Amp settings.
@@ -19,17 +19,17 @@ See the [Tone Studio feature comparison](docs/tone-studio-parity.md) for coverag
 
 ## Compatibility
 
-| Amp                                     | USB editing                                                                                                       |
-| --------------------------------------- | ----------------------------------------------------------------------------------------------------------------- |
-| Katana-100 MkII, firmware v2.00         | Tested on hardware with eight memories                                                                            |
-| Katana-50 MkII                          | Four-memory layout, recall, and backup tested with simulated MIDI                                                 |
-| Katana-50 MkII EX                       | Eight-memory layout tested with simulated MIDI                                                                    |
-| Katana-Artist MkII and Artist MkII Head | Solo Delay and middle-position Power Control tested with simulated MIDI                                           |
-| Katana-100/212 MkII and Head MkII       | Recognized, pending hardware testing                                                                              |
-| MkII firmware other than v2.00          | Pending hardware testing                                                                                          |
-| Original Katana (Mk1)                   | Experimental. Editing, amp settings, and backup tested with simulated MIDI. Requires system program 4             |
-| Katana Gen 3                            | Experimental. Built from Tone Studio’s address map and not yet tested on hardware. Please report what you observe |
-| Other Katana families                   | Unsupported                                                                                                       |
+| Amp                                     | USB editing                                                                                           |
+| --------------------------------------- | ----------------------------------------------------------------------------------------------------- |
+| Katana-100 MkII, firmware v2.00         | Tested on hardware with eight memories                                                                |
+| Katana-50 MkII                          | Four-memory layout, recall, and backup tested with simulated MIDI                                     |
+| Katana-50 MkII EX                       | Eight-memory layout tested with simulated MIDI                                                        |
+| Katana-Artist MkII and Artist MkII Head | Solo Delay and middle-position Power Control tested with simulated MIDI                               |
+| Katana-100/212 MkII and Head MkII       | Recognized, pending hardware testing                                                                  |
+| MkII firmware other than v2.00          | Pending hardware testing                                                                              |
+| Original Katana (Mk1)                   | Experimental. Editing, amp settings, and backup tested with simulated MIDI. Requires system program 4 |
+| Katana Gen 3                            | Katana-50 Gen 3 confirmed working by a user. Other Gen 3 models use the same address map              |
+| Other Katana families                   | Unsupported                                                                                           |
 
 On an experimental amp, Muramasa shows a notice after connecting and asks you to confirm every write to amp memories and every restore. Download a backup first.
 

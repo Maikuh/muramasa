@@ -93,7 +93,7 @@ export function hasSlot(model: KatanaModel, slot: number) {
   return slot === 0 || model.memorySlots.includes(slot)
 }
 
-/** Families without hardware coverage. Writes to them ask for extra confirmation. */
+/** Families nobody has confirmed on a real amp. Writes to them ask for extra confirmation. */
 export function isExperimental(model: KatanaModel) {
-  return model.family !== 'mkii'
+  return model.family === 'mk1'
 }

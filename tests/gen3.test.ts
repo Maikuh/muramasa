@@ -61,6 +61,11 @@ test('Gen 3 hides MkII-only fields and choices', () => {
   const amp = modelParameters(katana100, 'amp', new Uint8Array(regions.amp.length))
   assert.equal(amp.find(({ offset }) => offset === 1)!.max, 100)
   assert.ok(amp.some(({ label }) => label === 'Power amp variation'))
+  // The Gen 3 has no Sneaky Amps, only its five voices and their variations.
+  assert.deepEqual(
+    amp.find(({ offset }) => offset === 0)!.options!.map(({ value }) => value),
+    [1, 8, 11, 24, 23, 28, 29, 30, 31, 32],
+  )
   const reverb = modelParameters(katana100, 'reverb', new Uint8Array(regions.reverb.length)).find(
     ({ offset }) => offset === 1,
   )!

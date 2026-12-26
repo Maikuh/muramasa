@@ -58,6 +58,7 @@
         step={field.step}
         unit={field.unit}
         hint={field.hint}
+        readout={field.readout}
         value={Math.max(field.min, Math.min(field.max, valueFor(field)))}
         {disabled}
         onupdate={(value) => onupdate(field.offset, value)}

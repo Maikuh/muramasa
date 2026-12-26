@@ -320,6 +320,14 @@ test('groups USB levels by stream and describes their direction', async ({ page 
   await expect(primary.getByRole('combobox', { name: 'USB loopback', exact: true })).toHaveAccessibleDescription(
     'Computer back to computer',
   )
+  const effectOutput = primary.getByRole('spinbutton', { name: 'Effect output value in %' })
+  await effectOutput.fill('200')
+  await effectOutput.press('Enter')
+  await expect(primary.getByText('Gain +6.0 dB')).toBeVisible()
+  await expect(primary.getByRole('slider', { name: 'Effect output' })).toHaveAttribute(
+    'aria-valuetext',
+    '200 %, Gain +6.0 dB',
+  )
 })
 
 test('returns to the start page when the amp is unplugged on Amp settings', async ({ page }) => {

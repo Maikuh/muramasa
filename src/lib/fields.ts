@@ -14,6 +14,7 @@ export interface Parameter {
   step?: number
   unit?: string
   hint?: string
+  readout?: (value: number) => string
   group?: string
   options?: Option[]
 }

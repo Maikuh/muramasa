@@ -34,9 +34,21 @@ const secondaryStream = 'Secondary stream (dry guitar)'
 const toComputer = 'Amp to computer'
 const toAmp = 'Computer to amp'
 type UsbControl = 'toEffects' | 'effectOutput' | 'mixLevel' | 'dryOutput' | 'loopback'
-const usbFields = (offsets: Record<UsbControl, number>): Parameter[] => [
+const usbOffsets: Record<UsbControl, number> = { toEffects: 1, effectOutput: 2, mixLevel: 3, dryOutput: 7, loopback: 6 }
+function percentGain(percent: number) {
+  if (percent === 0) return 'Silent'
+  const gain = 20 * Math.log10(percent / 100)
+  const sign = gain > 0 ? '+' : gain < 0 ? '−' : ''
+  return `Gain ${sign}${Math.abs(gain).toFixed(1)} dB`
+}
+const usbFields = (offsets: Record<UsbControl, number>, effectOutputReadout?: Parameter['readout']): Parameter[] => [
   { ...db('To effects', offsets.toEffects, 20), group: secondaryStream, hint: toAmp },
-  { ...usbPercent('Effect output', offsets.effectOutput), group: primaryStream, hint: toComputer },
+  {
+    ...usbPercent('Effect output', offsets.effectOutput),
+    group: primaryStream,
+    hint: toComputer,
+    readout: effectOutputReadout,
+  },
   { ...usbPercent('Mix level', offsets.mixLevel), group: primaryStream, hint: toAmp },
   { ...usbPercent('Dry output', offsets.dryOutput), group: secondaryStream, hint: toComputer },
   {
@@ -103,7 +115,8 @@ export const systemRegions = {
       [1, 3],
       [6, 2],
     ],
-    fields: usbFields({ toEffects: 1, effectOutput: 2, mixLevel: 3, dryOutput: 7, loopback: 6 }),
+    // The gain is measured only for Effect output on a MkII, so everything else shows a plain percentage.
+    fields: usbFields(usbOffsets, percentGain),
   },
   midi: {
     base: 2 * 128 ** 2,
@@ -173,7 +186,7 @@ const mk1SystemRegions: Partial<Record<SystemSection, Region>> = {
     length: 2,
     fields: [airFeel(0), menu('Cabinet resonance', 1, options(['Vintage', 'Modern', 'Deep']))],
   },
-  usbAudio: { ...systemRegions.usbAudio, base: 0x50 },
+  usbAudio: { ...systemRegions.usbAudio, base: 0x50, fields: usbFields(usbOffsets) },
   midi: {
     base: 2 * 128 ** 2,
     length: mk1MidiProgramOffset + midiTargets.length,

@@ -434,10 +434,8 @@
 <Dialog bind:this={experimentalDialog} title="Experimental support" cancel={false} confirm="Continue">
   {#if usb.session}
     <p>
-      Muramasa supports the {usb.session.model.name} experimentally.
-      {usb.session.model.family === 'gen3'
-        ? 'Its support follows Gen 3 Tone Studio’s address map and hasn’t been tested on an amp yet.'
-        : 'Its support has been tested with simulated MIDI, not on an amp.'}
+      Muramasa supports the {usb.session.model.name} experimentally. Its support has been tested with simulated MIDI, not
+      on an amp.
     </p>
     <p>
       Download a backup from <strong>Library → Amp backup</strong> before writing memories. Muramasa asks you to confirm each

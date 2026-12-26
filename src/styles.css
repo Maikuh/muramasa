@@ -1117,6 +1117,11 @@ select {
   color: var(--accent);
   font-variant-numeric: tabular-nums;
 }
+.control-hint {
+  color: var(--muted);
+  font-size: 0.75rem;
+  line-height: 1.3;
+}
 .hint {
   display: block;
   margin-top: 6px;
@@ -1487,6 +1492,15 @@ dialog .page-actions {
   inline-size: 34px;
   block-size: 34px;
   font-size: 16px;
+}
+.inspector-body > .inspector-subsection:first-child {
+  margin-block-start: 0;
+  padding-block-start: 0;
+  border-block-start: 0;
+}
+.inspector-subsection + .hint {
+  margin-block: 20px 0;
+  max-width: 70ch;
 }
 .inspector-subsection .control-grid:first-child,
 .inspector-subsection .parameter-selects + .control-grid {

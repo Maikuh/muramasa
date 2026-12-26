@@ -6,12 +6,14 @@
     max: number
     step?: number
     unit?: string
+    hint?: string
     disabled?: boolean
     onupdate: (value: number) => void
   }
 
-  let { label, value, min, max, step = 1, unit, disabled = false, onupdate }: Props = $props()
+  let { label, value, min, max, step = 1, unit, hint, disabled = false, onupdate }: Props = $props()
   const id = $props.id()
+  const hintId = $derived(hint ? `${id}-hint` : undefined)
   let drag: { pointer: number; x: number; y: number; value: number } | undefined
   let preview = $state<number>()
   let deferred = $state<number>()
@@ -77,6 +79,7 @@
       {step}
       value={displayValue}
       {disabled}
+      aria-describedby={hintId}
       aria-valuetext={unit ? `${displayValue} ${unit}` : undefined}
       oninput={(event) => onupdate(event.currentTarget.valueAsNumber)}
       onpointerdown={start}
@@ -93,6 +96,7 @@
       {step}
       value={displayValue}
       {disabled}
+      aria-describedby={hintId}
       aria-label={`${label} value${unit ? ` in ${unit}` : ''}`}
       onchange={(event) => enter(event.currentTarget)}
       onblur={(event) => enter(event.currentTarget)}
@@ -102,4 +106,5 @@
     />
     {#if unit}<small aria-hidden="true">{unit}</small>{/if}
   </span>
+  {#if hint}<small class="control-hint" id={hintId}>{hint}</small>{/if}
 </div>

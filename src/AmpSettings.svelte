@@ -58,6 +58,15 @@
   }
 </script>
 
+{#snippet controls(section: SystemSection, fields: Parameter[])}
+  <ParameterControls
+    {fields}
+    valueFor={(field) => valueFor(section, field)}
+    disabled={busy}
+    onupdate={(offset, value) => onedit(section, offset, value)}
+  />
+{/snippet}
+
 <nav class="settings-nav" aria-label="Amp settings sections">
   {#each visibleSections as id (id)}
     <a
@@ -71,17 +80,37 @@
 </nav>
 <div class="settings-sections">
   {#each visibleSections as id (id)}
+    {@const fields = visibleSystemFields(id, model, (offset) => displayByte(id, offset))}
+    {@const groups = [...new Set(fields.map((field) => field.group))]}
     <section class="inspector" id={`settings-${id}`} data-section={id} aria-labelledby={`settings-${id}-title`}>
       <div class="inspector-head">
         <h2 id={`settings-${id}-title`} tabindex="-1">{systemSectionTitles[id]}</h2>
       </div>
       <div class="inspector-body">
-        <ParameterControls
-          fields={visibleSystemFields(id, model, (offset) => displayByte(id, offset))}
-          valueFor={(field) => valueFor(id, field)}
-          disabled={busy}
-          onupdate={(offset, value) => onedit(id, offset, value)}
-        />
+        {#each groups as group, index (group)}
+          {#if group}
+            {@const titleId = `settings-${id}-group-${index}`}
+            <section class="inspector-subsection" aria-labelledby={titleId}>
+              <div class="subsection-head"><h3 id={titleId}>{group}</h3></div>
+              {@render controls(
+                id,
+                fields.filter((field) => field.group === group),
+              )}
+            </section>
+          {:else}
+            {@render controls(
+              id,
+              fields.filter((field) => !field.group),
+            )}
+          {/if}
+        {/each}
+        {#if id === 'usbAudio'}
+          <p class="hint">
+            Effect output sets the recording level of the processed sound. If 200% is still too quiet, add gain or
+            normalize the track in your recording software, or raise the Global EQ level. Global EQ can also change the
+            speaker volume and cause clipping.
+          </p>
+        {/if}
       </div>
     </section>
   {/each}

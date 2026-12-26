@@ -13,6 +13,8 @@ export interface Parameter {
   bias?: number
   step?: number
   unit?: string
+  hint?: string
+  group?: string
   options?: Option[]
 }
 

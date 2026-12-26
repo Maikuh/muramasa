@@ -5,8 +5,11 @@ export const identityRequest = [0xf0, 0x7e, 0x7f, 0x06, 0x01, 0xf7]
 export type ModelId = readonly number[]
 export const bossModelId: ModelId = [0, 0, 0, 0x33]
 export const gen3ModelId: ModelId = [1, 5, 7]
-// Identity replies name the device family after the Roland ID.
-const identityFamilies = { 0x33: 'boss', 0x07: 'gen3' } as const
+// Identity replies name the device family in the two bytes after the Roland ID.
+const identityFamilies = [
+  { code: [0x33, 0x03], family: 'boss' },
+  { code: [0x07, 0x05], family: 'gen3' },
+] as const
 
 export function isDataByte(byte: number) {
   return Number.isInteger(byte) && byte >= 0 && byte < 128
@@ -66,7 +69,7 @@ export function messageAddress(message: Uint8Array, modelId = bossModelId) {
 }
 
 export function katanaIdentity(message: Uint8Array) {
-  const family = identityFamilies[message[6] as keyof typeof identityFamilies]
+  const family = identityFamilies.find(({ code }) => code[0] === message[6] && code[1] === message[7])?.family
   if (
     message.length !== 15 ||
     message[0] !== 0xf0 ||
@@ -75,7 +78,6 @@ export function katanaIdentity(message: Uint8Array) {
     message[4] !== 0x02 ||
     message[5] !== 0x41 ||
     !family ||
-    message[7] !== 0x03 ||
     message[14] !== 0xf7 ||
     !message.subarray(2, 14).every(isDataByte)
   )

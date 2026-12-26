@@ -63,7 +63,7 @@ export function gen3Amp() {
   const send = (bytes: number[]) => {
     amp.sent.push(bytes)
     if (bytes[1] === 0x7e) {
-      reply([0xf0, 0x7e, 0, 6, 2, 0x41, 0x07, 3, 0, 0, 0x06, 0, 0, 0, 0xf7])
+      reply([0xf0, 0x7e, 0, 6, 2, 0x41, 0x07, 5, 0, 0, 0x06, 0, 0, 0, 0xf7])
       return
     }
     const address = bytes.slice(7, 11) as unknown as Address

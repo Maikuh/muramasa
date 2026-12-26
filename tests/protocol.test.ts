@@ -37,15 +37,20 @@ test('Gen 3 frames use its three-byte model ID', () => {
 })
 
 test('identity replies name the family and model', () => {
-  const reply = (family: number, code: number) =>
-    Uint8Array.from([0xf0, 0x7e, 0x10, 6, 2, 0x41, family, 3, 0, 0, code, 0, 0, 0, 0xf7])
-  const mk1 = katanaIdentity(reply(0x33, 0))!
+  const reply = (family: [number, number], code: number) =>
+    Uint8Array.from([0xf0, 0x7e, 0x10, 6, 2, 0x41, ...family, 0, 0, code, 0, 0, 0, 0xf7])
+  const mk1 = katanaIdentity(reply([0x33, 3], 0))!
   assert.deepEqual(mk1, { device: 0x10, family: 'boss', modelCode: 0 })
   assert.equal(katanaModel(mk1.modelCode, mk1.family)?.name, 'Katana-50')
   assert.equal(katanaModel(6, 'boss')?.name, 'Katana-100 MkII')
-  const gen3 = katanaIdentity(reply(0x07, 6))!
-  assert.equal(katanaModel(gen3.modelCode, gen3.family)?.name, 'Katana-100 Gen 3')
-  assert.equal(katanaIdentity(reply(0x12, 6)), undefined)
+  // Gen 3 Tone Studio expects F0 7E 10 06 02 41 07 05.
+  const gen3 = katanaIdentity(reply([0x07, 5], 5))!
+  assert.deepEqual(gen3, { device: 0x10, family: 'gen3', modelCode: 5 })
+  assert.equal(katanaModel(gen3.modelCode, gen3.family)?.name, 'Katana-50 Gen 3')
+  assert.equal(katanaModel(6, 'gen3')?.name, 'Katana-100 Gen 3')
+  assert.equal(katanaIdentity(reply([0x07, 3], 6)), undefined)
+  assert.equal(katanaIdentity(reply([0x33, 5], 6)), undefined)
+  assert.equal(katanaIdentity(reply([0x12, 3], 6)), undefined)
 })
 
 test('tempo derives both delays and rejects out-of-range taps', () => {

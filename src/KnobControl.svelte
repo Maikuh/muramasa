@@ -6,16 +6,23 @@
     max: number
     step?: number
     unit?: string
+    hint?: string
+    readout?: (value: number) => string
     disabled?: boolean
     onupdate: (value: number) => void
   }
 
-  let { label, value, min, max, step = 1, unit, disabled = false, onupdate }: Props = $props()
+  let { label, value, min, max, step = 1, unit, hint, readout, disabled = false, onupdate }: Props = $props()
   const id = $props.id()
+  const hintId = $derived(hint ? `${id}-hint` : undefined)
   let drag: { pointer: number; x: number; y: number; value: number } | undefined
   let preview = $state<number>()
   let deferred = $state<number>()
   const displayValue = $derived(preview ?? deferred ?? value)
+  const reading = $derived(readout?.(displayValue))
+  const valueText = $derived(
+    unit || reading ? [`${displayValue}${unit ? ` ${unit}` : ''}`, reading].filter(Boolean).join(', ') : undefined,
+  )
   const fraction = $derived((displayValue - min) / (max - min))
 
   function start(event: PointerEvent) {
@@ -77,7 +84,8 @@
       {step}
       value={displayValue}
       {disabled}
-      aria-valuetext={unit ? `${displayValue} ${unit}` : undefined}
+      aria-describedby={hintId}
+      aria-valuetext={valueText}
       oninput={(event) => onupdate(event.currentTarget.valueAsNumber)}
       onpointerdown={start}
       onpointermove={turn}
@@ -93,6 +101,7 @@
       {step}
       value={displayValue}
       {disabled}
+      aria-describedby={hintId}
       aria-label={`${label} value${unit ? ` in ${unit}` : ''}`}
       onchange={(event) => enter(event.currentTarget)}
       onblur={(event) => enter(event.currentTarget)}
@@ -102,4 +111,6 @@
     />
     {#if unit}<small aria-hidden="true">{unit}</small>{/if}
   </span>
+  {#if hint}<small class="control-hint" id={hintId}>{hint}</small>{/if}
+  {#if reading}<small class="control-hint" aria-hidden="true">{reading}</small>{/if}
 </div>

@@ -299,6 +299,37 @@ test('sends patch and amp settings as soon as a dropdown option is chosen', asyn
   await expect(airFeel).toHaveValue('1')
 })
 
+test('groups USB levels by stream and describes their direction', async ({ page }) => {
+  await page.addInitScript(installAmp, { holdFirstSystemRead: false })
+  await page.goto('/')
+  await page.getByRole('button', { name: 'Connect USB', exact: true }).click()
+  await expect(page.getByRole('heading', { name: 'Current patch 5' })).toBeVisible()
+  await page.getByRole('button', { name: 'Amp settings', exact: true }).click()
+
+  const primary = page.getByRole('region', { name: 'Primary stream (processed sound)' })
+  const secondary = page.getByRole('region', { name: 'Secondary stream (dry guitar)' })
+  await expect(primary.getByRole('slider')).toHaveCount(2)
+  await expect(secondary.getByRole('slider')).toHaveCount(2)
+  for (const [stream, label, direction] of [
+    [primary, 'Effect output', 'Amp to computer'],
+    [primary, 'Mix level', 'Computer to amp'],
+    [secondary, 'Dry output', 'Amp to computer'],
+    [secondary, 'To effects', 'Computer to amp'],
+  ] as const)
+    await expect(stream.getByRole('slider', { name: label })).toHaveAccessibleDescription(direction)
+  await expect(primary.getByRole('combobox', { name: 'USB loopback', exact: true })).toHaveAccessibleDescription(
+    'Computer back to computer',
+  )
+  const effectOutput = primary.getByRole('spinbutton', { name: 'Effect output value in %' })
+  await effectOutput.fill('200')
+  await effectOutput.press('Enter')
+  await expect(primary.getByText('Gain +6.0 dB')).toBeVisible()
+  await expect(primary.getByRole('slider', { name: 'Effect output' })).toHaveAttribute(
+    'aria-valuetext',
+    '200 %, Gain +6.0 dB',
+  )
+})
+
 test('returns to the start page when the amp is unplugged on Amp settings', async ({ page }) => {
   await page.addInitScript(installAmp, { holdFirstSystemRead: false })
   await page.goto('/')

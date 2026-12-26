@@ -29,6 +29,34 @@ const midiTargets = ['Panel', 'A1', 'A2', 'A3', 'A4', 'B1', 'B2', 'B3', 'B4']
 const midiPrograms = options(Array.from({ length: 128 }, (_, index) => String(index + 1)))
 const midiCCs = options(Array.from({ length: 63 }, (_, index) => `CC ${index < 31 ? index + 1 : index + 33}`))
 const usbPercent = (label: string, offset: number): Parameter => ({ ...dial(label, offset, 200), step: 2, unit: '%' })
+const primaryStream = 'Primary stream (processed sound)'
+const secondaryStream = 'Secondary stream (dry guitar)'
+const toComputer = 'Amp to computer'
+const toAmp = 'Computer to amp'
+type UsbControl = 'toEffects' | 'effectOutput' | 'mixLevel' | 'dryOutput' | 'loopback'
+const usbOffsets: Record<UsbControl, number> = { toEffects: 1, effectOutput: 2, mixLevel: 3, dryOutput: 7, loopback: 6 }
+function percentGain(percent: number) {
+  if (percent === 0) return 'Silent'
+  const gain = 20 * Math.log10(percent / 100)
+  const sign = gain > 0 ? '+' : gain < 0 ? '−' : ''
+  return `Gain ${sign}${Math.abs(gain).toFixed(1)} dB`
+}
+const usbFields = (offsets: Record<UsbControl, number>, effectOutputReadout?: Parameter['readout']): Parameter[] => [
+  { ...db('To effects', offsets.toEffects, 20), group: secondaryStream, hint: toAmp },
+  {
+    ...usbPercent('Effect output', offsets.effectOutput),
+    group: primaryStream,
+    hint: toComputer,
+    readout: effectOutputReadout,
+  },
+  { ...usbPercent('Mix level', offsets.mixLevel), group: primaryStream, hint: toAmp },
+  { ...usbPercent('Dry output', offsets.dryOutput), group: secondaryStream, hint: toComputer },
+  {
+    ...menu('USB loopback', offsets.loopback, switchOptions),
+    group: primaryStream,
+    hint: 'Computer back to computer',
+  },
+]
 const midiProgramOffset = 12
 const receiveChannel = menu('Receive channel', 0, options(Array.from({ length: 16 }, (_, index) => String(index + 1))))
 const programFields = (first: number) =>
@@ -87,13 +115,8 @@ export const systemRegions = {
       [1, 3],
       [6, 2],
     ],
-    fields: [
-      db('To effects', 1, 20),
-      usbPercent('Effect output', 2),
-      usbPercent('Mix level', 3),
-      usbPercent('Dry output', 7),
-      menu('USB loopback', 6, switchOptions),
-    ],
+    // MkII and Mk1 firmware double Effect output at 200% (+6 dB). Gen 3's is encrypted, so it shows a plain percentage.
+    fields: usbFields(usbOffsets, percentGain),
   },
   midi: {
     base: 2 * 128 ** 2,
@@ -163,7 +186,7 @@ const mk1SystemRegions: Partial<Record<SystemSection, Region>> = {
     length: 2,
     fields: [airFeel(0), menu('Cabinet resonance', 1, options(['Vintage', 'Modern', 'Deep']))],
   },
-  usbAudio: { ...systemRegions.usbAudio, base: 0x50 },
+  usbAudio: { ...systemRegions.usbAudio, base: 0x50, fields: usbFields(usbOffsets, percentGain) },
   midi: {
     base: 2 * 128 ** 2,
     length: mk1MidiProgramOffset + midiTargets.length,
@@ -254,13 +277,7 @@ const gen3SystemRegions: Record<SystemSection, Region> = {
   usbAudio: {
     base: gen3Block(1),
     length: 5,
-    fields: [
-      db('To effects', 0, 20),
-      usbPercent('Effect output', 1),
-      usbPercent('Mix level', 2),
-      usbPercent('Dry output', 4),
-      menu('USB loopback', 3, switchOptions),
-    ],
+    fields: usbFields({ toEffects: 0, effectOutput: 1, mixLevel: 2, dryOutput: 4, loopback: 3 }),
   },
   midi: {
     base: gen3Block(18),
@@ -353,6 +370,8 @@ export function visibleSystemFields(
   byteAt: (offset: number) => number,
 ): Parameter[] {
   const fields = systemFields(section, model)
+  if (section === 'usbAudio')
+    return [primaryStream, secondaryStream].flatMap((stream) => fields.filter(({ group }) => group === stream))
   if (model.family === 'gen3') return gen3VisibleFields(section, fields, byteAt)
   if (model.family === 'mk1') {
     if (section !== 'globalEq') return fields

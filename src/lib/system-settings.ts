@@ -115,7 +115,7 @@ export const systemRegions = {
       [1, 3],
       [6, 2],
     ],
-    // The gain is measured only for Effect output on a MkII, so everything else shows a plain percentage.
+    // MkII and Mk1 firmware double Effect output at 200% (+6 dB). Gen 3's is encrypted, so it shows a plain percentage.
     fields: usbFields(usbOffsets, percentGain),
   },
   midi: {
@@ -186,7 +186,7 @@ const mk1SystemRegions: Partial<Record<SystemSection, Region>> = {
     length: 2,
     fields: [airFeel(0), menu('Cabinet resonance', 1, options(['Vintage', 'Modern', 'Deep']))],
   },
-  usbAudio: { ...systemRegions.usbAudio, base: 0x50, fields: usbFields(usbOffsets) },
+  usbAudio: { ...systemRegions.usbAudio, base: 0x50, fields: usbFields(usbOffsets, percentGain) },
   midi: {
     base: 2 * 128 ** 2,
     length: mk1MidiProgramOffset + midiTargets.length,

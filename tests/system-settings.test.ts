@@ -3,15 +3,14 @@ import { test } from 'bun:test'
 import { katanaBackupModel } from '../src/lib/katana-model.ts'
 import { visibleSystemFields } from '../src/lib/system-settings.ts'
 
-test('only the MkII Effect output shows its gain', () => {
+test('Effect output shows its gain on MkII and Mk1 only', () => {
   const readouts = (name: string) =>
     visibleSystemFields('usbAudio', katanaBackupModel(name)!, () => 0).flatMap(({ label, readout }) =>
       readout ? [[label, ...[0, 50, 100, 150, 200].map(readout)]] : [],
     )
-  assert.deepEqual(readouts('KATANA-100 Mk II'), [
-    ['Effect output', 'Silent', 'Gain −6.0 dB', 'Gain 0.0 dB', 'Gain +3.5 dB', 'Gain +6.0 dB'],
-  ])
-  assert.deepEqual(readouts('KATANA-100 Mk1'), [])
+  const effectOutput = [['Effect output', 'Silent', 'Gain −6.0 dB', 'Gain 0.0 dB', 'Gain +3.5 dB', 'Gain +6.0 dB']]
+  assert.deepEqual(readouts('KATANA-100 Mk II'), effectOutput)
+  assert.deepEqual(readouts('KATANA-100 Mk1'), effectOutput)
   assert.deepEqual(readouts('KATANA-100 GEN 3'), [])
 })
 
